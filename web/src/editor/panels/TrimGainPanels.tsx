@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Wand2 } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
+import { CLIP_MAX_REDUCTION_DB } from "../audio/clipper";
 import { ShaperSpec } from "../audio/dspChain";
 import { LabelWithTip } from "./LabelWithTip";
 
@@ -14,7 +15,53 @@ interface TrimGainPanelsProps {
   totalDurationS: number;
   canAutoTrim: boolean;
   onAutoTrim: () => void;
+  /** The audio renders fast enough to follow a slider; else clip sliders apply on release. */
+  liveRender: boolean;
 }
+
+type RangeProps = Omit<React.ComponentProps<typeof DsRange>, "value" | "onChange" | "children">;
+
+/**
+ * A slider that applies on release while rendering is slow (long files, heavy
+ * clipping), and live otherwise; the readout follows the knob either way.
+ */
+const PacedRange: React.FC<
+  RangeProps & {
+    value: number;
+    live: boolean;
+    onCommit: (v: number) => void;
+    children: (shown: number) => React.ReactNode;
+  }
+> = ({ value, live, onCommit, children, ...rest }) => {
+  const [draft, setDraft] = useState<number | null>(null);
+  useEffect(() => setDraft(null), [value]);
+  const shown = draft ?? value;
+  const commit = () => {
+    if (draft !== null && draft !== value) {
+      onCommit(draft);
+    }
+  };
+  return (
+    <div className="sfx-rack-control-inline">
+      <DsRange
+        {...rest}
+        value={shown}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (live) {
+            onCommit(v);
+          } else {
+            setDraft(v);
+          }
+        }}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        onBlur={commit}
+      />
+      <span className="sfx-val-readout ds-tnum">{children(shown)}</span>
+    </div>
+  );
+};
 
 /** Trim & Gain module of the edit page: trim, fades, gain. Edits apply live. */
 export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
@@ -25,12 +72,14 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
   totalDurationS,
   canAutoTrim,
   onAutoTrim,
+  liveRender,
 }) => {
   const rawMs = (rawTotalSamples / sampleRate) * 1000;
+  const normalizing = shaper.normalizePeakDbfs !== null;
   const fadeMax = Math.min(10000, Math.max(100, Math.floor(totalDurationS * 500)));
   return (
-    <div className="sfx-rack-grid">
-      {/* Column 1: Crop / Trim Region */}
+    <div className="sfx-rack-grid sfx-rack-grid-4">
+      {/* Column 1: Trim, Phase & Direction */}
       <section className="sfx-rack-card">
         <div className="sfx-rack-card-head">
           <span className="ds-panel-title">Trim</span>
@@ -120,10 +169,155 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
               />
             </div>
           </div>
+          <div className="sfx-rack-row">
+            <LabelWithTip
+              label="Phase &amp; Direction"
+              tip="Reverse plays the cropped region backwards; Remove DC Offset centers the waveform on zero."
+            />
+            <div className="sfx-pill-group" role="group" aria-label="Phase & Direction">
+              <button
+                type="button"
+                onClick={() => setShaper((s) => ({ ...s, reverse: !s.reverse }))}
+                className={`sfx-choice-pill ${shaper.reverse ? "active" : ""}`}
+              >
+                Reverse Audio
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setShaper((s) => ({ ...s, dcOffsetRemove: !s.dcOffsetRemove }))
+                }
+                className={`sfx-choice-pill ${
+                  shaper.dcOffsetRemove ? "active" : ""
+                }`}
+              >
+                Remove DC Offset
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Column 2: Boundary Fades */}
+      {/* Column 2: Soft Clip, before the level so stray peaks don't set it */}
+      <section className="sfx-rack-card">
+        <div className="sfx-rack-card-head">
+          <span className="ds-panel-title">Soft Clip</span>
+        </div>
+        <div className="sfx-rack-fields">
+          <div className="sfx-rack-row">
+            <LabelWithTip
+              label="Soft Clip (dB)"
+              tip="Shaves this much off the loudest peaks, before gain and normalizing, so a few stray peaks no longer hold the normalized level down. Relative to the sound's own peak; the waveform shows the threshold and, faintly, what gets cut off. Runs 4x oversampled. More than a few dB on sustained sound starts to distort."
+            />
+            <PacedRange
+              aria-label="Soft Clip (dB)"
+              min={0}
+              max={CLIP_MAX_REDUCTION_DB}
+              step={0.5}
+              value={shaper.clipReductionDb}
+              live={liveRender}
+              onCommit={(v) => setShaper((s) => ({ ...s, clipReductionDb: v }))}
+            >
+              {(v) => (v > 0 ? `-${v.toFixed(1)} dB` : "Off")}
+            </PacedRange>
+          </div>
+
+          <div className="sfx-rack-row">
+            <LabelWithTip
+              label="Clip Knee"
+              tip="0% is a hard clip at the threshold; higher values start bending earlier (up to 8 dB below it) for a rounder, less audible clip."
+            />
+            <PacedRange
+              aria-label="Clip Knee"
+              min={0}
+              max={100}
+              step={5}
+              disabled={shaper.clipReductionDb <= 0}
+              value={Math.round(shaper.clipKnee * 100)}
+              live={liveRender}
+              onCommit={(v) => setShaper((s) => ({ ...s, clipKnee: v / 100 }))}
+            >
+              {(v) => (v < 5 ? "Hard" : `${v}%`)}
+            </PacedRange>
+          </div>
+
+        </div>
+      </section>
+
+      {/* Column 3: Gain, or Peak Normalize (which replaces it) */}
+      <section className="sfx-rack-card">
+        <div className="sfx-rack-card-head">
+          <span className="ds-panel-title">Gain &amp; Normalize</span>
+        </div>
+        <div className="sfx-rack-fields">
+          <div className="sfx-rack-row">
+            <LabelWithTip
+              label="Output Gain (dB)"
+              tip={
+                normalizing
+                  ? "Not used while Peak Normalize is on: normalizing sets the level. Turn it off to use gain."
+                  : "Boost or attenuate overall volume in decibels."
+              }
+            />
+            <div className="sfx-rack-control-inline">
+              <DsRange
+                aria-label="Output Gain (dB)"
+                min={-24}
+                max={24}
+                step={0.5}
+                disabled={normalizing}
+                value={shaper.gainDb}
+                onChange={(e) =>
+                  setShaper((s) => ({ ...s, gainDb: Number(e.target.value) }))
+                }
+              />
+              <span className="sfx-val-readout ds-tnum">
+                {normalizing
+                  ? "Normalized"
+                  : `${
+                      shaper.gainDb >= 0
+                        ? `+${shaper.gainDb.toFixed(1)}`
+                        : shaper.gainDb.toFixed(1)
+                    } dB`}
+              </span>
+            </div>
+          </div>
+
+          <div className="sfx-rack-row">
+            <LabelWithTip
+              label="Peak Normalize"
+              tip="Automatically scales the sound so its loudest peak hits the exact target ceiling."
+            />
+            <div className="sfx-pill-group" role="group" aria-label="Peak Normalize">
+              {(
+                [
+                  [null, "Off"],
+                  [-0.1, "-0.1 dB"],
+                  [-1.0, "-1.0 dB"],
+                  [-3.0, "-3.0 dB"],
+                  [-6.0, "-6.0 dB"],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={String(val)}
+                  type="button"
+                  onClick={() =>
+                    setShaper((s) => ({ ...s, normalizePeakDbfs: val }))
+                  }
+                  className={`sfx-choice-pill ${
+                    shaper.normalizePeakDbfs === val ? "active" : ""
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      {/* Column 4: Boundary Fades, last in the chain */}
       <section className="sfx-rack-card">
         <div className="sfx-rack-card-head">
           <span className="ds-panel-title">Fade In &amp; Fade Out</span>
@@ -221,97 +415,6 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
                   {label}
                 </button>
               ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Column 3: Gain, Normalization & Polarity */}
-      <section className="sfx-rack-card">
-        <div className="sfx-rack-card-head">
-          <span className="ds-panel-title">Gain &amp; Normalization</span>
-        </div>
-        <div className="sfx-rack-fields">
-          <div className="sfx-rack-row">
-            <LabelWithTip
-              label="Output Gain (dB)"
-              tip="Boost or attenuate overall volume in decibels."
-            />
-            <div className="sfx-rack-control-inline">
-              <DsRange
-                aria-label="Output Gain (dB)"
-                min={-24}
-                max={24}
-                step={0.5}
-                value={shaper.gainDb}
-                onChange={(e) =>
-                  setShaper((s) => ({ ...s, gainDb: Number(e.target.value) }))
-                }
-              />
-              <span className="sfx-val-readout ds-tnum">
-                {shaper.gainDb >= 0
-                  ? `+${shaper.gainDb.toFixed(1)}`
-                  : shaper.gainDb.toFixed(1)}{" "}
-                dB
-              </span>
-            </div>
-          </div>
-
-          <div className="sfx-rack-row">
-            <LabelWithTip
-              label="Peak Normalize"
-              tip="Automatically scales the sound so its loudest peak hits the exact target ceiling."
-            />
-            <div className="sfx-pill-group" role="group" aria-label="Peak Normalize">
-              {(
-                [
-                  [null, "Off"],
-                  [-0.1, "-0.1 dB"],
-                  [-1.0, "-1.0 dB"],
-                  [-3.0, "-3.0 dB"],
-                  [-6.0, "-6.0 dB"],
-                ] as const
-              ).map(([val, label]) => (
-                <button
-                  key={String(val)}
-                  type="button"
-                  onClick={() =>
-                    setShaper((s) => ({ ...s, normalizePeakDbfs: val }))
-                  }
-                  className={`sfx-choice-pill ${
-                    shaper.normalizePeakDbfs === val ? "active" : ""
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="sfx-rack-row">
-            <LabelWithTip
-              label="Phase &amp; Direction"
-              tip="Reverse plays the cropped region backwards; Remove DC Offset centers the waveform on zero."
-            />
-            <div className="sfx-pill-group" role="group" aria-label="Phase & Direction">
-              <button
-                type="button"
-                onClick={() => setShaper((s) => ({ ...s, reverse: !s.reverse }))}
-                className={`sfx-choice-pill ${shaper.reverse ? "active" : ""}`}
-              >
-                Reverse Audio
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setShaper((s) => ({ ...s, dcOffsetRemove: !s.dcOffsetRemove }))
-                }
-                className={`sfx-choice-pill ${
-                  shaper.dcOffsetRemove ? "active" : ""
-                }`}
-              >
-                Remove DC Offset
-              </button>
             </div>
           </div>
         </div>

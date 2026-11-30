@@ -43,6 +43,7 @@ import {
 } from "./audio/decoder";
 import {
   applyDspChain,
+  applyDspChainEx,
   DEFAULT_EQ_SPEC,
   DEFAULT_SHAPER_SPEC,
   detectSilenceTrimMs,
@@ -516,22 +517,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setPacedEq(dragging ? eqRef.current : null);
   }, []);
 
-  // In Trim & Gain the waveform shows the full, uncropped sound so the IN/OUT
-  // handles can be dragged and the trimmed-away parts show dimmed. Kept while
-  // Loop or Variations covers the edit page, which stays visible behind them.
-  const uncroppedChannels = useMemo(() => {
-    if (editModule !== "shaper" || !sourceChannels || sourceChannels.length === 0) {
-      return null;
-    }
-    const noCropShaper: ShaperSpec = {
-      ...shaper,
-      trimStartMs: 0,
-      trimEndMs: 0,
-      fadeInMs: 0,
-      fadeOutMs: 0,
-    };
-    return applyDspChain(sourceChannels, sampleRate, noCropShaper, renderEq);
-  }, [editModule, sourceChannels, sampleRate, shaper, renderEq]);
 
   const rawTotalSamples = sourceChannels?.[0]?.length ?? 0;
   const cropStartSamples = useMemo(
@@ -551,6 +536,28 @@ export const StudioView: React.FC<StudioViewProps> = ({
       ),
     [shaper.trimEndMs, sampleRate, rawTotalSamples, cropStartSamples]
   );
+
+  // In Trim & Gain the waveform shows the full, uncropped sound so the IN/OUT
+  // handles can be dragged and the trimmed-away parts show dimmed. Kept while
+  // Loop or Variations covers the edit page, which stays visible behind them.
+  // Clip and normalize take their level from the trimmed part, as the output does.
+  const uncroppedRender = useMemo(() => {
+    if (editModule !== "shaper" || !sourceChannels || sourceChannels.length === 0) {
+      return null;
+    }
+    const noCropShaper: ShaperSpec = {
+      ...shaper,
+      trimStartMs: 0,
+      trimEndMs: 0,
+      fadeInMs: 0,
+      fadeOutMs: 0,
+    };
+    return applyDspChainEx(sourceChannels, sampleRate, noCropShaper, renderEq, {
+      levelRange: [cropStartSamples, cropEndSamples],
+      keepPreClip: shaper.clipReductionDb > 0,
+    });
+  }, [editModule, sourceChannels, sampleRate, shaper, renderEq, cropStartSamples, cropEndSamples]);
+  const uncroppedChannels = uncroppedRender?.channels ?? null;
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
   // re-registers the handler build on the newest position, not a stale one.
@@ -2153,7 +2160,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
     if (shaper.fadeInMs > 0 || shaper.fadeOutMs > 0) {
       lines.push(`Fades ${shaper.fadeInMs} / ${shaper.fadeOutMs} ms`);
     }
-    if (Math.abs(shaper.gainDb) > 0.01) {
+    if (shaper.clipReductionDb > 0.01) {
+      lines.push(
+        `Soft clip: peaks ${shaper.clipReductionDb.toFixed(1)} dB down (${
+          shaper.clipKnee < 0.05 ? "hard" : `knee ${Math.round(shaper.clipKnee * 100)}%`
+        }, 4x oversampled)`
+      );
+    }
+    if (Math.abs(shaper.gainDb) > 0.01 && shaper.normalizePeakDbfs === null) {
       lines.push(
         `Gain ${shaper.gainDb > 0 ? "+" : ""}${shaper.gainDb.toFixed(1)} dB`
       );
@@ -2472,6 +2486,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
             <EditorWaveform
               ref={live ? waveRef : undefined}
               channels={crop ? uncroppedChannels : processedChannels}
+              ghost={crop ? uncroppedRender?.preClip ?? null : null}
+              clipLevel={crop ? uncroppedRender?.clipLevel ?? null : null}
               sampleRate={sampleRate}
               loop={crop ? cropMarkers : loopStage ? loopRegionMarkers : null}
               activeMarker={activeMarker}
@@ -2824,6 +2840,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 totalDurationS={totalDurationS}
                 canAutoTrim={Boolean(sourceChannels)}
                 onAutoTrim={handleAutoTrimSilence}
+                liveRender={renderCostRef.current <= EQ_LIVE_RENDER_MAX_MS}
               />
             )}
 
