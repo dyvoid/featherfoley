@@ -1,0 +1,198 @@
+import React from "react";
+import { Link2, Play, RotateCcw, Scissors, Square } from "lucide-react";
+import { DsRange } from "../../components/DsRange";
+import { SPLIT_LIMITS, SplitSegment, SplitSpec } from "../audio/split";
+import { LabelWithTip } from "./LabelWithTip";
+
+interface SplitPanelsProps {
+  spec: SplitSpec;
+  setSpec: React.Dispatch<React.SetStateAction<SplitSpec>>;
+  onReset: () => void;
+  segments: SplitSegment[];
+  stems: string[];
+  joinedCount: number;
+  onClearJoins: () => void;
+  sampleRate: number;
+  activeSegment: number;
+  playingSegment: number | null;
+  onSelect: (idx: number) => void;
+  onPlay: (idx: number) => void;
+  onStop: () => void;
+  onJoinAfter: (idx: number) => void;
+}
+
+interface RowProps {
+  label: string;
+  tip: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  readout: string;
+  onChange: (v: number) => void;
+}
+
+const Row: React.FC<RowProps> = ({ label, tip, value, min, max, step, readout, onChange }) => (
+  <div className="sfx-rack-row">
+    <LabelWithTip label={label} tip={tip} />
+    <div className="sfx-rack-control-inline">
+      <DsRange
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <span className="sfx-val-readout ds-tnum">{readout}</span>
+    </div>
+  </div>
+);
+
+const fmtTime = (samples: number, sr: number): string => {
+  const t = samples / sr;
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(2).padStart(5, "0")}`;
+};
+
+/** Split page: detection settings and the list of pieces. */
+export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
+  const set = <K extends keyof SplitSpec>(key: K) => (v: SplitSpec[K]) =>
+    p.setSpec((s) => ({ ...s, [key]: v }));
+  const L = SPLIT_LIMITS;
+  return (
+    <div className="sfx-split-grid">
+      <section className="sfx-rack-card">
+        <div className="sfx-rack-card-head">
+          <span className="ds-panel-title">Pause Detection</span>
+          <button type="button" onClick={p.onReset} className="ds-btn ds-btn-ghost ds-btn-sm">
+            <RotateCcw size={12} />
+            Reset
+          </button>
+        </div>
+        <div className="sfx-rack-fields">
+          <Row
+            label="Threshold"
+            tip="Quieter than this counts as silence. Raise it for a noisy room tone, lower it if quiet word endings get cut."
+            value={p.spec.thresholdDb}
+            min={L.thresholdDb.min}
+            max={L.thresholdDb.max}
+            step={1}
+            readout={`${p.spec.thresholdDb} dB`}
+            onChange={set("thresholdDb")}
+          />
+          <Row
+            label="Min Pause"
+            tip="A silence must last this long to become a cut. Lines often have short pauses inside (breaths, commas): set this longer than those, shorter than the gaps between lines."
+            value={p.spec.minPauseMs}
+            min={L.minPauseMs.min}
+            max={L.minPauseMs.max}
+            step={10}
+            readout={`${p.spec.minPauseMs} ms`}
+            onChange={set("minPauseMs")}
+          />
+          <Row
+            label="Padding"
+            tip="Room tone kept before and after each piece, so words don't start or stop abruptly. Never more than half the pause, so pieces never overlap."
+            value={p.spec.paddingMs}
+            min={L.paddingMs.min}
+            max={L.paddingMs.max}
+            step={10}
+            readout={`${p.spec.paddingMs} ms`}
+            onChange={set("paddingMs")}
+          />
+          <Row
+            label="Min Piece"
+            tip="Pieces shorter than this (a cough, a click, a lone breath) are merged into the neighbour across the shorter pause."
+            value={p.spec.minSegmentMs}
+            min={L.minSegmentMs.min}
+            max={L.minSegmentMs.max}
+            step={50}
+            readout={`${(p.spec.minSegmentMs / 1000).toFixed(2)} s`}
+            onChange={set("minSegmentMs")}
+          />
+        </div>
+      </section>
+
+      <section className="sfx-rack-card sfx-split-pieces" aria-label="Pieces">
+        <div className="sfx-rack-card-head">
+          <span className="ds-panel-title">Pieces</span>
+          <span className="sfx-rack-hint ds-tnum">
+            {p.segments.length} piece{p.segments.length === 1 ? "" : "s"}
+            {p.joinedCount > 0 ? ` · ${p.joinedCount} joined by hand` : ""}
+          </span>
+          {p.joinedCount > 0 && (
+            <button
+              type="button"
+              onClick={p.onClearJoins}
+              className="ds-btn ds-btn-ghost ds-btn-sm"
+              title="Cut again at every pause you joined"
+            >
+              <Scissors size={12} />
+              Undo joins
+            </button>
+          )}
+        </div>
+        {p.segments.length === 0 ? (
+          <div className="sfx-rack-hint" style={{ padding: "var(--space-3)" }}>
+            Nothing above the threshold. Lower the threshold to find the sound.
+          </div>
+        ) : (
+          <ol className="sfx-split-list ds-scroll">
+            {p.segments.map((seg, i) => {
+              const playing = p.playingSegment === i;
+              const active = p.activeSegment === i;
+              return (
+                <li
+                  key={`${seg.start}-${seg.end}`}
+                  className={`sfx-split-row ${active ? "active" : ""}`}
+                  onClick={() => p.onSelect(i)}
+                >
+                  <button
+                    type="button"
+                    className={`sfx-icon-btn ${playing ? "playing" : ""}`}
+                    aria-label={playing ? `Stop piece ${i + 1}` : `Play piece ${i + 1}`}
+                    title={playing ? "Stop" : "Play this piece (P)"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (playing) {
+                        p.onStop();
+                      } else {
+                        p.onPlay(i);
+                      }
+                    }}
+                  >
+                    {playing ? <Square size={13} /> : <Play size={13} />}
+                  </button>
+                  <span className="sfx-split-name ds-tnum">{p.stems[i]}</span>
+                  <span className="sfx-split-time ds-tnum">{fmtTime(seg.start, p.sampleRate)}</span>
+                  <span className="sfx-split-time ds-tnum">
+                    {((seg.end - seg.start) / p.sampleRate).toFixed(2)} s
+                  </span>
+                  {i + 1 < p.segments.length ? (
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-ghost ds-btn-sm"
+                      title="Join with the next piece: the pause between them was inside a line (J)"
+                      aria-label={`Join piece ${i + 1} with the next`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        p.onJoinAfter(i);
+                      }}
+                    >
+                      <Link2 size={12} />
+                      Join next
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+};

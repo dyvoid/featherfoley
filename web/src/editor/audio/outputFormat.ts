@@ -171,3 +171,22 @@ export function downloadBlob(blob: Blob, filename: string): void {
   // Revoking in the same task can cancel the download in some browsers.
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+const ZIP_KEY = "sfx.studio.zipMulti";
+
+/** Several files download as one zip unless the viewer turned that off. */
+export function loadZipMulti(): boolean {
+  try {
+    return window.localStorage.getItem(ZIP_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function storeZipMulti(on: boolean): void {
+  try {
+    window.localStorage.setItem(ZIP_KEY, on ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}

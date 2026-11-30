@@ -18,6 +18,7 @@ import {
   Repeat,
   Replace,
   RotateCcw,
+  Scissors,
   SkipBack,
   Save,
   Sliders,
@@ -76,18 +77,30 @@ import {
   encodeForDownload,
   extensionOf,
   loadOutputSpec,
+  loadZipMulti,
   normalizeSpec,
   OutputSpec,
   specParams,
   storeOutputSpec,
+  storeZipMulti,
   stripExtension,
   uploadWav,
   withExtension,
 } from "./audio/outputFormat";
+import {
+  DEFAULT_SPLIT_SPEC,
+  findPauses,
+  levelEnvelope,
+  planSegments,
+  segmentStems,
+  SplitSpec,
+} from "./audio/split";
 import { encodeWav, WavFormat } from "./audio/wav";
+import { buildZip } from "./audio/zip";
 import { EditorWaveform, EditorWaveformHandle } from "./EditorWaveform";
 import { OutputDialog } from "./OutputDialog";
 import { LoopPanels, LoopSearchMode } from "./panels/LoopPanels";
+import { SplitPanels } from "./panels/SplitPanels";
 import { TakesPanel } from "./panels/TakesPanel";
 import { ToneEqPanels } from "./panels/ToneEqPanels";
 import { TrimGainPanels } from "./panels/TrimGainPanels";
@@ -101,8 +114,16 @@ import {
 } from "./studioSource";
 import type { SearchMessage } from "./workers/search.worker";
 
-/** The edit page is the base; Loop and Variations are made from its output. */
-export type StudioPage = "edit" | "loop" | "variations";
+/** The edit page is the base; Loop, Variations and Split are made from its output. */
+export type StudioPage = "edit" | "loop" | "variations" | "split";
+
+/** Several outputs (selected takes, split pieces) saved or downloaded together. */
+interface MultiOutput {
+  id: string;
+  name: string;
+  channels: Float32Array[];
+  sampleRate: number;
+}
 export type EditModule = "shaper" | "eq";
 
 const DEFAULT_LOOP_FADE_MS = 350;
@@ -219,6 +240,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
     durationS: number;
   } | null>(null);
 
+  // Split page state
+  const [splitSpec, setSplitSpec] = useState<SplitSpec>(DEFAULT_SPLIT_SPEC);
+  /** Pause midpoints joined by hand; a join holds while its pause contains the sample. */
+  const [joinedCuts, setJoinedCuts] = useState<ReadonlySet<number>>(() => new Set());
+  const [splitActive, setSplitActive] = useState<number>(0);
+  const [playingSegIdx, setPlayingSegIdx] = useState<number | null>(null);
+  /** While a piece plays, the sample where playback stops. */
+  const splitStopAtRef = useRef<number | null>(null);
+  /** Several files download as one zip (remembered per browser). */
+  const [zipMulti, setZipMultiState] = useState<boolean>(loadZipMulti);
+  const setZipMulti = useCallback((on: boolean) => {
+    setZipMultiState(on);
+    storeZipMulti(on);
+  }, []);
+  const [zipName, setZipName] = useState<string>("");
+
   // Processed & Baked buffers
   const [processedChannels, setProcessedChannels] = useState<
     Float32Array[] | null
@@ -323,6 +360,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
         // replay the last frame before the end.
         cursorRef.current = 0;
         cursorVisibleRef.current = false;
+        splitStopAtRef.current = null;
+        setPlayingSegIdx(null);
         setIsPlaying(false);
       };
       t.setFileLoop(fileLoopRef.current);
@@ -729,6 +768,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
           if (shown !== null) {
             cursorRef.current = shown - offsetInRaw;
           }
+          const stopAt = splitStopAtRef.current;
+          if (stopAt !== null && tp.mode === "file" && shown !== null && shown >= stopAt) {
+            // A piece played through: park at its end, as the output would.
+            tp.pause();
+            tp.seek(stopAt);
+            cursorRef.current = stopAt;
+            shown = stopAt;
+            splitStopAtRef.current = null;
+            setPlayingSegIdx(null);
+            setIsPlaying(false);
+          }
         } else if (cursorVisibleRef.current) {
           shown = offsetInRaw + cursorRef.current;
         }
@@ -762,11 +812,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, [active, processedChannels, loopStart, sampleRate, showCrop, cropStartSamples]);
 
   // Transport actions
+  /** Plain playback takes over from a piece: no stop at its end any more. */
+  const clearPiecePlayback = useCallback(() => {
+    splitStopAtRef.current = null;
+    setPlayingSegIdx(null);
+  }, []);
+
   const togglePlay = useCallback(() => {
     if (!processedChannels) {
       return;
     }
     stopVariationPlayback();
+    clearPiecePlayback();
     const tp = ensureTransport();
     if (tp.playing) {
       tp.pause();
@@ -797,10 +854,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     loopAudition,
     bakeCurrent,
     stopVariationPlayback,
+    clearPiecePlayback,
   ]);
 
   const stopPlayback = useCallback(() => {
     stopVariationPlayback();
+    clearPiecePlayback();
     const tp = transportRef.current;
     if (!tp) {
       return;
@@ -809,7 +868,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     cursorRef.current = onLoopPage ? loopStart : 0;
     cursorVisibleRef.current = false;
     setIsPlaying(false);
-  }, [onLoopPage, loopStart, stopVariationPlayback]);
+  }, [onLoopPage, loopStart, stopVariationPlayback, clearPiecePlayback]);
 
   const restartLoop = useCallback(() => {
     const tp = transportRef.current;
@@ -860,6 +919,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const localSample = showCrop ? sample - cropStartSamples : sample;
       const len = processedChannels[0].length;
       const s = Math.max(0, Math.min(Math.round(localSample), len - 1));
+      splitStopAtRef.current = null;
+      setPlayingSegIdx(null);
       cursorRef.current = s;
       cursorVisibleRef.current = true;
       const tp = transportRef.current;
@@ -914,13 +975,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return;
       }
       stopVariationPlayback();
+      clearPiecePlayback();
       transportRef.current?.stop();
       cursorRef.current = 0;
       cursorVisibleRef.current = false;
       setIsPlaying(false);
       setPage(next);
     },
-    [page, stopVariationPlayback]
+    [page, stopVariationPlayback, clearPiecePlayback]
   );
 
   // Leaving the tab (or being held for Undo) stops playback; the position is kept.
@@ -1107,6 +1169,115 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }).buffers;
   }, [processedChannels, loopStart, loopEnd, fadeSamples, fadeCurve, bakeMode]);
 
+  // ----- Split -----
+  const onSplitPage = page === "split";
+  // The level envelope is the slow part; it is made only while the Split page is open.
+  const splitEnvelope = useMemo(
+    () => (onSplitPage && processedChannels ? levelEnvelope(processedChannels, sampleRate) : null),
+    [onSplitPage, processedChannels, sampleRate]
+  );
+  const splitPlan = useMemo(() => {
+    if (!splitEnvelope) {
+      return { segments: [], cuts: [] };
+    }
+    const pauses = findPauses(splitEnvelope, splitSpec.thresholdDb, splitSpec.minPauseMs);
+    return planSegments(pauses, splitEnvelope.length, sampleRate, splitSpec, joinedCuts);
+  }, [splitEnvelope, splitSpec, sampleRate, joinedCuts]);
+  // Joins belong to the sound they were made on.
+  useEffect(() => {
+    setJoinedCuts(new Set());
+  }, [processedChannels]);
+  const pieceCount = splitPlan.segments.length;
+  useEffect(() => {
+    setSplitActive((i) => Math.max(0, Math.min(i, pieceCount - 1)));
+  }, [pieceCount]);
+
+  /** Click on a cut line: join there, or cut again where it was joined. */
+  const toggleCut = useCallback(
+    (at: number) => {
+      const cut = splitPlan.cuts.find((c) => c.at === at);
+      if (!cut || cut.state === "merged") {
+        return;
+      }
+      clearPiecePlayback();
+      setJoinedCuts((prev) => {
+        const next = new Set<number>();
+        for (const a of prev) {
+          // Drop every join inside this pause (a cut again), keep the rest.
+          if (a < cut.pause.start || a >= cut.pause.end) {
+            next.add(a);
+          }
+        }
+        if (cut.state === "cut") {
+          next.add(cut.at);
+        }
+        return next;
+      });
+      setStatusMsg(cut.state === "cut" ? "Joined two pieces" : "Cut again at this pause");
+    },
+    [splitPlan.cuts, clearPiecePlayback]
+  );
+
+  /** Join piece `idx` with the next one (the first cut after it). */
+  const joinAfter = useCallback(
+    (idx: number) => {
+      const seg = splitPlan.segments[idx];
+      if (!seg || idx + 1 >= splitPlan.segments.length) {
+        return;
+      }
+      const cut = splitPlan.cuts.find((c) => c.state === "cut" && c.at >= seg.end - 1);
+      if (cut) {
+        toggleCut(cut.at);
+      }
+    },
+    [splitPlan, toggleCut]
+  );
+
+  const joinedCount = splitPlan.cuts.filter((c) => c.state === "joined").length;
+
+  const playSegment = useCallback(
+    (idx: number) => {
+      const seg = splitPlan.segments[idx];
+      if (!seg || !processedChannels) {
+        return;
+      }
+      stopVariationPlayback();
+      const tp = ensureTransport();
+      bakeCurrent();
+      setSplitActive(idx);
+      cursorRef.current = seg.start;
+      cursorVisibleRef.current = true;
+      tp.playFile(seg.start);
+      splitStopAtRef.current = seg.end;
+      setPlayingSegIdx(idx);
+      setIsPlaying(true);
+    },
+    [splitPlan.segments, processedChannels, stopVariationPlayback, ensureTransport, bakeCurrent]
+  );
+
+  const stopSegment = useCallback(() => {
+    clearPiecePlayback();
+    transportRef.current?.pause();
+    setIsPlaying(false);
+  }, [clearPiecePlayback]);
+
+  /** Click on the Split waveform: focus the piece there, then seek as usual. */
+  const seekOnSplit = useCallback(
+    (sample: number) => {
+      const idx = splitPlan.segments.findIndex((s) => sample >= s.start && sample < s.end);
+      if (idx >= 0) {
+        setSplitActive(idx);
+      }
+      seekToSample(sample);
+    },
+    [splitPlan.segments, seekToSample]
+  );
+
+  const splitOverlay = useMemo(
+    () => ({ segments: splitPlan.segments, cuts: splitPlan.cuts, activeSegment: splitActive }),
+    [splitPlan, splitActive]
+  );
+
   // ----- Output: each page saves and downloads its own result -----
   const selectedTakes = useMemo(
     () => variations.filter((v) => v.selected),
@@ -1118,6 +1289,32 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const stemBase =
     source.kind === "derived" ? baseName.replace(/\.(loop|edit)$/i, "") : baseName;
   const outputStem = `${stemBase}${onLoopPage ? ".loop" : ".edit"}`;
+  const splitStems = useMemo(
+    () => segmentStems(stemBase, splitPlan.segments.length),
+    [stemBase, splitPlan.segments.length]
+  );
+  /** The Variations and Split pages output several files; the others one. */
+  const multiOutputs = useMemo((): MultiOutput[] | null => {
+    if (page === "variations") {
+      return selectedTakes.map((v) => ({
+        id: v.id,
+        name: v.name,
+        channels: v.channels,
+        sampleRate: v.sampleRate,
+      }));
+    }
+    if (page === "split") {
+      const chs = processedChannels ?? [];
+      return splitPlan.segments.map((seg, i) => ({
+        id: `split:${seg.start}-${seg.end}`,
+        name: splitStems[i],
+        channels: chs.map((ch) => ch.subarray(seg.start, seg.end)),
+        sampleRate,
+      }));
+    }
+    return null;
+  }, [page, selectedTakes, processedChannels, splitPlan.segments, splitStems, sampleRate]);
+  const multiCount = multiOutputs?.length ?? 0;
 
   const handleFindSimilarEdited = useCallback(() => {
     if (!processedChannels) {
@@ -1223,20 +1420,20 @@ export const StudioView: React.FC<StudioViewProps> = ({
     savedTakeIdsRef.current = new Set();
   }, [saveFolder, outputSpec]);
   const saveTakesToLibrary = useCallback(async (): Promise<boolean> => {
-    if (!saveFolder || selectedTakes.length === 0) {
+    if (!saveFolder || !multiOutputs || multiOutputs.length === 0) {
       return false;
     }
     setSavingBatch(true);
     setErrMsg(null);
     let savedCount = 0;
     try {
-      for (const v of selectedTakes) {
+      for (const v of multiOutputs) {
         if (savedTakeIdsRef.current.has(v.id)) {
           savedCount++;
           continue;
         }
         setStatusMsg(
-          `Saving take ${savedCount + 1}/${selectedTakes.length} (${v.name}${extensionOf(
+          `Saving file ${savedCount + 1}/${multiOutputs.length} (${v.name}${extensionOf(
             outputSpec
           )})…`
         );
@@ -1256,7 +1453,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         savedCount++;
       }
       setStatusMsg(
-        `Saved & indexed ${savedCount} take${savedCount === 1 ? "" : "s"} in the library`
+        `Saved & indexed ${savedCount} file${savedCount === 1 ? "" : "s"} in the library`
       );
       return true;
     } catch (err) {
@@ -1269,23 +1466,42 @@ export const StudioView: React.FC<StudioViewProps> = ({
     } finally {
       setSavingBatch(false);
     }
-  }, [saveFolder, selectedTakes, outputSpec, origin, onSavedToLibrary, reportError]);
+  }, [saveFolder, multiOutputs, outputSpec, origin, onSavedToLibrary, reportError]);
 
-  const downloadTakes = useCallback(async (): Promise<boolean> => {
-    if (selectedTakes.length === 0) {
+  /** Download every file, one by one or (zipName given) as one zip. */
+  const downloadTakes = useCallback(async (zipFile: string | null): Promise<boolean> => {
+    if (!multiOutputs || multiOutputs.length === 0) {
       return false;
     }
     setSavingBatch(true);
     let done = 0;
+    const n = multiOutputs.length;
     try {
-      for (const v of selectedTakes) {
-        setStatusMsg(`Downloading take ${done + 1}/${selectedTakes.length}…`);
+      const entries: { name: string; data: Blob }[] = [];
+      for (const v of multiOutputs) {
+        setStatusMsg(`${zipFile ? "Encoding" : "Downloading"} file ${done + 1}/${n}…`);
         const blob = await encodeForDownload(v.channels, v.sampleRate, outputSpec);
-        downloadBlob(blob, `${v.name}${extensionOf(outputSpec)}`);
+        const name = `${v.name}${extensionOf(outputSpec)}`;
+        if (zipFile) {
+          entries.push({ name, data: blob });
+        } else {
+          downloadBlob(blob, name);
+        }
         done++;
       }
+      if (zipFile) {
+        setStatusMsg(`Zipping ${n} files…`);
+        const zip = await buildZip(entries);
+        downloadBlob(zip, zipFile);
+        setStatusMsg(
+          `Downloaded ${zipFile}: ${n} file${n === 1 ? "" : "s"} (${describeSpec(
+            outputSpec
+          )}, ${(zip.size / 1024 / 1024).toFixed(2)} MB)`
+        );
+        return true;
+      }
       setStatusMsg(
-        `Downloaded ${done} take${done === 1 ? "" : "s"} (${describeSpec(outputSpec)})`
+        `Downloaded ${done} file${done === 1 ? "" : "s"} (${describeSpec(outputSpec)})`
       );
       return true;
     } catch (err) {
@@ -1298,17 +1514,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
     } finally {
       setSavingBatch(false);
     }
-  }, [selectedTakes, outputSpec, reportError]);
+  }, [multiOutputs, outputSpec, reportError]);
 
   const openOutputDialog = useCallback(
     (mode: "save" | "download") => {
       if (mode === "save" && !canSaveToLibrary) {
         return;
       }
-      if (page === "variations") {
-        if (selectedTakes.length === 0) {
+      if (multiOutputs) {
+        if (multiOutputs.length === 0) {
           return;
         }
+        setZipName(`${stemBase}${page === "split" ? "_pieces" : "_takes"}.zip`);
       } else {
         if (!outputChannels) {
           return;
@@ -1325,7 +1542,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [
       canSaveToLibrary,
       page,
-      selectedTakes.length,
+      multiOutputs,
+      stemBase,
       outputChannels,
       outputStem,
       outputSpec,
@@ -1340,8 +1558,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
     // Pressing Enter in the field: keep focus in the dialog once it locks.
     saveConfirmRef.current?.focus();
     let ok = false;
-    if (page === "variations") {
-      ok = mode === "save" ? await saveTakesToLibrary() : await downloadTakes();
+    if (multiOutputs) {
+      if (mode === "save") {
+        ok = await saveTakesToLibrary();
+      } else if (zipMulti) {
+        const zipStem = zipName.trim().replace(/\.zip$/i, "").trim();
+        if (!zipStem) {
+          return;
+        }
+        ok = await downloadTakes(`${zipStem}.zip`);
+      } else {
+        ok = await downloadTakes(null);
+      }
     } else {
       const stem = stripExtension(saveName.trim());
       if (!stem) {
@@ -1358,7 +1586,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, [
     saveDlg,
     outputBusy,
-    page,
+    multiOutputs,
+    zipMulti,
+    zipName,
     saveName,
     saveOverwrite,
     outputSpec,
@@ -1681,8 +1911,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return;
       }
 
-      // Markers exist only in Trim & Gain (crop handles) and on the loop page.
-      const hasMarkers = showCrop || onLoopPage;
+      // Markers exist only in Trim & Gain (crop handles) and on the loop page;
+      // on the Split page the arrows step through the pieces.
+      const hasMarkers = showCrop || onLoopPage || onSplitPage;
       if (
         !hasMarkers &&
         ["BracketLeft", "BracketRight", "ArrowLeft", "ArrowRight"].includes(e.code)
@@ -1720,7 +1951,26 @@ export const StudioView: React.FC<StudioViewProps> = ({
             handleGenerateVariations();
           }
           break;
+        case "KeyP":
+          if (onSplitPage && !e.repeat) {
+            e.preventDefault();
+            if (playingSegIdx === splitActive) {
+              stopSegment();
+            } else {
+              playSegment(splitActive);
+            }
+          }
+          break;
+        case "KeyJ":
+          if (onSplitPage && !e.repeat) {
+            e.preventDefault();
+            joinAfter(splitActive);
+          }
+          break;
         case "BracketLeft":
+          if (onSplitPage) {
+            return;
+          }
           e.preventDefault();
           setActiveMarker("start");
           setStatusMsg(
@@ -1730,6 +1980,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
           );
           break;
         case "BracketRight":
+          if (onSplitPage) {
+            return;
+          }
           e.preventDefault();
           setActiveMarker("end");
           setStatusMsg(
@@ -1741,6 +1994,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
         case "ArrowLeft":
         case "ArrowRight": {
           e.preventDefault();
+          if (onSplitPage) {
+            const step = e.code === "ArrowRight" ? 1 : -1;
+            const next = Math.max(0, Math.min(pieceCount - 1, splitActive + step));
+            if (next !== splitActive) {
+              if (playingSegIdx !== null) {
+                playSegment(next);
+              } else {
+                setSplitActive(next);
+              }
+            }
+            break;
+          }
           const delta = (e.code === "ArrowRight" ? 1 : -1) * stepSamples;
           const m = markersRef.current;
           if (showCrop) {
@@ -1776,6 +2041,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
         case "Digit4":
           goToPage("variations");
           break;
+        case "Digit5":
+          goToPage("split");
+          break;
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1792,6 +2060,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
     page,
     showCrop,
     onLoopPage,
+    onSplitPage,
+    pieceCount,
+    splitActive,
+    playingSegIdx,
+    playSegment,
+    stopSegment,
+    joinAfter,
     goToPage,
     activeMarker,
     updateCropPoints,
@@ -1911,12 +2186,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
             ? `${Math.round(fadeMs)} ms ${CURVE_NAMES[fadeCurve]} crossfade baked in`
             : "No crossfade",
         ]
+      : page === "split"
+      ? [
+          fromEdit,
+          `${multiCount} piece${multiCount === 1 ? "" : "s"}, split at pauses of ${
+            splitSpec.minPauseMs
+          } ms or more below ${splitSpec.thresholdDb} dB`,
+        ]
       : [
           fromEdit,
           `${selectedTakes.length} selected take${selectedTakes.length === 1 ? "" : "s"}`,
         ];
 
-  const pageTitle = page === "loop" ? "Loop" : "Variations";
+  const pageTitle = page === "loop" ? "Loop" : page === "split" ? "Split" : "Variations";
   const sheetSubtitle = `From ${sourceName}${
     editIncluded.length > 0 ? ", as edited" : ""
   } · ${totalDurationS.toFixed(2)} s`;
@@ -1925,8 +2207,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const renderOutputButtons = (forPage: StudioPage) => {
     const live = forPage === page;
     const ready =
-      forPage === "variations"
-        ? selectedTakes.length > 0
+      forPage === "variations" || forPage === "split"
+        ? multiCount > 0
         : Boolean(forPage === "loop" ? bakedChannels : processedChannels);
     return (
       <>
@@ -1950,8 +2232,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           title="Download this page's output, choosing name and format"
         >
           <Download size={14} />
-          {forPage === "variations"
-            ? `Download ${selectedTakes.length} file${selectedTakes.length === 1 ? "" : "s"}`
+          {forPage === "variations" || forPage === "split"
+            ? `Download ${multiCount} file${multiCount === 1 ? "" : "s"}`
             : "Download"}
         </button>
       </>
@@ -2063,10 +2345,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     );
 
   /** The waveform stage of the edit page or the Loop sheet; only the page in front is live. */
-  const renderStage = (stagePage: "edit" | "loop") => {
+  const renderStage = (stagePage: "edit" | "loop" | "split") => {
     const live = stagePage === page;
     const crop = stagePage === "edit" && editModule === "shaper";
     const loopStage = stagePage === "loop";
+    const splitStage = stagePage === "split";
+    const activePiece = splitStage ? splitPlan.segments[splitActive] : undefined;
     return (
       <>
         {/* Main Waveform Stage */}
@@ -2087,6 +2371,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <span className="sfx-hud-pill">
                     Length <b>{totalDurationS.toFixed(3)}s</b> of{" "}
                     <b>{(rawTotalSamples / sampleRate).toFixed(3)}s</b>
+                  </span>
+                )}
+              </div>
+            ) : splitStage ? (
+              <div className="sfx-editor-stage-hud-left">
+                <span className="sfx-hud-pill">
+                  Pieces <b>{splitPlan.segments.length}</b>
+                </span>
+                {activePiece && (
+                  <span className="sfx-hud-pill">
+                    {splitStems[splitActive]}{" "}
+                    <b>{(activePiece.start / sampleRate).toFixed(2)}s</b> ·{" "}
+                    <b>{((activePiece.end - activePiece.start) / sampleRate).toFixed(2)}s</b>
                   </span>
                 )}
               </div>
@@ -2185,8 +2482,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   updateLoopPoints(s, e, snapZero);
                 }
               }}
-              onSeek={seekToSample}
+              onSeek={splitStage ? seekOnSplit : seekToSample}
               onSelectMarker={setActiveMarker}
+              split={splitStage ? splitOverlay : null}
+              onCutClick={splitStage ? toggleCut : undefined}
             />
 
             {searching && (
@@ -2207,6 +2506,21 @@ export const StudioView: React.FC<StudioViewProps> = ({
         {/* Studio Transport Deck */}
         <div className="sfx-editor-transport-bar">
           <div className="sfx-editor-transport-left">
+            {splitStage && (
+              <>
+                <button
+                  type="button"
+                  disabled={!activePiece}
+                  onClick={() =>
+                    playingSegIdx === splitActive ? stopSegment() : playSegment(splitActive)
+                  }
+                  className="ds-btn ds-btn-ghost ds-btn-sm"
+                  title="Play the selected piece only (P)"
+                >
+                  {playingSegIdx === splitActive ? "Stop piece" : "Play piece"}
+                </button>
+              </>
+            )}
             {loopStage && (
               <>
                 <button
@@ -2353,7 +2667,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               ]
             : []),
           { keys: "1 2", label: "Edit modules" },
-          { keys: "3 4", label: "Loop / Variations" },
+          { keys: "3 4 5", label: "Loop / Variations / Split" },
           { keys: "Ctrl+S", label: "Save" },
           { keys: "Alt+1", label: "Library" },
           { keys: "Scroll", label: "Zoom" },
@@ -2365,6 +2679,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "S", label: "Test seam" },
           { keys: "[ ]", label: "Pick marker" },
           { keys: "← →", label: "Nudge (Shift: 10 ms)" },
+          { keys: "Esc", label: "Back to edit" },
+          { keys: "Ctrl+S", label: "Save" },
+          { keys: "Scroll", label: "Zoom" },
+        ]
+      : page === "split"
+      ? [
+          { keys: "Space", label: "Preview" },
+          { keys: "← →", label: "Pick piece" },
+          { keys: "P", label: "Play piece" },
+          { keys: "J", label: "Join next" },
           { keys: "Esc", label: "Back to edit" },
           { keys: "Ctrl+S", label: "Save" },
           { keys: "Scroll", label: "Zoom" },
@@ -2476,6 +2800,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 <Dices size={14} />
                 Variations
               </button>
+              <button
+                type="button"
+                disabled={!processedChannels}
+                onClick={() => goToPage("split")}
+                className="ds-btn ds-btn-secondary sfx-create-btn"
+                aria-label="Split at pauses"
+                title="Cut the edited sound into pieces at its pauses, e.g. a dialogue session (5)"
+              >
+                <kbd className="sfx-kbd">5</kbd>
+                <Scissors size={14} />
+                Split
+              </button>
             </div>
           </div>
           <div className="sfx-editor-rack">
@@ -2514,9 +2850,34 @@ export const StudioView: React.FC<StudioViewProps> = ({
             <section className="sfx-studio-sheet" aria-label={pageTitle}>
               {sheetHeader}
               {onLoopPage && renderStage("loop")}
+              {onSplitPage && renderStage("split")}
               <div
-                className={`sfx-editor-rack ${page === "variations" ? "sfx-variations-page" : ""}`}
+                className={`sfx-editor-rack ${
+                  page === "variations"
+                    ? "sfx-variations-page"
+                    : onSplitPage
+                    ? "sfx-split-page"
+                    : ""
+                }`}
               >
+                {onSplitPage && (
+                  <SplitPanels
+                    spec={splitSpec}
+                    setSpec={setSplitSpec}
+                    onReset={() => setSplitSpec(DEFAULT_SPLIT_SPEC)}
+                    segments={splitPlan.segments}
+                    stems={splitStems}
+                    joinedCount={joinedCount}
+                    onClearJoins={() => setJoinedCuts(new Set())}
+                    sampleRate={sampleRate}
+                    activeSegment={splitActive}
+                    playingSegment={playingSegIdx}
+                    onSelect={setSplitActive}
+                    onPlay={playSegment}
+                    onStop={stopSegment}
+                    onJoinAfter={joinAfter}
+                  />
+                )}
                 {onLoopPage && (
                   <LoopPanels
                     sampleRate={sampleRate}
@@ -2634,7 +2995,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
       {saveDlg && (
         <OutputDialog
           mode={saveDlg}
-          takeStems={page === "variations" ? selectedTakes.map((v) => v.name) : null}
+          takeStems={multiOutputs ? multiOutputs.map((v) => v.name) : null}
+          multiNoun={page === "split" ? "pieces" : "takes"}
+          zip={zipMulti}
+          setZip={setZipMulti}
+          zipName={zipName}
+          setZipName={setZipName}
           fileName={saveName}
           setFileName={setSaveName}
           included={dialogIncluded}

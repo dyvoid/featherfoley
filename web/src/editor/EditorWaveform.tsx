@@ -5,6 +5,7 @@ import {
   fadeInGain,
   fadeOutGain,
 } from "./audio/loopdsp";
+import type { SplitCut, SplitSegment } from "./audio/split";
 
 export interface LoopMarkers {
   start: number;
@@ -33,6 +34,13 @@ export interface CandidateBand {
   score: number;
 }
 
+/** Split page: the pieces, the cuts between them, and the piece in focus. */
+export interface SplitOverlay {
+  segments: SplitSegment[];
+  cuts: SplitCut[];
+  activeSegment: number;
+}
+
 export interface EditorWaveformHandle {
   resetView: () => void;
   zoomToLoop: () => void;
@@ -49,6 +57,9 @@ interface EditorWaveformProps {
   onLoopChange: (start: number, end: number) => void;
   onSeek: (sample: number) => void;
   onSelectMarker?: (marker: "start" | "end") => void;
+  split?: SplitOverlay | null;
+  /** A click on a cut line (Split page), by the cut's `at`. */
+  onCutClick?: (at: number) => void;
 }
 
 const OVERVIEW_BUCKETS = 4096;
@@ -78,6 +89,7 @@ const COLOR_VARS = {
   rulerBg: "--surface-panel",
   hover: "--border-strong",
   pillBg: "oklch(from var(--gray-950) l c h / 0.85)",
+  cut: "--accent-3-400",
 } as const;
 
 type ColorName = keyof typeof COLOR_VARS;
@@ -99,6 +111,7 @@ const FALLBACKS: Palette = {
   rulerBg: "rgba(20, 22, 30, 0.85)",
   hover: "rgba(255, 255, 255, 0.22)",
   pillBg: "rgba(12, 14, 20, 0.85)",
+  cut: "#e27ab8",
 };
 
 let resolvedPalette: Palette | null = null;
@@ -333,6 +346,8 @@ export const EditorWaveform = React.forwardRef<
       onLoopChange,
       onSeek,
       onSelectMarker,
+      split = null,
+      onCutClick,
     },
     ref
   ) => {
@@ -346,6 +361,7 @@ export const EditorWaveform = React.forwardRef<
       viewStart: number;
       viewEnd: number;
       loop: LoopMarkers | null;
+      split: SplitOverlay | null;
       activeMarker: "start" | "end";
       playhead: number | null;
       overview: { mins: Float32Array[]; maxs: Float32Array[] } | null;
@@ -363,6 +379,7 @@ export const EditorWaveform = React.forwardRef<
       viewStart: 0,
       viewEnd: 1,
       loop: null,
+      split: null,
       activeMarker: "start",
       playhead: null,
       overview: null,
@@ -378,11 +395,13 @@ export const EditorWaveform = React.forwardRef<
       onLoopChange,
       onSeek,
       onSelectMarker,
+      onCutClick,
     });
     callbacksRef.current = {
       onLoopChange,
       onSeek,
       onSelectMarker,
+      onCutClick,
     };
 
     const renderRef = useRef<() => void>(() => {});
@@ -620,6 +639,17 @@ export const EditorWaveform = React.forwardRef<
         const COLORS = resolvePalette();
         const wh = Math.max(10, h - RULER_H);
 
+        // Split page: the piece in focus, behind the waveform so it stays readable
+        const act = st.split?.segments[st.split.activeSegment];
+        if (act) {
+          const x0 = Math.max(0, sampleToPx(act.start));
+          const x1 = Math.min(w, sampleToPx(act.end));
+          if (x1 > x0) {
+            g.fillStyle = COLORS.candidate;
+            g.fillRect(x0, 0, x1 - x0, wh);
+          }
+        }
+
         // Waveform — mono full height, stereo+ stacked in two halves
         const peaks = visiblePeaks();
         const nCh = peaks.mins.length;
@@ -688,6 +718,48 @@ export const EditorWaveform = React.forwardRef<
             if (mins[x] < -1) {
               g.fillRect(x, midY + amp - 1, 1, 3);
             }
+          }
+        }
+
+        if (st.split) {
+          // Outside every piece is left out of the output: dim it.
+          g.fillStyle = COLORS.outsideLoop;
+          let prev = 0;
+          for (const seg of [...st.split.segments, { start: st.length, end: st.length }]) {
+            const x0 = Math.max(0, sampleToPx(prev));
+            const x1 = Math.min(w, sampleToPx(seg.start));
+            if (x1 > x0) {
+              g.fillRect(x0, 0, x1 - x0, wh);
+            }
+            prev = Math.max(prev, seg.end);
+          }
+          for (const c of st.split.cuts) {
+            const x = Math.round(sampleToPx(c.at)) + 0.5;
+            if (x < 0 || x > w) {
+              continue;
+            }
+            g.save();
+            g.strokeStyle = COLORS.cut;
+            if (c.state === "cut") {
+              g.lineWidth = 1.5;
+            } else {
+              g.globalAlpha = 0.45;
+              g.setLineDash(c.state === "joined" ? [6, 4] : [2, 4]);
+            }
+            g.beginPath();
+            g.moveTo(x, 0);
+            g.lineTo(x, wh);
+            g.stroke();
+            if (c.state === "cut") {
+              g.fillStyle = COLORS.cut;
+              g.beginPath();
+              g.moveTo(x - 5, 0);
+              g.lineTo(x + 5, 0);
+              g.lineTo(x, 9);
+              g.closePath();
+              g.fill();
+            }
+            g.restore();
           }
         }
 
@@ -866,8 +938,30 @@ export const EditorWaveform = React.forwardRef<
         return null;
       };
 
+      /** The cut line under `px` that can be toggled (not one merged for length). */
+      const cutAt = (px: number): SplitCut | null => {
+        if (!st.split) {
+          return null;
+        }
+        let best: SplitCut | null = null;
+        let bestD = MARKER_HIT_PX + 1;
+        for (const c of st.split.cuts) {
+          const d = Math.abs(px - sampleToPx(c.at));
+          if (c.state !== "merged" && d < bestD) {
+            best = c;
+            bestD = d;
+          }
+        }
+        return best;
+      };
+
       const onPointerDown = (e: PointerEvent) => {
         if (st.length === 0) {
+          return;
+        }
+        const cut = cutAt(e.offsetX);
+        if (cut) {
+          callbacksRef.current.onCutClick?.(cut.at);
           return;
         }
         try {
@@ -913,7 +1007,9 @@ export const EditorWaveform = React.forwardRef<
           cv.style.cursor = "grabbing";
           render();
         } else {
-          if (markerAt(e.offsetX)) {
+          if (cutAt(e.offsetX)) {
+            cv.style.cursor = "pointer";
+          } else if (markerAt(e.offsetX)) {
             cv.style.cursor = "ew-resize";
           } else {
             cv.style.cursor = "crosshair";
@@ -1033,9 +1129,10 @@ export const EditorWaveform = React.forwardRef<
     useEffect(() => {
       const st = stateRef.current;
       st.loop = loop;
+      st.split = split;
       st.activeMarker = activeMarker;
       renderRef.current();
-    }, [loop, activeMarker]);
+    }, [loop, split, activeMarker]);
 
     useImperativeHandle(
       ref,
