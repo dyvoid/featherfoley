@@ -5,7 +5,7 @@ instead of archaeology.
 
 ## Current focus
 
-**Split page + zip downloads** (`claude/festive-volta-1ifn9z`, [ADR 0009](docs/adr/0009-split-page-and-zip-downloads.md)): Studio page `5` cuts a long recording into pieces at pauses; multi-file downloads (Split, Variations) default to one zip. Next up: a (soft) clipper in Trim & Gain, before normalization, with the waveform showing what gets clipped — design still to discuss.
+**Split page + zip downloads** (`claude/festive-volta-1ifn9z`, [ADR 0009](docs/adr/0009-split-page-and-zip-downloads.md)): Studio page `5` cuts a long recording into pieces at pauses; multi-file downloads (Split, Variations) default to one zip. Then the **soft clipper** in Trim & Gain ([ADR 0010](docs/adr/0010-soft-clipper-before-level.md)). Open: a Limiter mode behind the same control; moving the clip render to a Worker (sustained clipping of long files is slow).
 
 **Review pass** (`fix/review-pass`, merged into `main`): backend fixes with
 regression tests (full-scale peaks shown as -120 dB, filtered semantic search coming back empty on

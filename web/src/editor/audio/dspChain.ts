@@ -2,11 +2,15 @@
  * Modular non-destructive DSP effects chain for the SFX Studio Editor.
  *
  * Pipeline order:
- *   Source PCM -> [Shaper: Gain / Normalize / Reverse / Fade-In / Fade-Out]
+ *   Source PCM -> Trim -> DC offset -> Reverse
  *              -> [Tone EQ: HPF / Low-Shelf / Mid-Peak / High-Shelf / LPF]
+ *              -> Soft clip (before the level, so stray peaks don't set it)
+ *              -> Gain, or Peak Normalize (which then replaces Gain)
+ *              -> Fade-In / Fade-Out
  *              -> [Loop Module: Seamless Crossfade Bake]
  */
 
+import { applyClipInPlace, clipThreshold, peakOf } from "./clipper";
 import { FadeCurve, fadeInGain, fadeOutGain } from "./loopdsp";
 
 export interface ShaperSpec {
@@ -14,8 +18,12 @@ export interface ShaperSpec {
   trimStartMs: number;
   /** Crop / trim amount removed from the end of the source file (ms). */
   trimEndMs: number;
-  /** Output gain in dB (-24 to +24). */
+  /** Output gain in dB (-24 to +24); not used while normalizing. */
   gainDb: number;
+  /** Soft clip: dB shaved off the peak (0 = off, up to 12). */
+  clipReductionDb: number;
+  /** Soft clip knee, 0 = hard to 1 = soft. */
+  clipKnee: number;
   /** Target peak normalization in dBFS (null = off, e.g. -1.0 dBFS). */
   normalizePeakDbfs: number | null;
   /** Fade-in at start of cropped region in milliseconds. */
@@ -31,6 +39,8 @@ export const DEFAULT_SHAPER_SPEC: ShaperSpec = {
   trimStartMs: 0,
   trimEndMs: 0,
   gainDb: 0,
+  clipReductionDb: 0,
+  clipKnee: 0.5,
   normalizePeakDbfs: null,
   fadeInMs: 0,
   fadeOutMs: 0,
@@ -364,6 +374,7 @@ export function isShaperActive(shaper: ShaperSpec): boolean {
     shaper.trimStartMs > 0 ||
     shaper.trimEndMs > 0 ||
     Math.abs(shaper.gainDb) > 0.01 ||
+    shaper.clipReductionDb > 0.01 ||
     shaper.normalizePeakDbfs !== null ||
     shaper.fadeInMs > 0 ||
     shaper.fadeOutMs > 0 ||
@@ -423,6 +434,42 @@ export function isEqActive(eq: EqSpec): boolean {
 }
 
 /**
+ * The clip stage is the slow part of the chain on long files. Its result
+ * depends only on what feeds it (source, trim, DC, reverse, EQ) and the clip
+ * settings, so it is kept for the last two inputs: changing gain, normalize or
+ * fades with clipping on does not clip again, and the untrimmed Trim & Gain view
+ * and the output share one pass when nothing is trimmed.
+ */
+interface ClipCacheEntry {
+  source: readonly Float32Array[];
+  eq: EqSpec;
+  sampleRate: number;
+  key: string;
+  t: number;
+  clipped: Float32Array[] | null; // null: nothing reached the knee
+}
+const clipCache: ClipCacheEntry[] = [];
+
+export interface DspChainOptions {
+  /**
+   * Source samples [start, end) that set the clip threshold and the normalize
+   * peak. The Trim & Gain view renders the untrimmed sound but must clip and
+   * scale it as the trimmed output is. Default: everything rendered.
+   */
+  levelRange?: [number, number];
+  /** Also return the sound as it was before clipping, at output scale. */
+  keepPreClip?: boolean;
+}
+
+export interface DspChainResult {
+  channels: Float32Array[];
+  /** Clip threshold at output scale (before fades), or null when not clipping. */
+  clipLevel: number | null;
+  /** The unclipped sound at output scale, when asked for and clipping. */
+  preClip: Float32Array[] | null;
+}
+
+/**
  * Apply non-destructive Shaper + EQ stages to source channels.
  * If neither module is active, returns the original channel references without copying.
  */
@@ -432,10 +479,20 @@ export function applyDspChain(
   shaper: ShaperSpec,
   eq: EqSpec
 ): Float32Array[] {
+  return applyDspChainEx(sourceChannels, sampleRate, shaper, eq).channels;
+}
+
+export function applyDspChainEx(
+  sourceChannels: readonly Float32Array[],
+  sampleRate: number,
+  shaper: ShaperSpec,
+  eq: EqSpec,
+  options: DspChainOptions = {}
+): DspChainResult {
   const shaperOn = isShaperActive(shaper);
   const eqStages = buildEqStages(eq, sampleRate);
   if (!shaperOn && eqStages.length === 0) {
-    return sourceChannels.slice();
+    return { channels: sourceChannels.slice(), clipLevel: null, preClip: null };
   }
 
   const srcLen = sourceChannels[0]?.length ?? 0;
@@ -492,30 +549,76 @@ export function applyDspChain(
     }
   }
 
+  let clipLevel: number | null = null;
+  let preClip: Float32Array[] | null = null;
   if (shaperOn && len > 0) {
+    // The level range, in rendered samples (reversed audio flips it).
+    let [l0, l1] = options.levelRange ?? [cropStart, cropEnd];
+    l0 = Math.max(0, Math.min(len, l0 - cropStart));
+    l1 = Math.max(l0, Math.min(len, l1 - cropStart));
+    if (shaper.reverse) {
+      [l0, l1] = [len - l1, len - l0];
+    }
+
+    // Soft clip first, relative to the sound's own peak.
+    if (shaper.clipReductionDb > 0.01) {
+      const key = [
+        cropStart,
+        cropEnd,
+        l0,
+        l1,
+        shaper.reverse,
+        shaper.dcOffsetRemove,
+        shaper.clipReductionDb,
+        shaper.clipKnee,
+      ].join("|");
+      let entry = clipCache.find(
+        (e) => e.source === sourceChannels && e.eq === eq && e.sampleRate === sampleRate && e.key === key
+      );
+      const before = options.keepPreClip ? out.map((ch) => new Float32Array(ch)) : null;
+      if (!entry) {
+        const t = clipThreshold(peakOf(out, l0, l1), {
+          reductionDb: shaper.clipReductionDb,
+          knee: shaper.clipKnee,
+        });
+        let clipped: Float32Array[] | null = null;
+        if (t !== null) {
+          const work = out.map((ch) => new Float32Array(ch));
+          clipped = applyClipInPlace(work, t, shaper.clipKnee) ? work : null;
+        }
+        entry = { source: sourceChannels, eq, sampleRate, key, t: t ?? 0, clipped };
+        clipCache.unshift(entry);
+        clipCache.length = Math.min(clipCache.length, 2);
+      }
+      if (entry.clipped) {
+        // Later stages work in place: copy out of the cache.
+        entry.clipped.forEach((ch, i) => out[i].set(ch));
+        clipLevel = entry.t;
+        preClip = before;
+      }
+    }
+
+    // Normalize sets the level by itself; Gain applies only without it.
     let scale = Math.pow(10, shaper.gainDb / 20);
     if (shaper.normalizePeakDbfs !== null) {
-      let peak = 0;
-      for (const ch of out) {
-        for (let i = 0; i < len; i++) {
-          const a = Math.abs(ch[i]);
-          if (a > peak) {
-            peak = a;
-          }
-        }
-      }
+      scale = 1;
+      const peak = peakOf(out, l0, l1);
       if (peak > 1e-6) {
-        const targetLinear = Math.pow(10, shaper.normalizePeakDbfs / 20);
-        scale *= targetLinear / peak;
+        scale = Math.pow(10, shaper.normalizePeakDbfs / 20) / peak;
       }
     }
 
     if (Math.abs(scale - 1) > 1e-4) {
-      for (const ch of out) {
-        for (let i = 0; i < len; i++) {
-          ch[i] *= scale;
+      for (const chs of preClip ? [out, preClip] : [out]) {
+        for (const ch of chs) {
+          for (let i = 0; i < len; i++) {
+            ch[i] *= scale;
+          }
         }
       }
+    }
+    if (clipLevel !== null) {
+      clipLevel *= scale;
     }
 
     const fadeInSamples = Math.min(
@@ -546,7 +649,7 @@ export function applyDspChain(
     }
   }
 
-  return out;
+  return { channels: out, clipLevel, preClip };
 }
 
 export interface SignalStats {

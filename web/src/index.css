@@ -3224,3 +3224,20 @@ button.ds-check:focus-visible {
   min-width: 4.5em;
   text-align: right;
 }
+
+/* Four cards (Trim & Gain): a row of four, else two by two, never 3 + 1. */
+.sfx-rack-grid.sfx-rack-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1300px) {
+  .sfx-rack-grid.sfx-rack-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .sfx-rack-grid.sfx-rack-grid-4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
