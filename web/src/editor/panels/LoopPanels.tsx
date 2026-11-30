@@ -82,7 +82,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
 
         <div className="sfx-rack-row">
           <label className="sfx-rack-label">Fade curve</label>
-          <div className="sfx-pill-group" role="group" aria-label="Fade curve">
+          <div className="ds-segmented" role="group" aria-label="Fade curve">
             {(
               [
                 ["equal-power", "Equal Power"],
@@ -94,7 +94,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
                 key={val}
                 type="button"
                 onClick={() => p.setFadeCurve(val)}
-                className={`sfx-choice-pill ${p.fadeCurve === val ? "active" : ""}`}
+                className={`ds-segmented-item ${p.fadeCurve === val ? "active" : ""}`}
               >
                 {label}
               </button>
@@ -107,7 +107,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
             label="Blend placement"
             tip="Where the join material is taken from. Auto picks per candidate; Pre-roll borrows audio just before loop end, Post-roll just after loop start, Internal crossfades inside the region."
           />
-          <div className="sfx-pill-group" role="group" aria-label="Blend placement">
+          <div className="ds-segmented" role="group" aria-label="Blend placement">
             {(
               [
                 ["auto", "Auto"],
@@ -120,7 +120,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
                 key={val}
                 type="button"
                 onClick={() => p.setBakeMode(val)}
-                className={`sfx-choice-pill ${p.bakeMode === val ? "active" : ""}`}
+                className={`ds-segmented-item ${p.bakeMode === val ? "active" : ""}`}
               >
                 {label}
               </button>
@@ -191,7 +191,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
             label="Search strategy"
             tip="How candidates are found. Auto tries both; Best Pairs matches loop start and end independently; Match End pins the loop end to the file end."
           />
-          <div className="sfx-pill-group" role="group" aria-label="Search strategy">
+          <div className="ds-segmented" role="group" aria-label="Search strategy">
             {(
               [
                 ["auto", "Auto"],
@@ -203,7 +203,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
                 key={val}
                 type="button"
                 onClick={() => p.setSearchModePref(val)}
-                className={`sfx-choice-pill ${p.searchModePref === val ? "active" : ""}`}
+                className={`ds-segmented-item ${p.searchModePref === val ? "active" : ""}`}
               >
                 {label}
               </button>

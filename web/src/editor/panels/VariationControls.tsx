@@ -87,7 +87,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
       <section className="sfx-rack-card">
         <div className="sfx-rack-card-head">
           <span className="ds-panel-title">Pitch &amp; Movement</span>
-          <div className="sfx-pill-group" role="group" aria-label="Variation mode">
+          <div className="ds-segmented" role="group" aria-label="Variation mode">
             {(
               [
                 ["foley", "Foley"],
@@ -98,7 +98,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
                 key={m}
                 type="button"
                 onClick={() => set("mode")(m)}
-                className={`sfx-choice-pill ${varSpec.mode === m ? "active" : ""}`}
+                className={`ds-segmented-item ${varSpec.mode === m ? "active" : ""}`}
                 title={
                   m === "foley"
                     ? "Foley mode: continuous pitch shifts and organic internal movement"
