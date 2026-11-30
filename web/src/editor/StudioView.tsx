@@ -2164,7 +2164,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       lines.push(
         `Soft clip: peaks ${shaper.clipReductionDb.toFixed(1)} dB down (${
           shaper.clipKnee < 0.05 ? "hard" : `knee ${Math.round(shaper.clipKnee * 100)}%`
-        }, 4x oversampled)`
+        }, ${shaper.clipOversample ? "4x oversampled" : "NOT oversampled: draft, may alias"})`
       );
     }
     if (Math.abs(shaper.gainDb) > 0.01 && shaper.normalizePeakDbfs === null) {

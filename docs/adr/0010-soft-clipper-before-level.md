@@ -27,7 +27,13 @@ silently shifted the target.
 5. **Normalize replaces Gain:** with a normalize target, Gain is disabled and not applied.
 6. **Display:** in Trim & Gain the waveform shows the clipped sound, the unclipped one faintly
    where it sticks out, and the threshold as dashed lines (processing accent).
-7. **Cost control:** the clip stage is cached by its inputs (last two), so gain, normalize and
+7. **Oversampling is a switch** (Off (draft) / 4x, default 4x). Off runs the curve per sample at
+   the base rate: about 20x faster in the worst case (0.4 s instead of 8.6 s for 5 minutes clipped
+   throughout), for quick edits on long files, but its harmonics alias. Rendering 4x only at save
+   time was considered; it would make the saved sound differ from what was auditioned, and Loop,
+   Variations and Split all work from the previewed render. Instead the output dialog's Included
+   list says "NOT oversampled: draft, may alias" while it is off.
+8. **Cost control:** the clip stage is cached by its inputs (last two), so gain, normalize and
    fade changes, and the untrimmed Trim & Gain view, do not clip again. When a render is slow
    (over 50 ms, as for EQ drags) the clip sliders apply on release.
 

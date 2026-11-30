@@ -213,11 +213,27 @@ function clipStretch(
  * Clip `channels` in place with threshold `t`. Returns false when nothing
  * reached the knee (the input is untouched).
  */
-export function applyClipInPlace(channels: Float32Array[], t: number, knee: number): boolean {
+export function applyClipInPlace(
+  channels: Float32Array[],
+  t: number,
+  knee: number,
+  oversample = true
+): boolean {
   const k = kneeStart(t, knee);
   const ranges = activeRanges(channels, k);
   if (ranges.length === 0) {
     return false;
+  }
+  if (!oversample) {
+    // Draft: the curve per sample at the base rate. Fast, but clip harmonics alias.
+    for (const ch of channels) {
+      for (const [a, b] of ranges) {
+        for (let i = a; i < b; i++) {
+          ch[i] = clipCurve(ch[i], t, k);
+        }
+      }
+    }
+    return true;
   }
   for (const ch of channels) {
     const src = new Float32Array(ch); // the stretches read the unclipped input
