@@ -15,8 +15,17 @@ import type {
   SearchHit,
 } from "../src/types";
 
-/** 16-bit mono PCM sine WAV, decodeable by the browser and the Studio. */
-export function makeWav(seconds = 2, sampleRate = 44100, freqHz = 440): Buffer {
+/**
+ * 16-bit mono PCM sine WAV, decodeable by the browser and the Studio. With
+ * `pauses`, silent from 0 s to 0.5 s, then 1.5 s of tone and 1 s of silence
+ * repeating: four pieces at 0.5, 3, 5.5 and 8 s in a 10 s file (Split page).
+ */
+export function makeWav(
+  seconds = 2,
+  sampleRate = 44100,
+  freqHz = 440,
+  pauses = false
+): Buffer {
   const n = Math.round(seconds * sampleRate);
   const b = Buffer.alloc(44 + n * 2);
   b.write("RIFF", 0);
@@ -32,7 +41,9 @@ export function makeWav(seconds = 2, sampleRate = 44100, freqHz = 440): Buffer {
   b.write("data", 36);
   b.writeUInt32LE(n * 2, 40);
   for (let i = 0; i < n; i++) {
-    const s = Math.round(8000 * Math.sin((i * 2 * Math.PI * freqHz) / sampleRate));
+    const t = i / sampleRate;
+    const on = !pauses || (t >= 0.5 && (t - 0.5) % 2.5 < 1.5);
+    const s = on ? Math.round(8000 * Math.sin((i * 2 * Math.PI * freqHz) / sampleRate)) : 0;
     b.writeInt16LE(s, 44 + i * 2);
   }
   return b;
@@ -104,6 +115,8 @@ export interface ApiOptions {
   saveDelayMs: number;
   /** Length of the decodeable WAV served by /api/audio/*. */
   audioSeconds: number;
+  /** Serve a WAV with pauses (see makeWav) instead of a steady tone. */
+  audioPauses: boolean;
   /** Configured library folders ([] = first run, nothing set up). */
   roots: string[];
   /** Configured folders reported as not found on disk. */
@@ -125,6 +138,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   saveErrorDetail: "Save failed",
   saveDelayMs: 0,
   audioSeconds: 10,
+  audioPauses: false,
   roots: ["/lib"],
   missingRoots: [],
   libraryFailures: 0,
@@ -139,7 +153,7 @@ export class MockApi {
 
   constructor(opts: Partial<ApiOptions> = {}) {
     this.opts = { ...DEFAULT_API_OPTIONS, ...opts };
-    this.wav = makeWav(this.opts.audioSeconds);
+    this.wav = makeWav(this.opts.audioSeconds, 44100, 440, this.opts.audioPauses);
   }
 
   /** Requests whose "METHOD /path" starts with the given prefix. */

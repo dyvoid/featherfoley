@@ -5,6 +5,8 @@ instead of archaeology.
 
 ## Current focus
 
+**Split page + zip downloads** (`claude/festive-volta-1ifn9z`, [ADR 0009](docs/adr/0009-split-page-and-zip-downloads.md)): Studio page `5` cuts a long recording into pieces at pauses; multi-file downloads (Split, Variations) default to one zip. Next up: a (soft) clipper in Trim & Gain, before normalization, with the waveform showing what gets clipped — design still to discuss.
+
 **Review pass** (`fix/review-pass`, merged into `main`): backend fixes with
 regression tests (full-scale peaks shown as -120 dB, filtered semantic search coming back empty on
 big libraries, `-term` exclusions hitting substrings, nested library folders losing files on
@@ -45,4 +47,4 @@ Earlier: All milestones (**M1, M2, M3, M4**), the integrated **Edit Mode / Audio
 - None.
 
 ---
-*Last updated: 2026-11-16*
+*Last updated: 2026-11-30*

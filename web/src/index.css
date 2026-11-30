@@ -3159,3 +3159,68 @@ button.ds-check:focus-visible {
   border-radius: var(--radius-sm);
   padding: var(--space-1);
 }
+
+/* ----- Studio: Split page ----- */
+.sfx-split-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.6fr);
+  gap: var(--sfx-gutter);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .sfx-split-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sfx-split-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sfx-split-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 5em 4.5em 7.5em;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.sfx-split-row:hover {
+  background: var(--surface-hover);
+}
+
+/* The piece in focus is machine-proposed, like its band on the waveform. */
+.sfx-split-row.active {
+  border-color: var(--accent-3-500);
+  background: var(--accent-3-muted-bg);
+}
+
+.sfx-split-row .sfx-icon-btn.playing {
+  color: var(--accent-2-400);
+}
+
+.sfx-split-name {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sfx-split-time {
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  min-width: 4.5em;
+  text-align: right;
+}

@@ -14,8 +14,15 @@ import {
 interface OutputDialogProps {
   /** Save into the library, or download to the browser's downloads folder. */
   mode: "save" | "download";
-  /** One file with an editable name, or several takes with fixed names. */
+  /** One file with an editable name, or several files (takes, pieces) with fixed names. */
   takeStems: string[] | null;
+  /** What the several files are, for the title ("takes", "pieces"). */
+  multiNoun: string;
+  /** Several files download as one zip, named `zipName`. */
+  zip: boolean;
+  setZip: (on: boolean) => void;
+  zipName: string;
+  setZipName: (name: string) => void;
   fileName: string;
   setFileName: (name: string) => void;
   /** What the output contains, one line each ("Trim 0.80–5.10 s", ...). */
@@ -49,17 +56,24 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
   ]
     ? { kind: "depth", values: BIT_DEPTHS[p.outputSpec.format] ?? [] }
     : { kind: "bitrate", values: BITRATES[p.outputSpec.format] ?? [] };
+  const asZip = multi && !toLibrary && p.zip;
   const title = multi
     ? toLibrary
-      ? "Save takes to library"
-      : "Download takes"
+      ? `Save ${p.multiNoun} to library`
+      : `Download ${p.multiNoun}`
     : toLibrary
     ? "Save to library"
     : "Download";
-  const nameMissing = !multi && !stripExtension(p.fileName.trim());
+  const nameMissing = multi
+    ? asZip && !p.zipName.trim().replace(/\.zip$/i, "").trim()
+    : !stripExtension(p.fileName.trim());
   const folderMissing = toLibrary && !p.folder;
   const verb = toLibrary ? "Save" : "Download";
-  const confirmLabel = multi ? `${verb} ${count} file${count === 1 ? "" : "s"}` : verb;
+  const confirmLabel = asZip
+    ? `Download zip (${count} file${count === 1 ? "" : "s"})`
+    : multi
+    ? `${verb} ${count} file${count === 1 ? "" : "s"}`
+    : verb;
   const closeUnlessBusy = () => {
     if (!p.busy) {
       p.onClose();
@@ -119,11 +133,71 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
           )}
 
           {multi ? (
-            <ul className="sfx-included-files ds-tnum" aria-label="Files">
-              {(p.takeStems ?? []).map((stem) => (
-                <li key={stem}>{`${stem}${extensionOf(p.outputSpec)}`}</li>
-              ))}
-            </ul>
+            <>
+              <ul className="sfx-included-files ds-tnum ds-scroll" aria-label="Files">
+                {(p.takeStems ?? []).map((stem) => (
+                  <li key={stem}>{`${stem}${extensionOf(p.outputSpec)}`}</li>
+                ))}
+              </ul>
+              {!toLibrary && (
+                <label
+                  role="checkbox"
+                  aria-checked={p.zip}
+                  aria-disabled={p.busy}
+                  tabIndex={p.busy ? -1 : 0}
+                  className="ds-check"
+                  onKeyDown={(e) => {
+                    if (e.key === " " || e.key === "Enter") {
+                      e.preventDefault();
+                      if (!e.repeat) {
+                        e.currentTarget.click();
+                      }
+                    }
+                  }}
+                  onClick={() => {
+                    if (!p.busy) {
+                      p.setZip(!p.zip);
+                    }
+                  }}
+                >
+                  <div className={`ds-checkbox ${p.zip ? "on" : ""}`}>
+                    {p.zip && <div className="ds-checkbox-inner" />}
+                  </div>
+                  <span className="ds-check-label" style={{ fontSize: "var(--font-size-xs)" }}>
+                    Download as one zip file
+                  </span>
+                </label>
+              )}
+              {asZip && (
+                <>
+                  <label className="ds-input-label" htmlFor="save-zipname">
+                    Zip filename
+                  </label>
+                  <div className="ds-input-box">
+                    <input
+                      id="save-zipname"
+                      type="text"
+                      className="ds-input"
+                      style={{ fontFamily: "var(--font-mono)" }}
+                      value={p.zipName}
+                      onChange={(e) => p.setZipName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          if (!e.repeat) {
+                            p.onConfirm();
+                          }
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          closeUnlessBusy();
+                        }
+                      }}
+                      spellCheck={false}
+                    />
+                  </div>
+                </>
+              )}
+            </>
           ) : (
             <>
               <label className="ds-input-label" htmlFor="save-filename">
@@ -299,6 +373,8 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
           <span className="sfx-rack-hint">
             {toLibrary
               ? "Indexed as soon as it is saved."
+              : multi && !asZip
+              ? "Each file downloads separately; your browser may ask to allow multiple downloads."
               : "Saved to your browser's downloads folder."}
           </span>
           {p.errMsg && (

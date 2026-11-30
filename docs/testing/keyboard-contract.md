@@ -64,7 +64,7 @@ output: Loop and Variations.
 | ID | Context | Key | Expected |
 |---|---|---|---|
 | S1 | Studio, nothing focused | Space | Play/pause. After playing through to the end, the next play starts from the top. A mouse-clicked Studio button (outside dialogs) or app tab keeps no focus, so Space plays after it. |
-| S2 | Studio | Digit1–4 | 1 / 2: Trim & Gain / Tone & EQ on the edit page (from Loop or Variations: back to the edit page first). 3 / 4: open the Loop / Variations page. Changing page stops playback. |
+| S2 | Studio | Digit1–5 | 1 / 2: Trim & Gain / Tone & EQ on the edit page (from Loop, Variations or Split: back to the edit page first). 3 / 4 / 5: open the Loop / Variations / Split page. Changing page stops playback. |
 | S3 | Studio, Trim & Gain or Loop page | `[` / `]` | Select the start / end marker (crop handle in Trim & Gain). Not handled elsewhere. |
 | S4 | Studio, Trim & Gain or Loop page | ArrowLeft / ArrowRight | Nudge the active marker 1 ms; Shift = 10 ms; auto-repeat keeps nudging. Not handled in other modules. |
 | S5 | Studio | Ctrl/Cmd+S | Open Save to Library for the current page's output (the source's folder preselected; none for a local file). With no library folders configured: open the Download dialog instead. Never the browser's Save Page dialog, including while audio is still decoding and on auto-repeat. Ctrl+Shift+S and Ctrl+Alt+S are not the save chord. Matched on the typed key, not the physical key. |
@@ -74,11 +74,13 @@ output: Loop and Variations.
 | S9 | checkbox / radio focused | Space / Enter | Toggle natively, once per press. |
 | S10 | text or number input focused | digits / letters | Typed into the input; no module switch or shortcut. Ctrl/Cmd+S still opens save. |
 | S11 | Studio | Ctrl/Cmd/Alt + other keys (e.g. Ctrl+1, Cmd+ArrowLeft) | Not handled; not preventDefault'd. |
-| S12 | Studio | Escape | Loop or Variations page: back to the edit page, settings kept. Edit page: nothing (not prevented). Escape on a focused slider/checkbox blurs it first. |
+| S12 | Studio | Escape | Loop, Variations or Split page: back to the edit page, settings kept. Edit page: nothing (not prevented). Escape on a focused slider/checkbox blurs it first. |
 | S13 | Studio, Variations page | G | Generate the takes. Not handled on other pages. |
 | S14 | Tone & EQ, an EQ node focused (Tab, or a click on it) | ArrowLeft/Right, ArrowUp/Down, PageUp/Down | Move that band: frequency a semitone per press (Shift: a quarter), gain 0.5 dB (Shift: 0.1 dB), Q a sixth of an octave. High-/low-pass nodes take Left/Right only; Up/Down and PageUp/Down are not handled there. Auto-repeat keeps moving. |
 | S15 | Tone & EQ, an EQ node focused | `0` | Reset the band as a double-click does: bell/shelf bands to 0 dB (frequency, Q, type kept), high-/low-pass to their default cutoff. |
 | S16 | Tone & EQ, an EQ node focused | Space, Digit1–4, Ctrl/Cmd+S | Studio shortcuts still work (as S8). |
+| S18 | Studio, Split page | ArrowLeft / ArrowRight, J | The arrows select the previous / next piece (stopping at the first and last; while a piece plays, the newly selected one plays instead). J joins the selected piece with the next. `[` / `]` are not handled there. |
+| S19 | Studio, Split page | P | Play the selected piece only; playback stops by itself at the piece's end. P again while it plays stops it. Space still plays the whole sound. |
 | S17 | Tone & EQ, Presets menu open | ArrowUp/Down, Home, End, Escape, Tab | Move between presets (wrapping); Enter picks one. Escape closes only the menu and focus returns to Presets; Tab closes it. |
 
 ## Studio save dialog
@@ -107,6 +109,8 @@ Behavior rules for the pages; the e2e tests reference these IDs too.
 | P3 | Variations page | Generate, take checkboxes | Every new take starts selected. Save and Download act on the selected takes, one file each; the buttons count them ("Download 5 files"). |
 | P4 | Variations page, takes exist | the edit changes | "The edit changed after these takes were made." with Regenerate. Loop markers reset to the whole sound whenever the trim or direction changes. |
 | P5 | Loop page / a take | Replace source | That output becomes the Studio's file (unsaved, amber dot), on the edit page, as in T4: Undo while the toast shows. |
-| P6 | Loop or Variations page | Tab; a click on the dimmed edit page around the sheet | Loop and Variations open as a sheet over the edit page, which stays in view but inert: Tab never lands on it. A click on it goes back to the edit page (as Escape, S12), settings kept. |
+| P6 | Loop, Variations or Split page | Tab; a click on the dimmed edit page around the sheet | Loop, Variations and Split open as a sheet over the edit page, which stays in view but inert: Tab never lands on it. A click on it goes back to the edit page (as Escape, S12), settings kept. |
 | P7 | Tone & EQ | click / drag / double-click / wheel | A band pill selects the band for the settings panel; its power toggle switches the band on/off without selecting it. Dragging a node moves frequency (and gain for bell/shelf; Shift = fine); double-click resets it (S15); the wheel over a bell/shelf node changes Q. The switch beside "Parametric EQ" bypasses all bands. Clicking a value lets you type it ("1.2k", "-3"). The audio follows every change; on long files a drag re-renders on release. |
 | P8 | edit page (Trim & Gain, Tone & EQ) | Loop toggle in the transport | Preview repeats the whole edited sound instead of stopping at the end; switching it while playing carries on from the same place. Each module keeps its own setting. The Loop page has no toggle: it always previews the loop region on repeat. |
+| P9 | Split page | pause settings, a click on a cut line, Join next | The edited sound is cut where it stays below Threshold for at least Min Pause; head and tail silence is left out. Each piece keeps Padding of the pause on both sides (at most half the pause, so pieces never overlap); pieces shorter than Min Piece merge into the neighbour across the shorter pause (dotted line, not clickable). A click on a cut line joins the pieces there (dashed line); a click on a joined line cuts again. Joins survive setting changes while their pause still exists and are cleared when the edit changes. Pieces are named `<name>_01`, `_02`, ... |
+| P10 | Variations or Split page | Download | Several files download as one stored zip by default (`<name>_takes.zip` / `<name>_pieces.zip`, name editable); "Download as one zip file" off downloads each file on its own. The choice is remembered per browser. Save to Library always saves one file each. |
