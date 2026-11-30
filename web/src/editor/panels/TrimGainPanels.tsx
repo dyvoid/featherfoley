@@ -174,11 +174,11 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
               label="Phase &amp; Direction"
               tip="Reverse plays the cropped region backwards; Remove DC Offset centers the waveform on zero."
             />
-            <div className="sfx-pill-group" role="group" aria-label="Phase & Direction">
+            <div className="ds-segmented" role="group" aria-label="Phase & Direction">
               <button
                 type="button"
                 onClick={() => setShaper((s) => ({ ...s, reverse: !s.reverse }))}
-                className={`sfx-choice-pill ${shaper.reverse ? "active" : ""}`}
+                className={`ds-segmented-item ${shaper.reverse ? "active" : ""}`}
               >
                 Reverse Audio
               </button>
@@ -187,7 +187,7 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
                 onClick={() =>
                   setShaper((s) => ({ ...s, dcOffsetRemove: !s.dcOffsetRemove }))
                 }
-                className={`sfx-choice-pill ${
+                className={`ds-segmented-item ${
                   shaper.dcOffsetRemove ? "active" : ""
                 }`}
               >
@@ -245,7 +245,7 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
               label="Oversampling"
               tip="4x runs the clipper at four times the sample rate so its harmonics don't fold back as aliasing (audible on hard clips of bright sounds). Off is a fast draft for quick edits on long files; turn 4x back on before you save. The save dialog lists it when it is off."
             />
-            <div className="sfx-pill-group" role="group" aria-label="Oversampling">
+            <div className="ds-segmented" role="group" aria-label="Oversampling">
               {(
                 [
                   [false, "Off (draft)"],
@@ -257,7 +257,7 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
                   type="button"
                   aria-pressed={shaper.clipOversample === on}
                   onClick={() => setShaper((s) => ({ ...s, clipOversample: on }))}
-                  className={`sfx-choice-pill ${shaper.clipOversample === on ? "active" : ""}`}
+                  className={`ds-segmented-item ${shaper.clipOversample === on ? "active" : ""}`}
                 >
                   {label}
                 </button>
@@ -311,7 +311,7 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
               label="Peak Normalize"
               tip="Automatically scales the sound so its loudest peak hits the exact target ceiling."
             />
-            <div className="sfx-pill-group" role="group" aria-label="Peak Normalize">
+            <div className="ds-segmented" role="group" aria-label="Peak Normalize">
               {(
                 [
                   [null, "Off"],
@@ -327,7 +327,7 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
                   onClick={() =>
                     setShaper((s) => ({ ...s, normalizePeakDbfs: val }))
                   }
-                  className={`sfx-choice-pill ${
+                  className={`ds-segmented-item ${
                     shaper.normalizePeakDbfs === val ? "active" : ""
                   }`}
                 >
@@ -419,7 +419,7 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
               label="Fade Curve"
               tip="Shape of the fade-in and fade-out slopes."
             />
-            <div className="sfx-pill-group" role="group" aria-label="Fade Curve">
+            <div className="ds-segmented" role="group" aria-label="Fade Curve">
               {(
                 [
                   ["cosine", "S-Curve"],
@@ -431,7 +431,7 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
                   key={val}
                   type="button"
                   onClick={() => setShaper((s) => ({ ...s, fadeCurve: val }))}
-                  className={`sfx-choice-pill ${
+                  className={`ds-segmented-item ${
                     shaper.fadeCurve === val ? "active" : ""
                   }`}
                 >

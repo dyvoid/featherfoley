@@ -286,7 +286,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
           )}
 
           <span className="ds-input-label">Format</span>
-          <div className="sfx-pill-group" role="group" aria-label="Format">
+          <div className="ds-segmented" role="group" aria-label="Format">
             {FORMAT_CHOICES.map(({ value, label }) => (
               <button
                 key={value}
@@ -294,7 +294,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                 aria-pressed={p.outputSpec.format === value}
                 autoFocus={multi && p.outputSpec.format === value}
                 onClick={() => p.setOutputSpec({ ...p.outputSpec, format: value })}
-                className={`sfx-choice-pill ${p.outputSpec.format === value ? "active" : ""}`}
+                className={`ds-segmented-item ${p.outputSpec.format === value ? "active" : ""}`}
               >
                 {label}
               </button>
@@ -304,14 +304,14 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
           {qualityChoices.kind === "depth" ? (
             <>
               <span className="ds-input-label">Bit depth</span>
-              <div className="sfx-pill-group" role="group" aria-label="Bit depth">
+              <div className="ds-segmented" role="group" aria-label="Bit depth">
                 {qualityChoices.values.map((d) => (
                   <button
                     key={d}
                     type="button"
                     aria-pressed={p.outputSpec.bitDepth === d}
                     onClick={() => p.setOutputSpec({ ...p.outputSpec, bitDepth: d })}
-                    className={`sfx-choice-pill ds-tnum ${
+                    className={`ds-segmented-item ds-tnum ${
                       p.outputSpec.bitDepth === d ? "active" : ""
                     }`}
                   >
@@ -323,14 +323,14 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
           ) : (
             <>
               <span className="ds-input-label">Bitrate (kbps)</span>
-              <div className="sfx-pill-group" role="group" aria-label="Bitrate">
+              <div className="ds-segmented" role="group" aria-label="Bitrate">
                 {qualityChoices.values.map((r) => (
                   <button
                     key={r}
                     type="button"
                     aria-pressed={p.outputSpec.bitrate === r}
                     onClick={() => p.setOutputSpec({ ...p.outputSpec, bitrate: r })}
-                    className={`sfx-choice-pill ds-tnum ${
+                    className={`ds-segmented-item ds-tnum ${
                       p.outputSpec.bitrate === r ? "active" : ""
                     }`}
                   >

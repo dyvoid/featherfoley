@@ -265,13 +265,13 @@ const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
         {freqRow}
         <div className="sfx-rack-row">
           <label className="sfx-rack-label">Slope</label>
-          <div className="sfx-pill-group" role="group" aria-label={`${name} slope`}>
+          <div className="ds-segmented" role="group" aria-label={`${name} slope`}>
             {EQ_SLOPES.map((slope) => (
               <button
                 key={slope}
                 type="button"
                 aria-pressed={cut.slope === slope}
-                className={`sfx-choice-pill ${cut.slope === slope ? "active" : ""}`}
+                className={`ds-segmented-item ${cut.slope === slope ? "active" : ""}`}
                 onClick={() => setEq((s) => ({ ...s, [id]: { ...s[id], slope } }))}
               >
                 {slope}
@@ -292,13 +292,13 @@ const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
         {id !== "mid" && (
           <div className="sfx-rack-row">
             <label className="sfx-rack-label">Type</label>
-            <div className="sfx-pill-group" role="group" aria-label={`${name} filter type`}>
+            <div className="ds-segmented" role="group" aria-label={`${name} filter type`}>
               {(["bell", "shelf"] as const).map((type) => (
                 <button
                   key={type}
                   type="button"
                   aria-pressed={tone.type === type}
-                  className={`sfx-choice-pill ${tone.type === type ? "active" : ""}`}
+                  className={`ds-segmented-item ${tone.type === type ? "active" : ""}`}
                   onClick={() => setTone({ type })}
                 >
                   {type === "bell" ? "Bell" : `${name} Shelf`}
