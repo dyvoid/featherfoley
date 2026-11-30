@@ -3241,3 +3241,34 @@ button.ds-check:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/*
+ * Disabled state for the app's own buttons and pills (the kit's .ds-btn has
+ * its own): the kit's disabled text color and cursor, no hover or press.
+ * Kept last so it wins over each control's :hover rule.
+ */
+:is(
+    .sfx-choice-pill,
+    .sfx-eq-pill,
+    .sfx-icon-btn,
+    .sfx-hud-btn,
+    .sfx-panel-btn,
+    .sfx-text-btn,
+    .sfx-var-mini-btn,
+    .sfx-reveal-btn,
+    .sfx-replace-btn,
+    .sfx-play-btn,
+    .sfx-var-stop-corner-btn
+  ):disabled {
+  color: var(--text-disabled);
+  border-color: var(--border-subtle);
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}
+
+/* A disabled selected pill keeps showing the choice, dimmed. */
+:is(.sfx-choice-pill, .sfx-eq-pill).active:disabled {
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+}
