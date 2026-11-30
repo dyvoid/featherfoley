@@ -241,6 +241,31 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
             </PacedRange>
           </div>
 
+          <div className="sfx-rack-row">
+            <LabelWithTip
+              label="Oversampling"
+              tip="4x runs the clipper at four times the sample rate so its harmonics don't fold back as aliasing (audible on hard clips of bright sounds). Off is a fast draft for quick edits on long files; turn 4x back on before you save. The save dialog lists it when it is off."
+            />
+            <div className="sfx-pill-group" role="group" aria-label="Oversampling">
+              {(
+                [
+                  [false, "Off (draft)"],
+                  [true, "4x"],
+                ] as const
+              ).map(([on, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  disabled={shaper.clipReductionDb <= 0}
+                  aria-pressed={shaper.clipOversample === on}
+                  onClick={() => setShaper((s) => ({ ...s, clipOversample: on }))}
+                  className={`sfx-choice-pill ${shaper.clipOversample === on ? "active" : ""}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 

@@ -24,6 +24,8 @@ export interface ShaperSpec {
   clipReductionDb: number;
   /** Soft clip knee, 0 = hard to 1 = soft. */
   clipKnee: number;
+  /** 4x oversampled clipping; off is a fast draft that aliases. */
+  clipOversample: boolean;
   /** Target peak normalization in dBFS (null = off, e.g. -1.0 dBFS). */
   normalizePeakDbfs: number | null;
   /** Fade-in at start of cropped region in milliseconds. */
@@ -41,6 +43,7 @@ export const DEFAULT_SHAPER_SPEC: ShaperSpec = {
   gainDb: 0,
   clipReductionDb: 0,
   clipKnee: 0.5,
+  clipOversample: true,
   normalizePeakDbfs: null,
   fadeInMs: 0,
   fadeOutMs: 0,
@@ -571,6 +574,7 @@ export function applyDspChainEx(
         shaper.dcOffsetRemove,
         shaper.clipReductionDb,
         shaper.clipKnee,
+        shaper.clipOversample,
       ].join("|");
       let entry = clipCache.find(
         (e) => e.source === sourceChannels && e.eq === eq && e.sampleRate === sampleRate && e.key === key
@@ -584,7 +588,9 @@ export function applyDspChainEx(
         let clipped: Float32Array[] | null = null;
         if (t !== null) {
           const work = out.map((ch) => new Float32Array(ch));
-          clipped = applyClipInPlace(work, t, shaper.clipKnee) ? work : null;
+          clipped = applyClipInPlace(work, t, shaper.clipKnee, shaper.clipOversample)
+            ? work
+            : null;
         }
         entry = { source: sourceChannels, eq, sampleRate, key, t: t ?? 0, clipped };
         clipCache.unshift(entry);
