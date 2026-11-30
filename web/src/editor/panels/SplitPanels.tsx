@@ -1,5 +1,5 @@
 import React from "react";
-import { Link2, Play, RotateCcw, Scissors, Square } from "lucide-react";
+import { Play, RotateCcw, Scissors, Square } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
 import { SPLIT_LIMITS, SplitSegment, SplitSpec } from "../audio/split";
 import { LabelWithTip } from "./LabelWithTip";
@@ -181,7 +181,6 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
                         p.onJoinAfter(i);
                       }}
                     >
-                      <Link2 size={12} />
                       Join next
                     </button>
                   ) : (
