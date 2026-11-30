@@ -13,7 +13,8 @@ test("P11 Soft Clip shaves the peak by its amount, before Peak Normalize", async
   await openStudio(app);
   // The mocked file is a steady sine peaking at -12.2 dBFS.
   await expect.poll(() => peakDb(app)).toBeCloseTo(-12.2, 0);
-  await expect(field(app, "Clip Knee")).toBeDisabled();
+  // Knee and Oversampling can be set before the clipper is on.
+  await expect(field(app, "Clip Knee")).toBeEnabled();
 
   await field(app, "Soft Clip (dB)").fill("6");
   await field(app, "Clip Knee").fill("0"); // hard: the threshold is the new peak
@@ -58,7 +59,7 @@ test("P11 Output Gain is disabled while Peak Normalize is on, and does not move 
 test("P11 Oversampling off is a draft, and the output dialog says so", async ({ app }) => {
   await openStudio(app);
   const os = studioShell(app).getByRole("group", { name: "Oversampling" });
-  await expect(os.getByRole("button", { name: "4x" })).toBeDisabled(); // clip is off
+  await expect(os.getByRole("button", { name: "4x" })).toBeEnabled(); // settable while off
   await field(app, "Soft Clip (dB)").fill("6");
   await field(app, "Clip Knee").fill("0");
   await expect(os.getByRole("button", { name: "4x" })).toHaveAttribute("aria-pressed", "true");

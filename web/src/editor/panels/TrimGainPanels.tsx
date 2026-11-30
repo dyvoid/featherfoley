@@ -232,7 +232,6 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
               min={0}
               max={100}
               step={5}
-              disabled={shaper.clipReductionDb <= 0}
               value={Math.round(shaper.clipKnee * 100)}
               live={liveRender}
               onCommit={(v) => setShaper((s) => ({ ...s, clipKnee: v / 100 }))}
@@ -256,7 +255,6 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
                 <button
                   key={label}
                   type="button"
-                  disabled={shaper.clipReductionDb <= 0}
                   aria-pressed={shaper.clipOversample === on}
                   onClick={() => setShaper((s) => ({ ...s, clipOversample: on }))}
                   className={`sfx-choice-pill ${shaper.clipOversample === on ? "active" : ""}`}
