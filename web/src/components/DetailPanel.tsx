@@ -270,6 +270,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
               fileId={hit.file_id}
               durationS={hit.duration_s}
               bestOffsetS={hit.best_offset_s}
+              hasMatch={hit.has_match}
               bestEndS={hit.best_end_s}
               currentTimeS={currentTimeS}
               isPlaying={isPlaying}

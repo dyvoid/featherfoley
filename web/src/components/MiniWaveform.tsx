@@ -6,6 +6,8 @@ interface MiniWaveformProps {
   durationS: number;
   bestOffsetS: number;
   bestEndS: number;
+  /** The best window is a real audio match; otherwise no match region is drawn. */
+  hasMatch: boolean;
   currentTimeS: number | null;
   isPlaying: boolean;
   onSeek: (timeS: number) => void;
@@ -64,6 +66,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
   durationS,
   bestOffsetS,
   bestEndS,
+  hasMatch,
   currentTimeS,
   isPlaying,
   onSeek,
@@ -213,7 +216,10 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
       endS: bestEndS,
     };
     const windowLen = Math.max(0, activeRange.endS - activeRange.startS);
+    // Browsing and keyword-only hits have no matched window: nothing to highlight,
+    // unless a chunk was picked by hand (the inspector).
     const hasSubWindow =
+      (hasMatch || selectedChunkRange !== null) &&
       safeDur > 12.5 &&
       (activeRange.startS > 0.5 || (windowLen > 0 && windowLen < safeDur * 0.85));
     const markerStartRatio = Math.min(
@@ -294,6 +300,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     durationS,
     bestOffsetS,
     bestEndS,
+    hasMatch,
     currentTimeS,
     isPlaying,
     hoverRatio,
@@ -397,7 +404,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
         >
           {hoverTimeS.toFixed(2)}s
         </span>
-      ) : safeDur > 12.5 && bestOffsetS > 0.5 ? (
+      ) : hasMatch && safeDur > 12.5 && bestOffsetS > 0.5 ? (
         <span
           className="ds-tnum"
           style={{

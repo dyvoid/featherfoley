@@ -261,6 +261,12 @@ def test_hybrid_search_filters_and_similarity(tmp_path: Path) -> None:
     hits_kw = engine.search("wooden floor creak", k=10, mode="keyword_only")
     assert len(hits_kw) >= 1
     assert hits_kw[0].file_id == compute_file_id(w1)
+    # A keyword-only hit has no matched audio window, only the default first one.
+    assert not any(h.has_match for h in hits_kw)
+    assert all(h.to_dict()["has_match"] is False for h in hits_kw)
+    # Browsing (no query) has none either; a hybrid query matches audio chunks.
+    assert not any(h.has_match for h in engine.search("", k=10))
+    assert any(h.has_match for h in engine.search("wooden floor creak", k=10, mode="hybrid"))
 
     # Inline duration filter & negative exclusion
     hits_filtered = engine.search("wooden -chair dur:3-6", k=10, mode="hybrid")
@@ -271,11 +277,13 @@ def test_hybrid_search_filters_and_similarity(tmp_path: Path) -> None:
     # Find similar by file_id
     sim_hits = engine.find_similar(compute_file_id(w1), k=5)
     assert len(sim_hits) == 2
+    assert not any(h.has_match for h in sim_hits)  # whole files, no segment
     assert all(h.file_id != compute_file_id(w1) for h in sim_hits)
 
     # Find similar by chunk_idx
     sim_chunk_hits = engine.find_similar(compute_file_id(w1), k=5, chunk_idx=0)
     assert len(sim_chunk_hits) == 2
+    assert all(h.has_match for h in sim_chunk_hits)
 
     # Eval harness check
     eq = [

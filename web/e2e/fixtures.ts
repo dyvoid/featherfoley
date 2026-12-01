@@ -68,6 +68,7 @@ export function makeHit(i: number, overrides: Partial<SearchHit> = {}): SearchHi
     search_text: "",
     best_offset_s: 0.5,
     best_end_s: 1.5,
+    has_match: true,
     best_chunk_idx: 0,
     clap_score: 0.4,
     bm25_score: null,

@@ -438,6 +438,7 @@ const ResultRow = React.memo(function ResultRow({
           durationS={hit.duration_s}
           bestOffsetS={hit.best_offset_s}
           bestEndS={hit.best_end_s}
+          hasMatch={hit.has_match}
           currentTimeS={rowTime}
           isPlaying={isRowPlaying}
           onSeek={(timeS) => {
