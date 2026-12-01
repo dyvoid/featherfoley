@@ -331,3 +331,31 @@ test.describe("Studio chain", () => {
     await expect(pill).toHaveCount(0);
   });
 });
+
+test.describe("Studio chain memory", () => {
+  test.use({ apiOptions: { audioSeconds: 30 } });
+
+  test("edits do not keep earlier renders' audio in memory", async ({ app }) => {
+    await openStudio(app);
+    const cdp = await app.context().newCDPSession(app);
+    const audioBytes = async () => {
+      await cdp.send("HeapProfiler.collectGarbage");
+      const m = (await cdp.send("Runtime.getHeapUsage")) as { backingStorageSize?: number };
+      return m.backingStorageSize ?? 0;
+    };
+    await setTrimStart(app, 1000);
+    await addModule(app, "Gain");
+    await setKnob(app, "Gain", "Gain", "6");
+    await addModule(app, "Clipper"); // selected: the module view renders too
+    await setKnob(app, "Clipper", "Peak reduction", "6");
+    await renderSettled(app);
+    const before = await audioBytes();
+    test.skip(before === 0, "this Chromium does not report array buffer memory");
+    for (const v of ["3", "4", "5", "7", "8", "9"]) {
+      await setKnob(app, "Clipper", "Peak reduction", v);
+      await renderSettled(app);
+    }
+    // Each render of this 30 s file is ~5 MB; keeping them grew by ~25 MB per edit.
+    expect(await audioBytes()).toBeLessThan(before * 1.3);
+  });
+});

@@ -790,6 +790,36 @@ export const StudioView: React.FC<StudioViewProps> = ({
       moduleViewActive && moduleView ? placeInSource(moduleView.input, moduleView.region) : null,
     [moduleViewActive, moduleView, placeInSource]
   );
+  // Superseded audio is emptied (the list, not its channels) once nothing shows it. React
+  // keeps memoized callbacks from older renders alive, and each one keeps its whole render's
+  // scope, so without this every render's copies of the audio stay in memory: enough to run
+  // out of memory on long files after a few edits. Whoever needs a list beyond the render
+  // that made it keeps its own copy of the list (see replaceSourceWith).
+  const shownAudio = useRef(new Set<Float32Array[]>());
+  useEffect(() => {
+    const now = new Set<Float32Array[]>();
+    for (const a of [
+      processedChannels,
+      bakedChannels,
+      takesBasis,
+      moduleView?.out,
+      moduleView?.input,
+      trimViewChannels,
+      viewChannels,
+      viewGhost,
+    ]) {
+      if (a) {
+        now.add(a);
+      }
+    }
+    for (const a of shownAudio.current) {
+      if (!now.has(a) && a !== sourceChannels) {
+        a.length = 0;
+      }
+    }
+    shownAudio.current = now;
+  });
+
   const viewClipLevel =
     moduleViewActive && viewedModule?.type === "clipper" && viewedModule.enabled
       ? moduleView?.info?.threshold ?? null
@@ -1972,7 +2002,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       stopVariationPlayback();
       transportRef.current?.stop();
       setIsPlaying(false);
-      onReplaceSource({ kind: "derived", name, channels, sampleRate: sr, origin });
+      onReplaceSource({ kind: "derived", name, channels: [...channels], sampleRate: sr, origin });
     },
     [origin, onReplaceSource, stopVariationPlayback]
   );

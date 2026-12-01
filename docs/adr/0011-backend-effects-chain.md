@@ -196,3 +196,17 @@ Decided when the Studio moved onto the backend chain:
 4. **The EQ's input spectrum** is its real input while it is selected, and the playhead maps
    through the Reverse modules between it and the output.
 
+
+## Memory of renders in the browser
+
+Every render's audio is a full-length copy, and the module view adds two renders and their
+waveform composites. React keeps memoized callbacks from older renders alive, and V8 gives each
+closure its whole render's scope, so those old renders' copies stayed reachable: a 2-minute file
+held ~1.1 GB of audio after a handful of edits, and long files ran out of memory ("Array buffer
+allocation failed"). The Studio now empties superseded channel lists (the list, not the channels)
+after each commit, once nothing shows them; an owner that needs a list beyond its render (Replace
+source) copies the list. Steady state is the current copies only (source, output, module view
+output / input, the waveform composites, the loop bake), and an e2e test guards against growth.
+Renders decode as views over the response body, not copies. Still full copies: the waveform
+composites of the trim view (the edit placed in the source) and the loop bake, which runs on the
+edit page too; worth trimming if long files stay tight.
