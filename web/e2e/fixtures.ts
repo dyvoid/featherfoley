@@ -427,6 +427,33 @@ export async function setTrimStart(page: Page, ms: number): Promise<void> {
   await expect(field).not.toBeFocused();
 }
 
+const PAGE_BUTTONS = {
+  loop: "Create loop",
+  variations: "Create variations",
+  split: "Split at pauses",
+} as const;
+
+/** Close an open Loop / Variations / Split page with its Back button (no-op on the edit page). */
+export async function backToEdit(page: Page): Promise<void> {
+  if ((await studioShell(page).getAttribute("data-page")) !== "edit") {
+    await studioShell(page).getByRole("button", { name: "Back", exact: true }).click();
+    await expect(studioShell(page)).toHaveAttribute("data-page", "edit");
+  }
+}
+
+/** Show the Edit or Create tab by clicking it (closing an open page first). */
+export async function showTab(page: Page, name: "Edit" | "Create"): Promise<void> {
+  await backToEdit(page);
+  await studioShell(page).getByRole("tab", { name }).click();
+}
+
+/** Open the Loop, Variations or Split page with its Create button. */
+export async function openPage(page: Page, which: keyof typeof PAGE_BUTTONS): Promise<void> {
+  await showTab(page, "Create");
+  await studioShell(page).getByRole("button", { name: PAGE_BUTTONS[which] }).click();
+  await expect(studioShell(page)).toHaveAttribute("data-page", which);
+}
+
 /** Open the Create tab and click one of its page buttons ("Create loop", ...). */
 export async function openFromCreate(page: Page, button: string): Promise<void> {
   await studioShell(page).getByRole("tab", { name: "Create" }).click();

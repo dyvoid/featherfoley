@@ -6,6 +6,7 @@ import {
   expect,
   keydownPrevented,
   openFromCreate,
+  openPage,
   openStudio,
   saveCalls,
   studioShell,
@@ -16,7 +17,7 @@ const pieces = (page: Page) =>
   studioShell(page).getByRole("region", { name: "Pieces" }).getByRole("listitem");
 const activePiece = (page: Page) => studioShell(page).locator(".sfx-split-row.active");
 
-/** Open the Split page by its button (P9 covers the Digit5 key). */
+/** Open the Split page by its button. */
 async function openSplit(page: Page): Promise<void> {
   await openStudio(page);
   await openFromCreate(page, "Split at pauses");
@@ -42,11 +43,11 @@ function zipNames(buf: Buffer): string[] {
 test.describe("split page", () => {
   test.use({ apiOptions: { audioPauses: true } });
 
-  test("P9 S2 Digit5 opens Split, which finds a piece per pause; Escape goes back", async ({
+  test("P9 Split finds a piece per pause; Escape goes back", async ({
     app,
   }) => {
     await openStudio(app);
-    await app.keyboard.press("Digit5");
+    await openPage(app, "split");
     await expect(studioShell(app)).toHaveAttribute("data-page", "split");
     await expect(studioShell(app).getByRole("region", { name: "Split" })).toBeVisible();
     await expect(pieces(app)).toHaveCount(4);

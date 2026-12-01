@@ -1,7 +1,15 @@
 // Studio edit page: the transport's Loop toggle, rule P8.
 // Spec: docs/testing/keyboard-contract.md
 import type { Page } from "@playwright/test";
-import { expect, openStudio, studioFront, studioPlayButton, test } from "./fixtures";
+import {
+  expect,
+  openPage,
+  openStudio,
+  showTab,
+  studioFront,
+  studioPlayButton,
+  test,
+} from "./fixtures";
 
 const loopToggle = (page: Page) =>
   studioFront(page).locator(".sfx-tp-pill").getByRole("button", { name: "Loop", exact: true });
@@ -36,14 +44,14 @@ test.describe("Studio edit page, Loop toggle", () => {
     app,
   }) => {
     await loopToggle(app).click();
-    await app.keyboard.press("Digit2");
+    await showTab(app, "Create");
     await expect(loopToggle(app)).toHaveAttribute("aria-pressed", "true");
-    await app.keyboard.press("Digit1");
+    await showTab(app, "Edit");
     await expect(loopToggle(app)).toHaveAttribute("aria-pressed", "true");
   });
 
   test("P8 the Loop page has no toggle and always repeats the loop", async ({ app }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await expect(loopToggle(app)).toHaveCount(0);
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);

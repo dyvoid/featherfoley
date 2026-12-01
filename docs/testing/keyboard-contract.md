@@ -68,13 +68,13 @@ as a sheet over the Studio).
 | ID | Context | Key | Expected |
 |---|---|---|---|
 | S1 | Studio, nothing focused | Space | Play/pause. After playing through to the end, the next play starts from the top. A mouse-clicked Studio button (outside dialogs) or app tab keeps no focus, so Space plays after it. |
-| S2 | Studio | Digit1–5 | 1 / 2: the Edit / Create tab (from Loop, Variations or Split: that page closes first). 3 / 4 / 5: open the Loop / Variations / Split page; the tab behind it stays as it was. Changing page stops playback. |
+| S2 | Studio | Digit1–5 | Nothing: the number keys do not switch the Edit / Create tabs or open pages (the tabs, the Create buttons and C do). A page opens over the tab in front, and Back shows that tab again. |
 | S3 | Studio, edit page (either tab) or Loop page | `[` / `]` | Select the start / end marker (the IN / OUT trim marker on the edit page). Not handled on the Variations and Split pages. |
 | S4 | Studio, edit page (either tab) or Loop page | ArrowLeft / ArrowRight | Nudge the active marker 1 ms; Shift = 10 ms; auto-repeat keeps nudging. A focused EQ node or knob takes the arrows itself (S14, S7). |
 | S5 | Studio | Ctrl/Cmd+S | Open Save to Library for the current page's output (the source's folder preselected; none for a local file). With no library folders configured: open the Download dialog instead. Never the browser's Save Page dialog, including while audio is still decoding and on auto-repeat. Ctrl+Shift+S and Ctrl+Alt+S are not the save chord. Matched on the typed key, not the physical key. |
 | S6 | Studio | S / F / Home | Audition the loop seam / run loop search (both Loop page only; elsewhere not handled, and the Test Seam button is hidden) / restart playback. |
 | S7 | slider (range input) or knob focused | ArrowLeft/Right/Up/Down, Home, End, PageUp/Down | Move the slider natively, or the knob a step (Shift: a tenth; PageUp/Down ten steps); no marker nudge. |
-| S8 | slider or knob focused | Space, Digit1–4, Ctrl/Cmd+S | Studio shortcuts still work. |
+| S8 | slider or knob focused | Space, C, Ctrl/Cmd+S | Studio shortcuts still work. |
 | S9 | checkbox / radio focused | Space / Enter | Toggle natively, once per press. |
 | S10 | text or number input focused | digits / letters | Typed into the input; no module switch or shortcut. Ctrl/Cmd+S still opens save. |
 | S11 | Studio | Ctrl/Cmd/Alt + other keys (e.g. Ctrl+1, Cmd+ArrowLeft) | Not handled; not preventDefault'd. |
@@ -82,7 +82,7 @@ as a sheet over the Studio).
 | S13 | Studio, Variations page | G | Generate the takes. Not handled on other pages. |
 | S14 | Tone & EQ, an EQ node focused (Tab, or a click on it) | ArrowLeft/Right, ArrowUp/Down, PageUp/Down | Move that band: frequency a semitone per press (Shift: a quarter), gain 0.5 dB (Shift: 0.1 dB), Q a sixth of an octave. High-/low-pass nodes take Left/Right only; Up/Down and PageUp/Down are not handled there. Auto-repeat keeps moving. |
 | S15 | Tone & EQ, an EQ node focused | `0` | Reset the band as a double-click does: bell/shelf bands to 0 dB (frequency, Q, type kept), high-/low-pass to their default cutoff. |
-| S16 | Tone & EQ, an EQ node focused | Space, Digit1–4, Ctrl/Cmd+S | Studio shortcuts still work (as S8). |
+| S16 | Tone & EQ, an EQ node focused | Space, C, Ctrl/Cmd+S | Studio shortcuts still work (as S8). |
 | S18 | Studio, Split page | ArrowLeft / ArrowRight, J | The arrows select the previous / next piece (stopping at the first and last; while a piece plays, the newly selected one plays instead). J joins the selected piece with the next. `[` / `]` are not handled there. |
 | S19 | Studio, Split page | P | Play the selected piece only; playback stops by itself at the piece's end. P again while it plays stops it. Space still plays the whole sound. |
 | S20 | Studio, no text field focused | C | Switch the panel between the Edit and Create tabs (a click on the tab does the same). From Loop, Variations or Split: the page closes and the other tab shows. Auto-repeat does nothing. |

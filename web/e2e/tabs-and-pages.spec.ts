@@ -2,22 +2,24 @@
 // pages (P rules). Spec: docs/testing/keyboard-contract.md
 import type { Page } from "@playwright/test";
 import {
+  addModule,
   downloadButton,
   expect,
   keydownPrevented,
   libraryTab,
+  moduleCard,
+  openFromCreate,
+  openPage,
   openStudio,
   playingIndex,
   row,
   saveCalls,
   saveDialog,
   selectedIndex,
+  setTrimStart,
+  showTab,
   studioPlayButton,
   studioShell,
-  addModule,
-  moduleCard,
-  openFromCreate,
-  setTrimStart,
   studioTab,
   test,
   trimStartField,
@@ -41,7 +43,7 @@ test.describe("tabs", () => {
     await app.keyboard.press("ArrowDown");
     await openStudio(app);
     await expect(studioTab(app)).toHaveAttribute("aria-selected", "true");
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await expect(studioShell(app)).toHaveAttribute("data-page", "loop");
 
     expect(await keydownPrevented(app, { key: "1", code: "Digit1", altKey: true })).toBe(true);
@@ -182,7 +184,7 @@ test.describe("tabs", () => {
 test.describe("Studio pages", () => {
   test("P1 the loop page saves the loop, tagged as a loop, under .loop", async ({ app, api }) => {
     await openStudio(app);
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await app.getByRole("button", { name: "Save to Library" }).click();
     await expect(saveDialog(app).getByLabel("Filename")).toHaveValue("snd0.loop.wav");
     await expect(saveDialog(app)).toContainText("crossfade baked in");
@@ -220,7 +222,7 @@ test.describe("Studio pages", () => {
     api,
   }) => {
     await openStudio(app);
-    await app.keyboard.press("Digit4");
+    await openPage(app, "variations");
     await app.keyboard.press("g");
     await expect(takeCards(app)).toHaveCount(6);
     await expect(downloadButton(app)).toHaveCount(0);
@@ -239,12 +241,12 @@ test.describe("Studio pages", () => {
 
   test("P4 changing the edit after generating marks the takes stale", async ({ app }) => {
     await openStudio(app);
-    await app.keyboard.press("Digit4");
+    await openPage(app, "variations");
     await app.keyboard.press("g");
     await expect(takeCards(app)).toHaveCount(6);
-    await app.keyboard.press("Digit1");
+    await showTab(app, "Edit");
     await setTrimStart(app, 100);
-    await app.keyboard.press("Digit4");
+    await openPage(app, "variations");
     await expect(app.getByText("The edit changed after these takes were made.")).toBeVisible();
     await app.getByRole("button", { name: "Regenerate" }).click();
     await expect(app.getByText("The edit changed after these takes were made.")).toHaveCount(0);
@@ -252,7 +254,7 @@ test.describe("Studio pages", () => {
 
   test("P5 Replace source with loop makes the loop the edited file, with Undo", async ({ app }) => {
     await openStudio(app);
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await app.getByRole("button", { name: "Replace source with loop" }).click();
     await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
     await expect(studioFilename(app)).toHaveText("snd0.loop.wav");
@@ -262,7 +264,7 @@ test.describe("Studio pages", () => {
     await expect(undoToast(app)).toHaveCount(0);
 
     // Replacing the derived (unsaved) file offers Undo, and Undo brings back its page.
-    await app.keyboard.press("Digit4");
+    await openPage(app, "variations");
     await app.keyboard.press("g");
     await takeCards(app).nth(2).getByRole("button", { name: "Replace source" }).click();
     await expect(studioFilename(app)).toHaveText("snd0.loop_var_03.wav");
