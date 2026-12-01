@@ -4,6 +4,9 @@
 - **Date:** 2026-10-31
 - **Amends:** [ADR 0004](0004-integrated-audio-editor-and-loop-module.md) (Edit Mode as a screen
   reached from the library; four equal modules)
+- **Amended by:** [ADR 0011](0011-backend-effects-chain.md): Edit and Create are tabs of the
+  panel under the waveform; the pages still open as a sheet over the Studio (decision 5), now
+  closed with "Back".
 
 ## Context
 

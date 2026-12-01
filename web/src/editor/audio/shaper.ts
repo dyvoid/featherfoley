@@ -47,10 +47,14 @@ export const DEFAULT_SHAPER_SPEC: ShaperSpec = {
   dcOffsetRemove: false,
 };
 
+/** The trim markers moved off the file's ends. */
+export function isTrimmed(shaper: ShaperSpec): boolean {
+  return shaper.trimStartMs > 0 || shaper.trimEndMs > 0;
+}
+
+/** Any Trim & Gain setting other than the trim (which lives on the waveform) does something. */
 export function isShaperActive(shaper: ShaperSpec): boolean {
   return (
-    shaper.trimStartMs > 0 ||
-    shaper.trimEndMs > 0 ||
     Math.abs(shaper.gainDb) > 0.01 ||
     shaper.clipReductionDb > 0.01 ||
     shaper.normalizePeakDbfs !== null ||

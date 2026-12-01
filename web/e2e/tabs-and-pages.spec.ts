@@ -14,11 +14,14 @@ import {
   selectedIndex,
   studioPlayButton,
   studioShell,
+  openFromCreate,
+  setTrimStart,
   studioTab,
   test,
+  trimStartField,
 } from "./fixtures";
 
-const trimStart = (page: Page) => studioShell(page).getByLabel("Trim Start (ms) value");
+const trimStart = trimStartField;
 const undoToast = (page: Page) => page.locator(".sfx-undo-toast");
 const takeCards = (page: Page) => page.locator(".sfx-var-take-card");
 const studioFilename = (page: Page) => studioShell(page).locator(".sfx-studio-base .sfx-editor-filename");
@@ -26,7 +29,7 @@ const studioFilename = (page: Page) => studioShell(page).locator(".sfx-studio-ba
 /** Open the Studio for the selected row and make an edit (trim start 100 ms). */
 async function openEdited(page: Page): Promise<void> {
   await openStudio(page);
-  await trimStart(page).fill("100");
+  await setTrimStart(page, 100);
   await expect(studioTab(page).locator(".sfx-apptab-dot")).toBeVisible();
 }
 
@@ -84,7 +87,7 @@ test.describe("tabs", () => {
     await expect(studioFilename(app)).toHaveText("snd1.wav");
     await expect(undoToast(app)).toHaveCount(0);
 
-    await trimStart(app).fill("100");
+    await setTrimStart(app, 100);
     await app.keyboard.press("Alt+1");
     await app.keyboard.press("ArrowDown");
     await openStudio(app);
@@ -94,7 +97,7 @@ test.describe("tabs", () => {
     await undoToast(app).getByRole("button", { name: "Undo" }).click();
     await expect(undoToast(app)).toHaveCount(0);
     await expect(studioFilename(app)).toHaveText("snd1.wav");
-    await expect(trimStart(app)).toHaveValue("100");
+    await expect(trimStart(app)).toHaveValue("0.100s");
   });
 
   test("T5 Edit in Studio on the file already loaded keeps its edits", async ({ app }) => {
@@ -102,7 +105,7 @@ test.describe("tabs", () => {
     await app.keyboard.press("Alt+1");
     await app.keyboard.press("e");
     await expect(studioShell(app)).toBeVisible();
-    await expect(trimStart(app)).toHaveValue("100");
+    await expect(trimStart(app)).toHaveValue("0.100s");
     await expect(undoToast(app)).toHaveCount(0);
   });
 
@@ -144,10 +147,10 @@ test.describe("tabs", () => {
     await app.keyboard.press("Alt+1");
     await app.keyboard.press("ArrowDown");
     await openStudio(app);
-    await trimStart(app).fill("200");
+    await setTrimStart(app, 200);
     await undoToast(app).getByRole("button", { name: "Undo" }).click();
     await expect(studioFilename(app)).toHaveText("snd0.wav");
-    await expect(trimStart(app)).toHaveValue("100");
+    await expect(trimStart(app)).toHaveValue("0.100s");
     // The clicked Undo keeps no focus: Space plays instead of undoing again.
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
@@ -156,7 +159,7 @@ test.describe("tabs", () => {
     // The newer file's work is held in turn, with its own Undo.
     await undoToast(app).getByRole("button", { name: "Undo" }).click();
     await expect(studioFilename(app)).toHaveText("snd1.wav");
-    await expect(trimStart(app)).toHaveValue("200");
+    await expect(trimStart(app)).toHaveValue("0.200s");
   });
 
   test("T4 replacing clean work keeps the earlier Undo alive", async ({ app }) => {
@@ -170,7 +173,7 @@ test.describe("tabs", () => {
     await expect(studioFilename(app)).toHaveText("snd2.wav");
     await undoToast(app).getByRole("button", { name: "Undo" }).click();
     await expect(studioFilename(app)).toHaveText("snd0.wav");
-    await expect(trimStart(app)).toHaveValue("100");
+    await expect(trimStart(app)).toHaveValue("0.100s");
   });
 });
 
@@ -236,8 +239,7 @@ test.describe("Studio pages", () => {
     await app.keyboard.press("g");
     await expect(takeCards(app)).toHaveCount(6);
     await app.keyboard.press("Digit1");
-    await trimStart(app).fill("100");
-    await app.keyboard.press("Escape"); // leave the number field (S10)
+    await setTrimStart(app, 100);
     await app.keyboard.press("Digit4");
     await expect(app.getByText("The edit changed after these takes were made.")).toBeVisible();
     await app.getByRole("button", { name: "Regenerate" }).click();
@@ -268,11 +270,11 @@ test.describe("Studio pages", () => {
     await expect(takeCards(app)).toHaveCount(6);
   });
 
-  test("P6 Loop opens over the edit page; a click on the edit page around it goes back", async ({
+  test("P6 Loop opens over the Studio; a click on the dimmed Studio around it goes back", async ({
     app,
   }) => {
     await openEdited(app);
-    await app.getByRole("button", { name: "Create loop" }).click();
+    await openFromCreate(app, "Create loop");
     const sheet = studioShell(app).getByRole("region", { name: "Loop" });
     await expect(sheet).toBeVisible();
 
@@ -293,6 +295,6 @@ test.describe("Studio pages", () => {
     await expect(sheet).toHaveCount(0);
     await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
     await expect(base).not.toHaveAttribute("inert");
-    await expect(trimStart(app)).toHaveValue("100");
+    await expect(trimStart(app)).toHaveValue("0.100s");
   });
 });

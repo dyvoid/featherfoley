@@ -58,15 +58,16 @@ Global principles:
 
 ## Studio
 
-The Studio has an edit page (modules Trim & Gain and Tone & EQ) and two pages made from its
-output: Loop and Variations.
+The Studio has a waveform with the trim markers (IN / OUT) and, below it, a panel with two tabs
+in the row above it: Edit (modules Trim & Gain and Tone & EQ) and Create (Loop, Variations and
+Split, the pages made from the edited sound, which open as a sheet over the Studio).
 
 | ID | Context | Key | Expected |
 |---|---|---|---|
 | S1 | Studio, nothing focused | Space | Play/pause. After playing through to the end, the next play starts from the top. A mouse-clicked Studio button (outside dialogs) or app tab keeps no focus, so Space plays after it. |
-| S2 | Studio | Digit1–5 | 1 / 2: Trim & Gain / Tone & EQ on the edit page (from Loop, Variations or Split: back to the edit page first). 3 / 4 / 5: open the Loop / Variations / Split page. Changing page stops playback. |
-| S3 | Studio, Trim & Gain or Loop page | `[` / `]` | Select the start / end marker (crop handle in Trim & Gain). Not handled elsewhere. |
-| S4 | Studio, Trim & Gain or Loop page | ArrowLeft / ArrowRight | Nudge the active marker 1 ms; Shift = 10 ms; auto-repeat keeps nudging. Not handled in other modules. |
+| S2 | Studio | Digit1–5 | 1 / 2: Trim & Gain / Tone & EQ on the Edit tab (from Loop, Variations or Split: that page closes first). 3 / 4 / 5: open the Loop / Variations / Split page; the tab behind it stays as it was. Changing page stops playback. |
+| S3 | Studio, edit page (either tab) or Loop page | `[` / `]` | Select the start / end marker (the IN / OUT trim marker on the edit page). Not handled on the Variations and Split pages. |
+| S4 | Studio, edit page (either tab) or Loop page | ArrowLeft / ArrowRight | Nudge the active marker 1 ms; Shift = 10 ms; auto-repeat keeps nudging. A focused EQ node takes the arrows itself (S14). |
 | S5 | Studio | Ctrl/Cmd+S | Open Save to Library for the current page's output (the source's folder preselected; none for a local file). With no library folders configured: open the Download dialog instead. Never the browser's Save Page dialog, including while audio is still decoding and on auto-repeat. Ctrl+Shift+S and Ctrl+Alt+S are not the save chord. Matched on the typed key, not the physical key. |
 | S6 | Studio | S / F / Home | Audition the loop seam / run loop search (both Loop page only; elsewhere not handled, and the Test Seam button is hidden) / restart playback. |
 | S7 | slider (range input) focused | ArrowLeft/Right/Up/Down, Home, End, PageUp/Down | Move the slider natively; no marker nudge. |
@@ -74,13 +75,15 @@ output: Loop and Variations.
 | S9 | checkbox / radio focused | Space / Enter | Toggle natively, once per press. |
 | S10 | text or number input focused | digits / letters | Typed into the input; no module switch or shortcut. Ctrl/Cmd+S still opens save. |
 | S11 | Studio | Ctrl/Cmd/Alt + other keys (e.g. Ctrl+1, Cmd+ArrowLeft) | Not handled; not preventDefault'd. |
-| S12 | Studio | Escape | Loop, Variations or Split page: back to the edit page, settings kept. Edit page: nothing (not prevented). Escape on a focused slider/checkbox blurs it first. |
+| S12 | Studio | Escape | Loop, Variations or Split page: close it (Back), settings kept; the tab it opened over is in front again. Edit page: nothing (not prevented). Escape on a focused slider/checkbox blurs it first. |
 | S13 | Studio, Variations page | G | Generate the takes. Not handled on other pages. |
 | S14 | Tone & EQ, an EQ node focused (Tab, or a click on it) | ArrowLeft/Right, ArrowUp/Down, PageUp/Down | Move that band: frequency a semitone per press (Shift: a quarter), gain 0.5 dB (Shift: 0.1 dB), Q a sixth of an octave. High-/low-pass nodes take Left/Right only; Up/Down and PageUp/Down are not handled there. Auto-repeat keeps moving. |
 | S15 | Tone & EQ, an EQ node focused | `0` | Reset the band as a double-click does: bell/shelf bands to 0 dB (frequency, Q, type kept), high-/low-pass to their default cutoff. |
 | S16 | Tone & EQ, an EQ node focused | Space, Digit1–4, Ctrl/Cmd+S | Studio shortcuts still work (as S8). |
 | S18 | Studio, Split page | ArrowLeft / ArrowRight, J | The arrows select the previous / next piece (stopping at the first and last; while a piece plays, the newly selected one plays instead). J joins the selected piece with the next. `[` / `]` are not handled there. |
 | S19 | Studio, Split page | P | Play the selected piece only; playback stops by itself at the piece's end. P again while it plays stops it. Space still plays the whole sound. |
+| S20 | Studio, no text field focused | C | Switch the panel between the Edit and Create tabs (a click on the tab does the same). From Loop, Variations or Split: the page closes and the other tab shows. Auto-repeat does nothing. |
+| S21 | Studio, edit page, the IN or OUT field focused | type a time, Enter / Tab / click away; Escape | The field takes seconds ("1.25", "1.25s") or milliseconds ("1250ms") and moves the marker there on Enter or when it loses focus, clamped to the sound and at least 4 samples before the other marker; an invalid entry reverts. Escape reverts the field and blurs it. Typed keys are not shortcuts (S10). |
 | S17 | Tone & EQ, Presets menu open | ArrowUp/Down, Home, End, Escape, Tab | Move between presets (wrapping); Enter picks one. Escape closes only the menu and focus returns to Presets; Tab closes it. |
 
 ## Studio save dialog
@@ -105,13 +108,13 @@ Behavior rules for the pages; the e2e tests reference these IDs too.
 | ID | Context | Action | Expected |
 |---|---|---|---|
 | P1 | Loop page | Save to Library / Download | Outputs the loop with the crossfade baked in, named `<name>.loop`, tagged `loop`. |
-| P2 | edit page | Save to Library / Download | Outputs the edited sound, named `<name>.edit`, never tagged `loop`; no loop and no takes. |
+| P2 | edit page (either tab) | Save to Library / Download | Outputs the edited sound, named `<name>.edit`, never tagged `loop`; no loop and no takes. |
 | P3 | Variations page | Generate, take checkboxes | Every new take starts selected. Save and Download act on the selected takes, one file each; the buttons count them ("Download 5 files"). |
 | P4 | Variations page, takes exist | the edit changes | "The edit changed after these takes were made." with Regenerate. Loop markers reset to the whole sound whenever the trim or direction changes. |
 | P5 | Loop page / a take | Replace source | That output becomes the Studio's file (unsaved, amber dot), on the edit page, as in T4: Undo while the toast shows. |
-| P6 | Loop, Variations or Split page | Tab; a click on the dimmed edit page around the sheet | Loop, Variations and Split open as a sheet over the edit page, which stays in view but inert: Tab never lands on it. A click on it goes back to the edit page (as Escape, S12), settings kept. |
-| P7 | Tone & EQ | click / drag / double-click / wheel | A band pill selects the band for the settings panel; its power toggle switches the band on/off without selecting it. Dragging a node moves frequency (and gain for bell/shelf; Shift = fine); double-click resets it (S15); the wheel over a bell/shelf node changes Q. The switch beside "Parametric EQ" bypasses all bands. Clicking a value lets you type it ("1.2k", "-3"). The audio follows every change; on long files a drag re-renders on release. |
+| P6 | Loop, Variations or Split page | Tab; a click on the dimmed Studio around the sheet; Back | Loop, Variations and Split open as a sheet over the Studio, which stays in view but inert: Tab never lands on it. A click on it, or Back, closes the sheet (as Escape, S12), settings kept. The Create tab holds the three as large buttons. |
+| P7 | Tone & EQ | click / drag / double-click / wheel | A band pill selects the band for the settings panel; its power toggle switches the band on/off without selecting it. Dragging a node moves frequency (and gain for bell/shelf; Shift = fine); double-click resets it (S15); the wheel over a bell/shelf node changes Q. The switch beside "Parametric EQ" bypasses all bands. Clicking a value lets you type it ("1.2k", "-3"). The audio follows every change: renders run on the backend, one at a time with the latest settings queued, and the stage is `aria-busy` (showing "Rendering…" after a moment) while one is pending. |
 | P8 | edit page (Trim & Gain, Tone & EQ) | Loop toggle in the transport | Preview repeats the whole edited sound instead of stopping at the end; switching it while playing carries on from the same place. Each module keeps its own setting. The Loop page has no toggle: it always previews the loop region on repeat. |
 | P9 | Split page | pause settings, a click on a cut line, Join next | The edited sound is cut where it stays below Threshold for at least Min Pause; head and tail silence is left out. Each piece keeps Padding of the pause on both sides (at most half the pause, so pieces never overlap); pieces shorter than Min Piece merge into the neighbour across the shorter pause (dotted line, not clickable). A click on a cut line joins the pieces there (dashed line); a click on a joined line cuts again. Joins survive setting changes while their pause still exists and are cleared when the edit changes. Pieces are named `<name>_01`, `_02`, ... |
 | P10 | Variations or Split page | Download | Several files download as one stored zip by default (`<name>_takes.zip` / `<name>_pieces.zip`, name editable); "Download as one zip file" off downloads each file on its own. The choice is remembered per browser. Save to Library always saves one file each. |
-| P11 | Trim & Gain | Soft Clip, Clip Knee, Peak Normalize, Output Gain | Soft Clip shaves its amount off the sound's own peak (trimmed part), before gain and normalizing: hard knee, the peak drops by that amount; a normalize target then lifts the clipped sound to it. The waveform shows the threshold (dashed) and the unclipped sound faintly. With a normalize target, Output Gain is disabled, reads "Normalized" and is not applied; Off enables it again with its old value. Clip Knee and Oversampling stay enabled while Soft Clip is off (they apply once it is on). Oversampling defaults to 4x; Off (draft) clips at the base rate, and the output dialog then lists "NOT oversampled: draft, may alias". |
+| P11 | Trim & Gain | Soft Clip, Clip Knee, Peak Normalize, Output Gain | Soft Clip shaves its amount off the sound's own peak (trimmed part), before gain and normalizing: hard knee, the peak drops by that amount; a normalize target then lifts the clipped sound to it. The waveform shows the threshold (dashed). With a normalize target, Output Gain is disabled, reads "Normalized" and is not applied; Off enables it again with its old value. Clip Knee and Oversampling stay enabled while Soft Clip is off (they apply once it is on). Oversampling defaults to 4x; Off (draft) clips at the base rate, and the output dialog then lists "NOT oversampled: draft, may alias". |
