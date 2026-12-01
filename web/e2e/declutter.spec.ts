@@ -314,3 +314,19 @@ test("the folder panel opens the same Folders dialog as the top bar", async ({ a
   await manage.click();
   await expect(foldersModal(app)).toBeVisible();
 });
+
+test.describe("inspector section of a long file", () => {
+  test.use({ apiOptions: { hit: { duration_s: 120, has_match: false, best_offset_s: 0, best_end_s: 10 } } });
+
+  test("browsing shows no section until one is picked on the waveform", async ({ app }) => {
+    const panel = app.locator(".sfx-inspector");
+    const similarSection = panel.getByRole("button", { name: "Similar to this section" });
+    await expect(similarSection).toBeDisabled();
+    await expect(panel.locator(".sfx-audition-time")).toHaveText("120.00s");
+    const wave = panel.getByLabel(/Waveform preview/);
+    const box = await wave.boundingBox();
+    if (!box) throw new Error("no waveform");
+    await app.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(similarSection).toBeEnabled();
+  });
+});
