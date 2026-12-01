@@ -94,6 +94,22 @@ def utility(
     return out
 
 
+def stereo_stats(x: Audio) -> tuple[float, float] | None:
+    """Correlation of left and right (+1 mono, 0 unrelated, -1 out of phase) and the side / mid
+    RMS ratio (0 mono, 1 as wide as it is deep); None for mono or silence."""
+    if x.shape[0] < 2 or x.shape[1] == 0:
+        return None
+    left = x[0].astype(np.float64)
+    right = x[1].astype(np.float64)
+    energy = float(np.sqrt(np.sum(left * left) * np.sum(right * right)))
+    mid = float(np.sqrt(np.mean(((left + right) / 2) ** 2)))
+    side = float(np.sqrt(np.mean(((left - right) / 2) ** 2)))
+    if energy <= 1e-12 or mid + side <= 1e-9:
+        return None
+    correlation = float(np.sum(left * right)) / energy
+    return correlation, side / mid if mid > 1e-9 else 99.0
+
+
 def reverse(x: Audio) -> Audio:
     return np.ascontiguousarray(x[:, ::-1])
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Tip } from "./Tip";
 
 /**
  * A rotary knob built from the kit's tokens (the kit has none yet). It is a role="slider":
@@ -10,6 +11,8 @@ import React, { useEffect, useRef, useState } from "react";
 
 export interface DsKnobProps {
   label: string;
+  /** Help text, shown on hover or focus of an icon by the label. */
+  tip?: string;
   value: number;
   min: number;
   max: number;
@@ -58,6 +61,7 @@ function arcPath(cx: number, cy: number, r: number, a0: number, a1: number): str
 
 export const DsKnob: React.FC<DsKnobProps> = ({
   label,
+  tip,
   value,
   min,
   max,
@@ -237,7 +241,10 @@ export const DsKnob: React.FC<DsKnobProps> = ({
           />
         </svg>
       </div>
-      <span className="ds-knob-label">{label}</span>
+      <span className="ds-knob-label-row">
+        <span className="ds-knob-label">{label}</span>
+        {tip && <Tip text={tip} label={label} />}
+      </span>
       {typing === null ? (
         <button
           type="button"

@@ -238,4 +238,58 @@ test.describe("Studio chain", () => {
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await expect.poll(async () => height(), { timeout: 5000 }).toBeLessThan(1);
   });
+
+  test("P13 every control has a tooltip, drawn outside the card on hover or focus", async ({ app }) => {
+    await addModule(app, "Utility");
+    const tip = moduleCard(app, "Utility").getByRole("img", { name: /^Remove DC offset:/ });
+    await tip.hover();
+    const bubble = app.getByRole("tooltip");
+    await expect(bubble).toContainText("Centers the waveform on zero");
+    // In the page body, so the card's scrolling cannot clip it.
+    expect(await bubble.evaluate((el) => el.parentElement === document.body)).toBe(true);
+    await app.mouse.move(0, 0);
+    await expect(bubble).toHaveCount(0);
+    await addModule(app, "Gain");
+    await expect(
+      moduleCard(app, "Gain").getByRole("img", { name: /^Gain: Raises or lowers/ })
+    ).toHaveCount(1);
+  });
+
+  test("P13 cards show the level in and out; Normalize its applied gain", async ({ app }) => {
+    await addModule(app, "Normalize");
+    const card = moduleCard(app, "Normalize");
+    // The mocked sine peaks at -12.2 dBFS; Normalize lifts it to -1.0.
+    await expect(card.locator(".sfx-level-info")).toContainText("In -12.2");
+    await expect(card.locator(".sfx-level-info")).toContainText("Out -1.0");
+    await expect(card).toContainText("Applied +11.2 dB");
+  });
+
+  test("P13 the Clipper draws its curve and gives its threshold", async ({ app }) => {
+    await addModule(app, "Clipper");
+    const card = moduleCard(app, "Clipper");
+    await setKnob(app, "Clipper", "Peak reduction", "6");
+    await expect(card.getByRole("img", { name: /threshold -6.0 dB under the peak/ })).toBeVisible();
+    await expect(card).toContainText("Threshold -18.2 dBFS");
+  });
+
+  test("P13 Fades preview their curves and the envelope over the sound", async ({ app }) => {
+    await addModule(app, "Fades");
+    const card = moduleCard(app, "Fades");
+    await expect(card.getByRole("group", { name: "Curve" }).getByRole("button")).toHaveText([
+      "S-curve",
+      "Fast attack",
+      "Linear",
+    ]);
+    await expect(card.locator(".sfx-curve-icon")).toHaveCount(3);
+    await expect(card.getByRole("img", { name: "Level over the sound with these fades" })).toBeVisible();
+    await expect(card.locator(".sfx-fade-envelope figcaption")).toContainText("10.00 s");
+  });
+
+  test("P13 Utility on a mono sound says the stereo settings need two channels", async ({ app }) => {
+    await addModule(app, "Utility");
+    const card = moduleCard(app, "Utility");
+    await expect(card).toContainText("Mono sound");
+    await expect(card.getByRole("switch", { name: "Invert right" })).toBeDisabled();
+    await expect(card.getByRole("switch", { name: "Invert left" })).toBeEnabled();
+  });
 });

@@ -11,6 +11,7 @@
         "properties": {
           "gain_db": {
             "default": 0.0,
+            "description": "Raises or lowers the level by this many dB. Past 0 dBFS the result clips when it is saved; the Output meter shows it.",
             "maximum": 24.0,
             "minimum": -24.0,
             "scale": "linear",
@@ -35,6 +36,7 @@
         "properties": {
           "peak_dbfs": {
             "default": -1.0,
+            "description": "Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room for MP3 and Ogg encoding, which can push peaks up a little.",
             "maximum": 0.0,
             "minimum": -24.0,
             "presets": [
@@ -65,6 +67,7 @@
         "properties": {
           "reduction_db": {
             "default": 3.0,
+            "description": "Shaves this much off the loudest peaks of the sound reaching the Clipper, so a few stray peaks no longer hold a Normalize after it down. More than a few dB on sustained sound starts to distort.",
             "maximum": 12.0,
             "minimum": 0.0,
             "scale": "linear",
@@ -75,6 +78,7 @@
           },
           "knee": {
             "default": 0.5,
+            "description": "0 is a hard clip at the threshold; higher values start bending earlier (up to 8 dB below it) for a rounder, less audible clip.",
             "maximum": 1.0,
             "minimum": 0.0,
             "scale": "linear",
@@ -85,6 +89,7 @@
           },
           "oversample": {
             "default": true,
+            "description": "Clips at four times the sample rate so its harmonics don't fold back as aliasing (audible on hard clips of bright sounds). Off is a fast draft for long files; the save dialog says so while it is off.",
             "title": "4x oversampling",
             "type": "boolean"
           }
@@ -104,6 +109,7 @@
         "properties": {
           "fade_in_ms": {
             "default": 0.0,
+            "description": "Ramps the level up from silence over this long at the start of the sound reaching this module.",
             "maximum": 60000.0,
             "minimum": 0.0,
             "scale": "quad",
@@ -114,6 +120,7 @@
           },
           "fade_out_ms": {
             "default": 0.0,
+            "description": "Ramps the level down to silence over this long at the end of the sound reaching this module.",
             "maximum": 60000.0,
             "minimum": 0.0,
             "scale": "quad",
@@ -124,6 +131,7 @@
           },
           "curve": {
             "default": "cosine",
+            "description": "S-curve starts and ends gently; Fast attack rises quickly and holds the level up (equal power); Linear is a straight ramp.",
             "enum": [
               "cosine",
               "equal-power",
@@ -166,26 +174,31 @@
         "properties": {
           "dc_remove": {
             "default": false,
+            "description": "Centers the waveform on zero by removing a constant offset: avoids clicks at cuts and loop seams, and frees headroom.",
             "title": "Remove DC offset",
             "type": "boolean"
           },
           "invert_left": {
             "default": false,
-            "title": "Invert left (mono: the channel)",
+            "description": "Flips the left channel's polarity (on a mono file: the channel). Inverting one side of a stereo pair cancels what both sides share when summed to mono.",
+            "title": "Invert left",
             "type": "boolean"
           },
           "invert_right": {
             "default": false,
+            "description": "Flips the right channel's polarity. Both inverted sounds the same as none.",
             "title": "Invert right",
             "type": "boolean"
           },
           "swap": {
             "default": false,
+            "description": "Mirrors the stereo image.",
             "title": "Swap left and right",
             "type": "boolean"
           },
           "width_pct": {
             "default": 100.0,
+            "description": "Stereo width: 100% leaves it as is, 0% folds it to mono, 200% doubles the difference between left and right. Stereo files only.",
             "maximum": 200.0,
             "minimum": 0.0,
             "scale": "linear",

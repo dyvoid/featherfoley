@@ -39,6 +39,7 @@ def _num(
     scale: Literal["linear", "log", "quad"] = "linear",
     step: float | None = None,
     presets: list[float] | None = None,
+    tip: str = "",
 ) -> Any:
     extra: dict[str, Any] = {"unit": unit, "scale": scale}
     if step is not None:
@@ -46,7 +47,9 @@ def _num(
     if presets:
         # Common values offered as buttons beside the control.
         extra["presets"] = presets
-    return Field(default=default, ge=ge, le=le, title=title, json_schema_extra=extra)
+    return Field(
+        default=default, ge=ge, le=le, title=title, description=tip or None, json_schema_extra=extra
+    )
 
 
 @dataclass(frozen=True)
@@ -87,7 +90,16 @@ class ModuleDef:
 
 
 class GainParams(Params):
-    gain_db: float = _num(0.0, -24.0, 24.0, "Gain", "dB", step=0.5)
+    gain_db: float = _num(
+        0.0,
+        -24.0,
+        24.0,
+        "Gain",
+        "dB",
+        step=0.5,
+        tip="Raises or lowers the level by this many dB. Past 0 dBFS the result clips when it is"
+        " saved; the Output meter shows it.",
+    )
 
 
 def _scaled(x: dsp.Audio, factor: float) -> Processed:
@@ -101,7 +113,15 @@ def _gain(x: dsp.Audio, sr: int, p: GainParams) -> Processed:
 
 class NormalizeParams(Params):
     peak_dbfs: float = _num(
-        -1.0, -24.0, 0.0, "Peak", "dBFS", step=0.1, presets=[-0.1, -1.0, -3.0, -6.0]
+        -1.0,
+        -24.0,
+        0.0,
+        "Peak",
+        "dBFS",
+        step=0.1,
+        presets=[-0.1, -1.0, -3.0, -6.0],
+        tip="Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room"
+        " for MP3 and Ogg encoding, which can push peaks up a little.",
     )
 
 
@@ -111,10 +131,32 @@ def _normalize(x: dsp.Audio, sr: int, p: NormalizeParams) -> Processed:
 
 class ClipperParams(Params):
     reduction_db: float = _num(
-        3.0, 0.0, dsp.CLIP_MAX_REDUCTION_DB, "Peak reduction", "dB", step=0.5
+        3.0,
+        0.0,
+        dsp.CLIP_MAX_REDUCTION_DB,
+        "Peak reduction",
+        "dB",
+        step=0.5,
+        tip="Shaves this much off the loudest peaks of the sound reaching the Clipper, so a few"
+        " stray peaks no longer hold a Normalize after it down. More than a few dB on sustained"
+        " sound starts to distort.",
     )
-    knee: float = _num(0.5, 0.0, 1.0, "Knee", step=0.05)
-    oversample: bool = Field(default=True, title="4x oversampling")
+    knee: float = _num(
+        0.5,
+        0.0,
+        1.0,
+        "Knee",
+        step=0.05,
+        tip="0 is a hard clip at the threshold; higher values start bending earlier (up to 8 dB"
+        " below it) for a rounder, less audible clip.",
+    )
+    oversample: bool = Field(
+        default=True,
+        title="4x oversampling",
+        description="Clips at four times the sample rate so its harmonics don't fold back as"
+        " aliasing (audible on hard clips of bright sounds). Off is a fast draft for long files;"
+        " the save dialog says so while it is off.",
+    )
 
 
 def _clipper(x: dsp.Audio, sr: int, p: ClipperParams) -> Processed:
@@ -127,11 +169,33 @@ def _clipper(x: dsp.Audio, sr: int, p: ClipperParams) -> Processed:
 
 class FadesParams(Params):
     # "quad": a knob turns finely near zero, where most fades are.
-    fade_in_ms: float = _num(0.0, 0.0, 60_000.0, "Fade in", "ms", "quad", step=5)
-    fade_out_ms: float = _num(0.0, 0.0, 60_000.0, "Fade out", "ms", "quad", step=5)
+    fade_in_ms: float = _num(
+        0.0,
+        0.0,
+        60_000.0,
+        "Fade in",
+        "ms",
+        "quad",
+        step=5,
+        tip="Ramps the level up from silence over this long at the start of the sound reaching"
+        " this module.",
+    )
+    fade_out_ms: float = _num(
+        0.0,
+        0.0,
+        60_000.0,
+        "Fade out",
+        "ms",
+        "quad",
+        step=5,
+        tip="Ramps the level down to silence over this long at the end of the sound reaching"
+        " this module.",
+    )
     curve: Literal["cosine", "equal-power", "linear"] = Field(
         default="cosine",
         title="Curve",
+        description="S-curve starts and ends gently; Fast attack rises quickly and holds the level"
+        " up (equal power); Linear is a straight ramp.",
         # Display names, as the edit page called them before the chain.
         json_schema_extra={
             "labels": {"cosine": "S-curve", "equal-power": "Fast attack", "linear": "Linear"}
@@ -152,17 +216,46 @@ def _reverse(x: dsp.Audio, sr: int, p: NoParams) -> Processed:
 
 
 class UtilityParams(Params):
-    dc_remove: bool = Field(default=False, title="Remove DC offset")
-    invert_left: bool = Field(default=False, title="Invert left (mono: the channel)")
-    invert_right: bool = Field(default=False, title="Invert right")
-    swap: bool = Field(default=False, title="Swap left and right")
-    width_pct: float = _num(100.0, 0.0, 200.0, "Width", "%", step=5)
+    dc_remove: bool = Field(
+        default=False,
+        title="Remove DC offset",
+        description="Centers the waveform on zero by removing a constant offset: avoids clicks at"
+        " cuts and loop seams, and frees headroom.",
+    )
+    invert_left: bool = Field(
+        default=False,
+        title="Invert left",
+        description="Flips the left channel's polarity (on a mono file: the channel). Inverting"
+        " one side of a stereo pair cancels what both sides share when summed to mono.",
+    )
+    invert_right: bool = Field(
+        default=False,
+        title="Invert right",
+        description="Flips the right channel's polarity. Both inverted sounds the same as none.",
+    )
+    swap: bool = Field(
+        default=False, title="Swap left and right", description="Mirrors the stereo image."
+    )
+    width_pct: float = _num(
+        100.0,
+        0.0,
+        200.0,
+        "Width",
+        "%",
+        step=5,
+        tip="Stereo width: 100% leaves it as is, 0% folds it to mono, 200% doubles the difference"
+        " between left and right. Stereo files only.",
+    )
 
 
 def _utility(x: dsp.Audio, sr: int, p: UtilityParams) -> Processed:
-    return Processed(
-        dsp.utility(x, p.dc_remove, p.invert_left, p.invert_right, p.swap, p.width_pct / 100)
-    )
+    out = dsp.utility(x, p.dc_remove, p.invert_left, p.invert_right, p.swap, p.width_pct / 100)
+    info: ModuleInfo = {}
+    for tag, audio in (("in", x), ("out", out)):
+        stats = dsp.stereo_stats(audio)
+        if stats is not None:
+            info[f"correlation_{tag}"], info[f"side_mid_{tag}"] = stats
+    return Processed(out, info)
 
 
 # ----- EQ -----

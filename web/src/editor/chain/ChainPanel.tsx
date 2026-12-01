@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
+import type { FxModuleInfo } from "../audio/fxClient";
+import { CARDS } from "./cards";
 import { ModuleControls } from "./ModuleControls";
 import { OutputMeter } from "./OutputMeter";
 import {
@@ -29,6 +31,10 @@ export interface ChainPanelProps {
   onToggleCollapsed: (id: string) => void;
   /** The body of a module whose controls are hand-built (the EQ), or null for generated ones. */
   customBody: (m: ChainModule) => React.ReactNode | null;
+  /** What each module reported in the last render, by module id. */
+  info: Record<string, FxModuleInfo>;
+  /** Length (s) of the sound the chain works on (the trimmed region). */
+  inputSeconds: number;
   /** Peak of the rendered output (dBFS), shown as text and as a tick on the meter. */
   peakDbfs: number;
   /** The transport's live meter taps (null before anything played), and what is playing. */
@@ -173,6 +179,8 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   onToggleCollapsed,
   customBody,
   peakDbfs,
+  info,
+  inputSeconds,
   getMeters,
   channels,
   playing,
@@ -420,6 +428,16 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                 </div>
               ) : (
                 <header className="sfx-module-card-head">
+                  <button
+                    type="button"
+                    className="sfx-panel-btn sfx-module-card-collapse"
+                    aria-label={`Collapse ${labelOf(m)}`}
+                    aria-expanded={true}
+                    title={`Collapse ${labelOf(m)}`}
+                    onClick={() => onToggleCollapsed(m.id)}
+                  >
+                    <PanelLeftClose size={16} />
+                  </button>
                   <span className="sfx-module-card-title">{labelOf(m)}</span>
                   <Switch
                     on={m.enabled}
@@ -438,29 +456,21 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                   >
                     <X size={14} />
                   </button>
-                  <button
-                    type="button"
-                    className="sfx-panel-btn"
-                    aria-label={`Collapse ${labelOf(m)}`}
-                    aria-expanded={true}
-                    title={`Collapse ${labelOf(m)}`}
-                    onClick={() => onToggleCollapsed(m.id)}
-                  >
-                    <PanelLeftClose size={16} />
-                  </button>
                 </header>
               )}
               {!isCollapsed && (
                 <div className="sfx-module-card-body">
                   {body ??
                     (def ? (
-                      <ModuleControls
-                        def={def}
-                        module={m}
-                        onChange={(params, key) =>
-                          dispatch({ kind: "params", id: m.id, params }, `params:${m.id}:${key}`)
-                        }
-                      />
+                      React.createElement(CARDS[m.type] ?? ModuleControls, {
+                        def,
+                        module: m,
+                        onChange: (params: Record<string, unknown>, key: string) =>
+                          dispatch({ kind: "params", id: m.id, params }, `params:${m.id}:${key}`),
+                        info: info[m.id],
+                        channels,
+                        inputSeconds,
+                      })
                     ) : (
                       <p className="sfx-module-card-empty">Unknown module type “{m.type}”.</p>
                     ))}

@@ -147,9 +147,13 @@ def render(
             raise Superseded()
         m = mods[i]
         result = m.definition.process(audio, source.sample_rate, m.params)
+        # Every module reports the peak going in and coming out, for its card.
+        info[m.spec.id] = {
+            "in_peak": dsp.peak_of(audio),
+            "out_peak": dsp.peak_of(result.audio),
+            **result.info,
+        }
         audio = result.audio
-        if result.info:
-            info[m.spec.id] = result.info
         store.put_stage(keys[i + 1], audio, dict(info), source.id)
 
     if dsp.applied_factor(dsp.db_to_factor(chain.output_gain_db)) != 1.0:
