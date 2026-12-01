@@ -308,7 +308,7 @@ test.describe("Studio chain", () => {
     await expect(card.getByRole("switch", { name: "Invert left" })).toBeEnabled();
   });
 
-  test("P14 selecting a module shows its output, its input behind it, and a way back", async ({
+  test("P14 selecting a module shows its output and its input behind it; Final output stays selected", async ({
     app,
   }) => {
     const wave = studioShell(app).locator(".sfx-editor-wave-canvas:visible");
@@ -317,7 +317,7 @@ test.describe("Studio chain", () => {
     await setKnob(app, "Gain", "Gain", "6");
     await addModule(app, "Clipper"); // selected: the view shows it
     await setKnob(app, "Clipper", "Peak reduction", "6");
-    await expect(pill).toContainText("Showing Clipper output");
+    await expect(pill.getByRole("button", { name: "Clipper output" })).toHaveAttribute("aria-pressed", "true");
     await expect(wave).toHaveAttribute("data-ghost", "true");
     // The threshold at the Clipper's own scale: the sine after +6 dB peaks at -6.2 dBFS.
     await expect
@@ -325,13 +325,22 @@ test.describe("Studio chain", () => {
       .toBeCloseTo(Math.pow(10, -12.2 / 20), 2);
 
     await rowName(app, "Gain").click();
-    await expect(pill).toContainText("Showing Gain output");
+    await expect(pill.getByRole("button", { name: "Gain output" })).toHaveAttribute("aria-pressed", "true");
     await expect(wave).not.toHaveAttribute("data-clip-level", /.+/);
 
-    await pill.getByRole("button", { name: "Show final output" }).click();
-    await expect(pill).toHaveCount(0);
+    // Final output: the waveform shows the chain's result, the module stays selected.
+    const final = pill.getByRole("button", { name: "Final output" });
+    await final.click();
+    await expect(final).toHaveAttribute("aria-pressed", "true");
     await expect(wave).not.toHaveAttribute("data-ghost", /.+/);
-    await expect(outputRow(app)).toHaveAttribute("aria-current", "true");
+    await expect(selectedCard(app)).toHaveAttribute("aria-label", "Gain");
+    // Sticky: selecting another module keeps Final output.
+    await rowName(app, "Clipper").click();
+    await expect(final).toHaveAttribute("aria-pressed", "true");
+    await expect(wave).not.toHaveAttribute("data-ghost", /.+/);
+    await expect(wave).not.toHaveAttribute("data-clip-level", /.+/);
+    await pill.getByRole("button", { name: "Clipper output" }).click();
+    await expect(wave).toHaveAttribute("data-ghost", "true");
   });
 
   test("P14 a bypassed module shows its input; Escape in the list goes back to Output", async ({
@@ -340,7 +349,7 @@ test.describe("Studio chain", () => {
     const pill = studioShell(app).locator(".sfx-view-pill");
     await addModule(app, "Gain");
     await moduleRow(app, "Gain").getByRole("switch", { name: "Gain on" }).click();
-    await expect(pill).toContainText("Showing Gain (bypassed)");
+    await expect(pill.getByRole("button", { name: "Gain (bypassed)" })).toHaveAttribute("aria-pressed", "true");
     await rowName(app, "Gain").focus();
     await app.keyboard.press("Escape");
     await expect(pill).toHaveCount(0);
