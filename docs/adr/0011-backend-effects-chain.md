@@ -190,8 +190,11 @@ Decided when the Studio moved onto the backend chain:
    one of the Studio's own.
 3. **The waveform shows the selected module's output** with its input drawn faintly behind it
    where it reaches further (filled columns, like trimmed-away audio), and the overlays that are only exact there: the Clipper's threshold (at its
-   own scale) and the Fades module's curves. "Showing ... output" with a "Show final output" button
-   marks it; Output selected (the default) shows the chain's result. Playback is always the
+   own scale) and the Fades module's curves. A Module / Final output switch in the waveform's
+   bar ("Showing <module> output | Final output") flips the waveform to the final output while
+   the module stays selected, and sticks across selections (view and selection are separate:
+   a button that deselected the module to show the result got in the way of tweaking it).
+   Output selected (the default) shows the chain's result. Playback is always the
    result.
 4. **The EQ's input spectrum** is its real input while it is selected, and the playhead maps
    through the Reverse modules between it and the output.

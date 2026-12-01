@@ -315,6 +315,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
     info: FxModuleInfo | undefined;
     region: [number, number];
   } | null>(null);
+  /**
+   * With a module selected, the waveform shows the chain's final output instead of the
+   * module's (the Module / Final switch). Sticky: it stays as chosen across selections.
+   */
+  const [showFinal, setShowFinal] = useState<boolean>(false);
   /** A backend render of the edit is queued or running. */
   const [rendering, setRendering] = useState<boolean>(false);
   const [bakedChannels, setBakedChannels] = useState<Float32Array[] | null>(
@@ -781,14 +786,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // input drawn faintly behind it, and its own overlays at its own scale.
   const viewedModule = doc.modules.find((m) => m.id === selectedModule) ?? null;
   const moduleViewActive = Boolean(moduleView && viewedModule && moduleView.id === viewedModule.id);
+  // The module's stages still render with Final shown: an EQ's input spectrum uses them.
+  const moduleOnWave = moduleViewActive && !showFinal;
   const viewChannels = useMemo(
-    () => (moduleViewActive && moduleView ? placeInSource(moduleView.out, moduleView.region) : null),
-    [moduleViewActive, moduleView, placeInSource]
+    () => (moduleOnWave && moduleView ? placeInSource(moduleView.out, moduleView.region) : null),
+    [moduleOnWave, moduleView, placeInSource]
   );
   const viewGhost = useMemo(
-    () =>
-      moduleViewActive && moduleView ? placeInSource(moduleView.input, moduleView.region) : null,
-    [moduleViewActive, moduleView, placeInSource]
+    () => (moduleOnWave && moduleView ? placeInSource(moduleView.input, moduleView.region) : null),
+    [moduleOnWave, moduleView, placeInSource]
   );
   // Superseded audio is emptied (the list, not its channels) once nothing shows it. React
   // keeps memoized callbacks from older renders alive, and each one keeps its whole render's
@@ -821,11 +827,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   });
 
   const viewClipLevel =
-    moduleViewActive && viewedModule?.type === "clipper" && viewedModule.enabled
+    moduleOnWave && viewedModule?.type === "clipper" && viewedModule.enabled
       ? moduleView?.info?.threshold ?? null
       : null;
   const viewFades =
-    moduleViewActive && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
+    moduleOnWave && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
   // re-registers the handler build on the newest position, not a stale one.
@@ -2711,22 +2717,31 @@ export const StudioView: React.FC<StudioViewProps> = ({
             )}
 
             <div className="sfx-editor-stage-hud-right">
-              {crop && moduleViewActive && viewedModule && (
-                <span className="sfx-hud-pill sfx-view-pill" role="status">
-                  Showing{" "}
-                  <b>
-                    {moduleDefs?.find((d) => d.type === viewedModule.type)?.label ??
-                      viewedModule.type}
-                  </b>
-                  {viewedModule.enabled ? " output" : " (bypassed)"}
-                  <button
-                    type="button"
-                    className="sfx-hud-btn sfx-view-pill-btn"
-                    title="Back to the final output, after every module (Escape in the module list)"
-                    onClick={() => setSelectedModule(OUTPUT_ID)}
-                  >
-                    Show final output
-                  </button>
+              {crop && viewedModule && (
+                <span className="sfx-hud-pill sfx-view-pill">
+                  Showing
+                  <span className="ds-segmented" role="group" aria-label="Waveform shows">
+                    <button
+                      type="button"
+                      aria-pressed={!showFinal}
+                      className={`ds-segmented-item ${showFinal ? "" : "active"}`}
+                      title="The selected module's output, its input faintly behind it"
+                      onClick={() => setShowFinal(false)}
+                    >
+                      {moduleDefs?.find((d) => d.type === viewedModule.type)?.label ??
+                        viewedModule.type}
+                      {viewedModule.enabled ? " output" : " (bypassed)"}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={showFinal}
+                      className={`ds-segmented-item ${showFinal ? "active" : ""}`}
+                      title="The final output, after every module (what plays)"
+                      onClick={() => setShowFinal(true)}
+                    >
+                      Final output
+                    </button>
+                  </span>
                 </span>
               )}
               <button
