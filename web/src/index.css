@@ -3934,8 +3934,12 @@ button.ds-check:focus-visible {
   white-space: nowrap;
 }
 
+/* One fixed width for the value and its type-in field, so a card keeps its size as values
+   and units change ("-120.0 dB", "20.0 kHz", "10000 ms" fit). */
 .ds-knob-value-text,
 .ds-knob-input {
+  box-sizing: border-box;
+  width: calc(9ch + 10px);
   max-width: 100%;
   padding: 0 4px;
   border: 1px solid transparent;
@@ -3953,7 +3957,6 @@ button.ds-check:focus-visible {
 }
 
 .ds-knob-input {
-  width: 8ch;
   border-color: var(--primary);
   background: var(--surface-sunken);
   outline: none;
@@ -4083,9 +4086,13 @@ button.ds-check:focus-visible {
 }
 
 .sfx-level-info b {
+  /* Fixed width: a card must not change size as levels change ("-120.0" fits). */
+  display: inline-block;
+  width: 6ch;
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-weight: 500;
+  text-align: right;
 }
 
 /* Small graphs: processing curves in --accent-1, on a sunken frame. */
