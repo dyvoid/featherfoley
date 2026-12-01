@@ -93,9 +93,9 @@ export function decodePlanar(
 ): Float32Array[] {
   const out: Float32Array[] = [];
   if (format === "f32") {
-    const all = new Float32Array(buf);
+    // Views over the body: a copy would double the memory of a long render.
     for (let c = 0; c < channels; c++) {
-      out.push(all.slice(c * frames, (c + 1) * frames));
+      out.push(new Float32Array(buf, c * frames * 4, frames));
     }
     return out;
   }
