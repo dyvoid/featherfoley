@@ -38,6 +38,12 @@ interface DetailPanelProps {
   ) => void;
 }
 
+/** The 10 s window of chunk `idx` on the 5 s hop, kept inside the file. */
+function pickedWindow(idx: number, durationS: number): { startS: number; endS: number } {
+  const startS = Math.min(idx * 5, Math.max(0, durationS - 10));
+  return { startS, endS: Math.min(durationS, startS + 10) };
+}
+
 export const DetailPanel: React.FC<DetailPanelProps> = ({
   hit,
   isPlaying,
@@ -55,6 +61,9 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   const [selectedChunkIdx, setSelectedChunkIdx] = useState<number>(
     hit.best_chunk_idx || 0
   );
+  // A section shows (and "Similar to this section" works) once there is one: the matched
+  // window of a search, or one picked on the waveform. Browsing has neither.
+  const [picked, setPicked] = useState<boolean>(false);
   const [tagInput, setTagInput] = useState<string>("");
   const [noteInput, setNoteInput] = useState<string>(hit.note || "");
   const [copied, setCopied] = useState<boolean>(false);
@@ -72,6 +81,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
     noteDirtyRef.current = false;
     savedNoteRef.current = hit.note || "";
     setSelectedChunkIdx(hit.best_chunk_idx || 0);
+    setPicked(false);
     setNoteInput(hit.note || "");
     fetchFileDetail(hit.file_id)
       .then((d) => {
@@ -114,6 +124,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
     } else {
       setSelectedChunkIdx(Math.max(0, Math.floor(timeS / 5)));
     }
+    setPicked(true);
     onSeek(timeS);
   };
 
@@ -207,9 +218,14 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   const activeChunk = (detail?.chunks || []).find(
     (c) => c.chunk_idx === selectedChunkIdx
   );
+  // Without the file's chunk list (not loaded yet), a picked section is its 10 s window
+  // on the 5 s hop.
   const selectedChunkRange = activeChunk
     ? { startS: activeChunk.start_s, endS: activeChunk.end_s }
+    : picked
+    ? pickedWindow(selectedChunkIdx, hit.duration_s)
     : { startS: hit.best_offset_s, endS: hit.best_end_s };
+  const hasSection = hit.has_match || picked;
 
   return (
     <aside className="sfx-inspector">
@@ -275,7 +291,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
               currentTimeS={currentTimeS}
               isPlaying={isPlaying}
               height={80}
-              selectedChunkRange={selectedChunkRange}
+              selectedChunkRange={hasSection ? selectedChunkRange : null}
               onSeek={handleSeekAndSelectChunk}
             />
             <div className="sfx-audition-transport">
@@ -290,7 +306,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
               <span className="sfx-audition-time">
                 {currentTimeS !== null
                   ? `${currentTimeS.toFixed(2)}s / ${hit.duration_s.toFixed(2)}s`
-                  : hit.duration_s > 12.5
+                  : hasSection && hit.duration_s > 12.5
                   ? `${selectedChunkRange.startS.toFixed(
                       1
                     )}s – ${selectedChunkRange.endS.toFixed(
@@ -332,6 +348,8 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
                   )
                 }
                 className="ds-btn ds-btn-secondary ds-btn-sm"
+                disabled={!hasSection}
+                title={hasSection ? undefined : "Click the waveform to pick a section first"}
               >
                 <Sparkles size={14} />
                 <span className="sfx-btn-label">

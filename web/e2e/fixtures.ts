@@ -125,6 +125,8 @@ export interface ApiOptions {
   missingRoots: string[];
   /** The first N GET /api/library calls fail (backend still starting). */
   libraryFailures: number;
+  /** Fields every search hit gets (e.g. a long file found by browsing: has_match false). */
+  hit: Partial<SearchHit>;
   /** false = a LAN client: /api/library says is_local false and host-only routes answer 403. */
   isLocal: boolean;
 }
@@ -144,6 +146,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   roots: ["/lib"],
   missingRoots: [],
   libraryFailures: 0,
+  hit: {},
   isLocal: true,
 };
 
@@ -198,7 +201,7 @@ export class MockApi {
   }
 
   private hit(i: number): SearchHit {
-    const h = makeHit(i);
+    const h = makeHit(i, this.opts.hit);
     h.favorite = this.favorites.has(h.file_id);
     return h;
   }
