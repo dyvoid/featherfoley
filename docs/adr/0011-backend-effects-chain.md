@@ -1,0 +1,86 @@
+# ADR 0011: Backend Effects Chain; Edit and Create Tabs in the Studio
+
+- **Status:** Accepted
+- **Date:** 2026-12-01
+- **Amends:** [ADR 0004](0004-integrated-audio-editor-and-loop-module.md) (client-side DSP rack),
+  [ADR 0007](0007-library-studio-tabs-and-studio-pages.md) (edit page modules, Create section),
+  [ADR 0010](0010-soft-clipper-before-level.md) (fixed chain order, Normalize replaces Gain,
+  client clip cache)
+
+## Context
+
+The Studio's edit page has two fixed modules, Trim & Gain and Tone & EQ, rendered in the browser by
+`web/src/editor/audio/dspChain.ts` in a fixed order. We want an effects chain like a DAW device
+chain: free order, modules that can be toggled, collapsed, dragged and selected, many more effects
+(dynamics, reverb, modulation, ffmpeg filters), undo/redo, and chains saved and loaded as presets.
+Applying a chain to a batch of files or a folder is a roadmap item, not part of this work, but the
+design must not block it.
+
+Batch, CLI and MCP use need the chain to run headlessly, so on the backend. Running it on both
+sides (a client preview and a backend render) means two implementations of every effect that must
+agree. Running it only in the browser leaves batch to a browser tab and keeps the effect library
+small. The current client chain does not run live audio nodes: it re-renders buffers when a
+parameter changes and plays the result, so a backend render is the same model plus a round trip.
+
+Measured on a 4 vCPU 2.3 GHz Xeon container, 48 kHz stereo, median of several runs. Client:
+current `applyDspChain` in Chromium. Backend: numpy/scipy (`sosfilt`) behind FastAPI, fetched
+from Chromium over localhost into a `Float32Array`.
+
+| Case | Client render | Backend round trip |
+|---|---|---|
+| 5 s, EQ 5 bands (48 dB cuts) + gain + fades + DC | 20 ms | 16 ms |
+| 60 s, same | 218 ms | 149 ms |
+| 600 s, same | 2388 ms | 2069 ms |
+| 600 s, first 2 s window, EQ + clip | n/a | 25 ms |
+| 5 s, + Pedalboard compressor and reverb | n/a | 80 ms (includes a naive clip) |
+
+The backend EQ is 2-3x faster than the TS chain; for long files the cost is transfer (about
+700 ms for 230 MB of float32 at 600 s), not DSP. Today EQ drags already apply on release only once
+a render exceeds 50 ms (`EQ_LIVE_RENDER_MAX_MS`), which with a full EQ is anything past about 12 s,
+so real-time feel exists only for short sounds now. LAN round trips were not measured.
+
+## Decision
+
+1. **The chain runs on the backend only.** The browser displays, plays, analyses (loop candidate
+   search, spectra, level envelopes) and runs the Create generators (Loop, Variations, Split) on
+   the rendered result. The client DSP chain is removed, not kept as a fallback. The browser keeps
+   only display math it needs, such as EQ response curves for the graph.
+2. **Module contract.** A module is `type`, `version`, a parameter schema (type, range, default,
+   unit, scale) and a backend `process(channels, sample_rate, params)`, and declares whether it
+   changes the length. The schema drives generated parameter UI; hand-built panels stay for
+   modules that need them (the EQ graph).
+3. **A chain is data:** `{version, region, modules: [{id, type, version, enabled, params}]}`. The
+   same JSON is rendered by the Studio, saved as a preset, and later applied in batch. Old
+   versions are migrated on load.
+4. **Free order.** No fixed positions: the user decides where clipping, normalizing or fades sit.
+   Gain, Normalize, Soft clip, Fades, Reverse, DC remove and EQ become separate modules, so
+   "Normalize replaces Gain" (ADR 0010) goes away: they are two modules.
+5. **Trim is not a module.** The crop markers define the source region the chain renders; the
+   in/out times become editable fields, with Trim silence beside them.
+6. **Stage cache.** Each module's output is cached by a hash of its upstream key, type, version
+   and parameters, in an LRU with a byte budget, so changing module k renders k to the end only.
+7. **Render API.** A source is registered once per Studio session (a library `file_id`, or uploaded
+   audio for local and derived sources); renders take the source and the chain and return float32
+   audio; a newer render for the same source supersedes the older one.
+8. **Studio layout.** A vertical tab rail left of the panel switches Edit and Create. The waveform
+   and the panel below it have fixed heights. Edit holds the module list on the left and the
+   horizontally scrolling chain; Create holds three large buttons that open the Loop, Variations
+   and Split overlays.
+9. **Undo/redo** covers chain operations (add, remove, reorder, enable) and parameter changes, a
+   slider drag being one step.
+10. **New effect libraries** (Pedalboard, native ffmpeg filters) are added as backend modules with
+    curated parameters, each a dependency decision of its own.
+
+## Consequences
+
+- Every Studio edit needs the backend, which the app already needs for everything else. Over LAN
+  ([ADR 0008](0008-lan-access-from-other-machines.md)) each render pays network latency and
+  transfer; a smaller transfer format may be needed there.
+- The existing modules are ported to Python and must sound as they do now: their tests compare
+  against the current TS output before the TS chain is removed.
+- Variations applies the chain per take in the browser (`audio/variations.ts`); it needs either
+  a private client filter or backend renders. Decided when the engine is swapped.
+- Normalize and soft clip depend on the whole rendered sound's peak, so a playhead-first partial
+  render cannot be exact for them; whether partial renders are needed at all is measured once the
+  engine is swapped.
+- Work lands in milestones FX1-FX6 (see [Roadmap](../ROADMAP.md)), each evaluated before the next.

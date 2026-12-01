@@ -5,6 +5,8 @@ instead of archaeology.
 
 ## Current focus
 
+**Studio effects chain** (`claude/studio-edit-create-tabs-alnps2`, [ADR 0011](docs/adr/0011-backend-effects-chain.md)): the edit page becomes a backend-rendered, free-order effects chain with Edit/Create tabs, in milestones FX1-FX6 ([Roadmap](docs/ROADMAP.md)), each evaluated before the next. FX0 (decisions) done; next is FX1, the backend engine with no UI. Open questions for FX1: how parity goldens against the TS chain are produced (CI-generated vs committed fixtures), the stage cache's default budget, the LAN transfer format.
+
 **Split page + zip downloads** (`claude/festive-volta-1ifn9z`, [ADR 0009](docs/adr/0009-split-page-and-zip-downloads.md)): Studio page `5` cuts a long recording into pieces at pauses; multi-file downloads (Split, Variations) default to one zip. Then the **soft clipper** in Trim & Gain ([ADR 0010](docs/adr/0010-soft-clipper-before-level.md)). Open: a Limiter mode behind the same control; moving the clip render to a Worker (sustained clipping of long files is slow).
 
 **Review pass** (`fix/review-pass`, merged into `main`): backend fixes with
