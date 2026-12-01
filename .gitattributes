@@ -16,6 +16,8 @@
 
 # Audio binaries
 *.wav binary
+# Raw float32 test fixtures (tests/fixtures/fx)
+*.f32 binary
 *.flac binary
 *.aif binary
 *.aiff binary

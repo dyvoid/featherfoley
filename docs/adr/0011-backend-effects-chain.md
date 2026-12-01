@@ -58,10 +58,15 @@ so real-time feel exists only for short sounds now. LAN round trips were not mea
 5. **Trim is not a module.** The crop markers define the source region the chain renders; the
    in/out times become editable fields, with Trim silence beside them.
 6. **Stage cache.** Each module's output is cached by a hash of its upstream key, type, version
-   and parameters, in an LRU with a byte budget, so changing module k renders k to the end only.
-7. **Render API.** A source is registered once per Studio session (a library `file_id`, or uploaded
-   audio for local and derived sources); renders take the source and the chain and return float32
-   audio; a newer render for the same source supersedes the older one.
+   and parameters, so changing module k renders k to the end only. Sources and stages share one
+   byte budget (`[studio] fx_cache_mb`, default 1024) and one LRU order; a render touches its
+   source, so abandoned sessions age out first, and the source being rendered is never evicted
+   by its own request. Eviction only costs re-render time.
+7. **Render API.** A source is registered once per Studio session (a library `file_id`, decoded
+   on the backend at its own rate and channel count, or uploaded audio for local and derived
+   sources); renders take the source and the chain and return planar float32, or int16 scaled to
+   the render's peak (half the bytes, levels above full scale kept) for slow links; a newer render
+   for the same source supersedes the older one.
 8. **Studio layout.** A vertical tab rail left of the panel switches Edit and Create. The waveform
    and the panel below it have fixed heights. Edit holds the module list on the left and the
    horizontally scrolling chain; Create holds three large buttons that open the Loop, Variations

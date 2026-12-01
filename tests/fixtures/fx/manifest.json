@@ -1,0 +1,1261 @@
+{
+  "note": "Client DSP chain output, recorded by web/scripts/fx-golden.ts (ADR 0011).",
+  "inputs": {
+    "stereo48": {
+      "file": "input_stereo48.f32",
+      "sampleRate": 48000,
+      "channels": 2,
+      "frames": 12000
+    },
+    "mono44": {
+      "file": "input_mono44.f32",
+      "sampleRate": 44100,
+      "channels": 1,
+      "frames": 11025
+    }
+  },
+  "cases": [
+    {
+      "name": "gain_up",
+      "input": "stereo48",
+      "file": "gain_up.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 6,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "gain_down",
+      "input": "stereo48",
+      "file": "gain_down.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": -12.5,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "normalize_m1",
+      "input": "stereo48",
+      "file": "normalize_m1.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": -1,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "normalize_m6",
+      "input": "stereo48",
+      "file": "normalize_m6.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": -6,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "clip_6db_soft",
+      "input": "stereo48",
+      "file": "clip_6db_soft.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 6,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "clip_3db_hard",
+      "input": "stereo48",
+      "file": "clip_3db_hard.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 3,
+        "clipKnee": 0,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "clip_12db_softest",
+      "input": "stereo48",
+      "file": "clip_12db_softest.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 12,
+        "clipKnee": 1,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "clip_6db_draft",
+      "input": "stereo48",
+      "file": "clip_6db_draft.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 6,
+        "clipKnee": 0.5,
+        "clipOversample": false,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "clip_mono44",
+      "input": "mono44",
+      "file": "clip_mono44.f32",
+      "frames": 11025,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 4,
+        "clipKnee": 0.3,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "fades_linear",
+      "input": "stereo48",
+      "file": "fades_linear.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 20,
+        "fadeOutMs": 55,
+        "fadeCurve": "linear",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "fades_equal_power",
+      "input": "stereo48",
+      "file": "fades_equal_power.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 20,
+        "fadeOutMs": 55,
+        "fadeCurve": "equal-power",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "fades_cosine",
+      "input": "stereo48",
+      "file": "fades_cosine.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 20,
+        "fadeOutMs": 55,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "reverse",
+      "input": "stereo48",
+      "file": "reverse.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": true,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "dc_remove",
+      "input": "stereo48",
+      "file": "dc_remove.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": true
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "trim",
+      "input": "stereo48",
+      "file": "trim.f32",
+      "frames": 10368,
+      "shaper": {
+        "trimStartMs": 13,
+        "trimEndMs": 21,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": false,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "eq_cuts_48",
+      "input": "stereo48",
+      "file": "eq_cuts_48.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": true,
+        "hp": {
+          "on": true,
+          "freqHz": 80,
+          "slope": 48
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": true,
+          "freqHz": 12000,
+          "slope": 48
+        }
+      }
+    },
+    {
+      "name": "eq_cuts_12_24",
+      "input": "stereo48",
+      "file": "eq_cuts_12_24.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": true,
+        "hp": {
+          "on": true,
+          "freqHz": 200,
+          "slope": 12
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": true,
+          "freqHz": 8000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "eq_cut_36",
+      "input": "stereo48",
+      "file": "eq_cut_36.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": true,
+        "hp": {
+          "on": true,
+          "freqHz": 150,
+          "slope": 36
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "eq_tone_shelves",
+      "input": "stereo48",
+      "file": "eq_tone_shelves.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": true,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 6,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": -8,
+          "q": 3,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 4,
+          "q": 1.4,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "eq_tone_bells",
+      "input": "stereo48",
+      "file": "eq_tone_bells.f32",
+      "frames": 12000,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": true,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 90,
+          "gainDb": 5,
+          "q": 0.8,
+          "type": "bell"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 7000,
+          "gainDb": -5,
+          "q": 6,
+          "type": "bell"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "eq_mono44",
+      "input": "mono44",
+      "file": "eq_mono44.f32",
+      "frames": 11025,
+      "shaper": {
+        "trimStartMs": 0,
+        "trimEndMs": 0,
+        "gainDb": 0,
+        "clipReductionDb": 0,
+        "clipKnee": 0.5,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 0,
+        "fadeCurve": "cosine",
+        "reverse": false,
+        "dcOffsetRemove": false
+      },
+      "eq": {
+        "on": true,
+        "hp": {
+          "on": true,
+          "freqHz": 60,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 2500,
+          "gainDb": 7,
+          "q": 2,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": true,
+          "freqHz": 15000,
+          "slope": 12
+        }
+      }
+    },
+    {
+      "name": "full_normalize",
+      "input": "stereo48",
+      "file": "full_normalize.f32",
+      "frames": 10560,
+      "shaper": {
+        "trimStartMs": 10,
+        "trimEndMs": 20,
+        "gainDb": 0,
+        "clipReductionDb": 5,
+        "clipKnee": 0.6,
+        "clipOversample": true,
+        "normalizePeakDbfs": -1,
+        "fadeInMs": 8,
+        "fadeOutMs": 30,
+        "fadeCurve": "equal-power",
+        "reverse": true,
+        "dcOffsetRemove": true
+      },
+      "eq": {
+        "on": true,
+        "hp": {
+          "on": true,
+          "freqHz": 90,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 900,
+          "gainDb": 4,
+          "q": 1.5,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 4500,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": false,
+          "freqHz": 16000,
+          "slope": 24
+        }
+      }
+    },
+    {
+      "name": "full_gain",
+      "input": "stereo48",
+      "file": "full_gain.f32",
+      "frames": 11760,
+      "shaper": {
+        "trimStartMs": 5,
+        "trimEndMs": 0,
+        "gainDb": 3.5,
+        "clipReductionDb": 2,
+        "clipKnee": 0.2,
+        "clipOversample": true,
+        "normalizePeakDbfs": null,
+        "fadeInMs": 0,
+        "fadeOutMs": 40,
+        "fadeCurve": "linear",
+        "reverse": false,
+        "dcOffsetRemove": true
+      },
+      "eq": {
+        "on": true,
+        "hp": {
+          "on": false,
+          "freqHz": 80,
+          "slope": 24
+        },
+        "low": {
+          "on": true,
+          "freqHz": 120,
+          "gainDb": 0,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "mid": {
+          "on": true,
+          "freqHz": 1200,
+          "gainDb": 0,
+          "q": 1,
+          "type": "bell"
+        },
+        "high": {
+          "on": true,
+          "freqHz": 6000,
+          "gainDb": -3,
+          "q": 0.7071067811865476,
+          "type": "shelf"
+        },
+        "lp": {
+          "on": true,
+          "freqHz": 14000,
+          "slope": 36
+        }
+      }
+    }
+  ]
+}

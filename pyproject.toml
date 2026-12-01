@@ -43,11 +43,12 @@ dev = [
 sfxsearch = "sfxsearch.cli:app"
 
 [tool.setuptools]
-packages = ["sfxsearch", "sfxsearch.eval"]
+packages = ["sfxsearch", "sfxsearch.eval", "sfxsearch.fx"]
 
 [tool.setuptools.package-dir]
 sfxsearch = "backend"
 "sfxsearch.eval" = "backend/eval"
+"sfxsearch.fx" = "backend/fx"
 
 [tool.uv.sources]
 torch = [

@@ -29,6 +29,8 @@ from .config import Config, load_config
 from .decode import decode_audio_pcm
 from .embed import EmbedderProtocol
 from .features import compute_waveform_peaks
+from .fx.routes import FX_HEADERS, build_fx_router
+from .fx.store import FxStore
 from .indexer import IndexStats, index_single_file, run_indexer
 from .scan import compute_file_id, normalize_path, to_os_path
 from .search import SearchEngine, SearchMode, SortMode
@@ -510,7 +512,7 @@ def create_app(
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
+        expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", *FX_HEADERS],
     )
 
     @app.middleware("http")
@@ -528,6 +530,9 @@ def create_app(
     app.state.store = st
     app.state.engine = engine
     app.state.index_mgr = index_mgr
+    fx_store = FxStore(cfg.studio.fx_cache_mb * 1024 * 1024)
+    app.state.fx_store = fx_store
+    app.include_router(build_fx_router(cfg, st, fx_store))
 
     @app.exception_handler(ModelMismatchError)
     async def model_mismatch_handler(request: Request, exc: ModelMismatchError) -> JSONResponse:
