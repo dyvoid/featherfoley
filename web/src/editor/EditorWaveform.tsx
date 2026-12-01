@@ -64,8 +64,8 @@ interface EditorWaveformProps {
   onCutClick?: (at: number) => void;
   /** Clipper threshold (linear, at the shown sound's scale): dashed lines at plus and minus it. */
   clipLevel?: number | null;
-  /** The sound before the selected module, same length: drawn as a faint outline where the
-   * shown sound differs from it (the module view). */
+  /** The sound before the selected module, same length: drawn faintly behind the wave where
+   * it reaches beyond the shown sound (the module view). */
   ghost?: Float32Array[] | null;
 }
 
@@ -731,6 +731,29 @@ export const EditorWaveform = React.forwardRef<
             g.restore();
           }
 
+          // The module view: the selected module's input, faint and behind the wave, so it
+          // shows where the module took something away (clipped peaks, fades, a cut).
+          const gPeaks = ghostPeaks();
+          if (gPeaks && gPeaks.mins[ci]) {
+            const gMins = gPeaks.mins[ci];
+            const gMaxs = gPeaks.maxs[ci];
+            g.save();
+            g.globalAlpha = 0.24;
+            g.strokeStyle = COLORS.wave;
+            g.beginPath();
+            for (let x = 0; x < gPeaks.buckets; x++) {
+              if (gMaxs[x] <= maxs[x] && gMins[x] >= mins[x]) {
+                continue;
+              }
+              const y0 = midY - Math.min(1, gMaxs[x]) * amp;
+              const y1 = midY - Math.max(-1, gMins[x]) * amp;
+              g.moveTo(x + 0.5, y0);
+              g.lineTo(x + 0.5, Math.max(y0 + 0.5, y1));
+            }
+            g.stroke();
+            g.restore();
+          }
+
           // Over full scale (gain past 0 dBFS) draws flat at the lane edge,
           // as the file will clip, with the clipped columns marked.
           g.strokeStyle = COLORS.wave;
@@ -742,41 +765,6 @@ export const EditorWaveform = React.forwardRef<
             g.lineTo(x + 0.5, Math.max(y0 + 0.5, y1));
           }
           g.stroke();
-
-          // The module view: the selected module's input as a faint outline, where it differs.
-          const gPeaks = ghostPeaks();
-          if (gPeaks && gPeaks.mins[ci]) {
-            const gMins = gPeaks.mins[ci];
-            const gMaxs = gPeaks.maxs[ci];
-            g.save();
-            g.globalAlpha = 0.6;
-            g.strokeStyle = COLORS.wave;
-            g.lineWidth = 1;
-            g.beginPath();
-            for (const [gv, wv] of [
-              [gMaxs, maxs],
-              [gMins, mins],
-            ] as const) {
-              let drawing = false;
-              for (let x = 0; x < gPeaks.buckets; x++) {
-                const gy = midY - Math.max(-1, Math.min(1, gv[x])) * amp;
-                const wy = midY - Math.max(-1, Math.min(1, wv[x])) * amp;
-                if (Math.abs(gy - wy) < 1) {
-                  drawing = false;
-                  continue;
-                }
-                if (drawing) {
-                  g.lineTo(x + 0.5, gy);
-                } else {
-                  g.moveTo(x, gy);
-                  g.lineTo(x + 1, gy);
-                  drawing = true;
-                }
-              }
-            }
-            g.stroke();
-            g.restore();
-          }
 
           if (st.clipLevel !== null && st.clipLevel < 1) {
             g.save();
