@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, GripVertical, Plus, X } from "lucide-react";
+import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
 import { ModuleControls } from "./ModuleControls";
 import { OutputMeter } from "./OutputMeter";
@@ -398,23 +398,58 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
               } ${m.enabled ? "" : "bypassed"} ${body ? "custom" : ""}`}
               onPointerDown={() => selected !== m.id && onSelect(m.id)}
             >
-              <header className="sfx-module-card-head">
-                <button
-                  type="button"
-                  className="sfx-module-card-collapse"
-                  aria-label={isCollapsed ? `Expand ${labelOf(m)}` : `Collapse ${labelOf(m)}`}
-                  aria-expanded={!isCollapsed}
-                  onClick={() => onToggleCollapsed(m.id)}
-                >
-                  {isCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-                </button>
-                <span className="sfx-module-card-title">{labelOf(m)}</span>
-                <Switch
-                  on={m.enabled}
-                  label={`${labelOf(m)} on`}
-                  onToggle={() => dispatch({ kind: "enable", id: m.id, enabled: !m.enabled })}
-                />
-              </header>
+              {isCollapsed ? (
+                // Collapsed: an edge tab like the library's folded panels, and the switch.
+                <div className="sfx-module-card-strip">
+                  <button
+                    type="button"
+                    className="sfx-pane-tab sfx-module-card-tab"
+                    aria-label={`Expand ${labelOf(m)}`}
+                    aria-expanded={false}
+                    title={`Expand ${labelOf(m)}`}
+                    onClick={() => onToggleCollapsed(m.id)}
+                  >
+                    <PanelLeftOpen size={16} />
+                    <span className="sfx-pane-tab-label">{labelOf(m)}</span>
+                  </button>
+                  <Switch
+                    on={m.enabled}
+                    label={`${labelOf(m)} on`}
+                    onToggle={() => dispatch({ kind: "enable", id: m.id, enabled: !m.enabled })}
+                  />
+                </div>
+              ) : (
+                <header className="sfx-module-card-head">
+                  <span className="sfx-module-card-title">{labelOf(m)}</span>
+                  <Switch
+                    on={m.enabled}
+                    label={`${labelOf(m)} on`}
+                    onToggle={() => dispatch({ kind: "enable", id: m.id, enabled: !m.enabled })}
+                  />
+                  <button
+                    type="button"
+                    className="sfx-chain-row-remove sfx-module-card-remove"
+                    aria-label={`Remove ${labelOf(m)}`}
+                    title="Remove (Ctrl+Z brings it back)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      remove(m.id);
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="sfx-panel-btn"
+                    aria-label={`Collapse ${labelOf(m)}`}
+                    aria-expanded={true}
+                    title={`Collapse ${labelOf(m)}`}
+                    onClick={() => onToggleCollapsed(m.id)}
+                  >
+                    <PanelLeftClose size={16} />
+                  </button>
+                </header>
+              )}
               {!isCollapsed && (
                 <div className="sfx-module-card-body">
                   {body ??

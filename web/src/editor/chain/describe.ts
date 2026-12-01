@@ -31,16 +31,17 @@ export function summarizeModule(m: ChainModule, def: ModuleDef | undefined): str
       return `Gain ${signed(num(m, "gain_db"))} dB`;
     case "normalize":
       return `Peak normalized to ${num(m, "peak_dbfs").toFixed(1)} dB`;
-    case "soft_clip": {
+    case "clipper": {
       const knee = num(m, "knee");
-      return `Soft clip: peaks ${num(m, "reduction_db").toFixed(1)} dB down (${
+      return `Clipper: peaks ${num(m, "reduction_db").toFixed(1)} dB down (${
         knee < 0.05 ? "hard" : `knee ${Math.round(knee * 100)}%`
       }, ${m.params.oversample === false ? "NOT oversampled: draft, may alias" : "4x oversampled"})`;
     }
-    case "fades":
-      return `Fades ${num(m, "fade_in_ms")} / ${num(m, "fade_out_ms")} ms (${String(
-        m.params.curve ?? "cosine"
-      )})`;
+    case "fades": {
+      const curve = String(m.params.curve ?? "cosine");
+      const name = def?.params.properties.curve?.labels?.[curve] ?? curve;
+      return `Fades ${num(m, "fade_in_ms")} / ${num(m, "fade_out_ms")} ms (${name})`;
+    }
     case "reverse":
       return "Reversed";
     case "utility": {

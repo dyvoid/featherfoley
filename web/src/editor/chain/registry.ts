@@ -13,7 +13,11 @@ export interface ParamSchema {
   unit?: string;
   scale?: "linear" | "log" | "quad";
   step?: number;
+  /** Common values offered as buttons beside the control. */
+  presets?: number[];
   enum?: (string | number)[];
+  /** Display names for enum values. */
+  labels?: Record<string, string>;
   $ref?: string;
   properties?: Record<string, ParamSchema>;
 }

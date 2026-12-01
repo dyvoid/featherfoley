@@ -125,7 +125,7 @@ function renderModule(
     }
     case "eq":
       return applyEq(chs, sr, eqSpecOf(p));
-    case "soft_clip": {
+    case "clipper": {
       const t = peakOf(chs) * Math.pow(10, -Math.min(12, num(p, "reduction_db", 3)) / 20);
       const k = t * (1 - 0.6 * Math.max(0, Math.min(1, num(p, "knee", 0.5))));
       info[m.id] = { threshold: t };

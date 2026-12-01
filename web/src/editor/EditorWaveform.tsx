@@ -62,7 +62,7 @@ interface EditorWaveformProps {
   split?: SplitOverlay | null;
   /** A click on a cut line (Split page), by the cut's `at`. */
   onCutClick?: (at: number) => void;
-  /** Soft clip threshold (linear, output scale): dashed lines at plus and minus it. */
+  /** Clipper threshold (linear, output scale): dashed lines at plus and minus it. */
   clipLevel?: number | null;
 }
 

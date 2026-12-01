@@ -38,10 +38,14 @@ def _num(
     unit: str = "",
     scale: Literal["linear", "log", "quad"] = "linear",
     step: float | None = None,
+    presets: list[float] | None = None,
 ) -> Any:
     extra: dict[str, Any] = {"unit": unit, "scale": scale}
     if step is not None:
         extra["step"] = step
+    if presets:
+        # Common values offered as buttons beside the control.
+        extra["presets"] = presets
     return Field(default=default, ge=ge, le=le, title=title, json_schema_extra=extra)
 
 
@@ -96,14 +100,16 @@ def _gain(x: dsp.Audio, sr: int, p: GainParams) -> Processed:
 
 
 class NormalizeParams(Params):
-    peak_dbfs: float = _num(-1.0, -24.0, 0.0, "Peak", "dBFS", step=0.1)
+    peak_dbfs: float = _num(
+        -1.0, -24.0, 0.0, "Peak", "dBFS", step=0.1, presets=[-0.1, -1.0, -3.0, -6.0]
+    )
 
 
 def _normalize(x: dsp.Audio, sr: int, p: NormalizeParams) -> Processed:
     return _scaled(x, dsp.normalize_factor(x, p.peak_dbfs))
 
 
-class SoftClipParams(Params):
+class ClipperParams(Params):
     reduction_db: float = _num(
         3.0, 0.0, dsp.CLIP_MAX_REDUCTION_DB, "Peak reduction", "dB", step=0.5
     )
@@ -111,8 +117,8 @@ class SoftClipParams(Params):
     oversample: bool = Field(default=True, title="4x oversampling")
 
 
-def _soft_clip(x: dsp.Audio, sr: int, p: SoftClipParams) -> Processed:
-    out, threshold = dsp.soft_clip(x, p.reduction_db, p.knee, p.oversample)
+def _clipper(x: dsp.Audio, sr: int, p: ClipperParams) -> Processed:
+    out, threshold = dsp.clip_peaks(x, p.reduction_db, p.knee, p.oversample)
     return Processed(out, {"threshold": threshold} if threshold is not None else {})
 
 
@@ -123,7 +129,14 @@ class FadesParams(Params):
     # "quad": a knob turns finely near zero, where most fades are.
     fade_in_ms: float = _num(0.0, 0.0, 60_000.0, "Fade in", "ms", "quad", step=5)
     fade_out_ms: float = _num(0.0, 0.0, 60_000.0, "Fade out", "ms", "quad", step=5)
-    curve: Literal["linear", "equal-power", "cosine"] = Field(default="cosine", title="Curve")
+    curve: Literal["cosine", "equal-power", "linear"] = Field(
+        default="cosine",
+        title="Curve",
+        # Display names, as the edit page called them before the chain.
+        json_schema_extra={
+            "labels": {"cosine": "S-curve", "equal-power": "Fast attack", "linear": "Linear"}
+        },
+    )
 
 
 def _fades(x: dsp.Audio, sr: int, p: FadesParams) -> Processed:
@@ -237,12 +250,12 @@ MODULES: dict[str, ModuleDef] = {
             _normalize,
         ),
         ModuleDef(
-            "soft_clip",
+            "clipper",
             1,
-            "Soft clip",
-            "Round off peaks relative to the sound's own peak.",
-            SoftClipParams,
-            _soft_clip,
+            "Clipper",
+            "Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).",
+            ClipperParams,
+            _clipper,
         ),
         ModuleDef(
             "fades", 1, "Fades", "Fade in at the start, out at the end.", FadesParams, _fades

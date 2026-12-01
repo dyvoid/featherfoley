@@ -241,7 +241,7 @@ def response_db(stages: list[Biquad], hz: float, sr: int) -> float:
     return 10 * math.log10(max(1e-6, mag_sq))
 
 
-# ----- Soft clipper: threshold relative to the peak, tanh knee, 4x oversampled -----
+# ----- Clipper: threshold relative to the peak, tanh knee (0 = hard), 4x oversampled -----
 
 CLIP_MAX_REDUCTION_DB = 12.0
 _OS = 4
@@ -337,7 +337,7 @@ def _clip_stretch(src: npt.NDArray[np.float32], a: int, b: int, t: float, k: flo
     return down[first : first + (b - a)].astype(np.float32)
 
 
-def soft_clip(
+def clip_peaks(
     x: Audio, reduction_db: float, knee: float, oversample: bool
 ) -> tuple[Audio, float | None]:
     """Clip relative to the input's peak. Returns the audio and the threshold, or None when

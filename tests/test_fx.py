@@ -90,7 +90,7 @@ def legacy_chain(shaper: dict[str, Any], eq: dict[str, Any], frames: int, sr: in
         mods.append(
             _mod(
                 "clip",
-                "soft_clip",
+                "clipper",
                 reduction_db=shaper["clipReductionDb"],
                 knee=shaper["clipKnee"],
                 oversample=shaper["clipOversample"],
@@ -195,25 +195,25 @@ def test_flat_eq_adds_no_stage() -> None:
     assert np.array_equal(_render(x, _chain(_mod("e", "eq"))), x)
 
 
-def test_soft_clip_reports_threshold_and_stays_under_it() -> None:
+def test_clipper_reports_threshold_and_stays_under_it() -> None:
     # Band-limited input: on full-band material (noise, single-sample spikes) the 4x
     # down-filter rings past the threshold by up to ~2 dB, in the client clipper as much as here.
     x = np.concatenate([_sine(997.0), _sine(150.0, amp=0.3)]) + _sine(4000.0, amp=0.1)
     store = FxStore(1 << 30)
     src = store.add_source(x, SR)
     for oversample, tolerance in ((False, 1.0), (True, 1.05)):
-        chain = _chain(_mod("c", "soft_clip", reduction_db=6.0, knee=0.5, oversample=oversample))
+        chain = _chain(_mod("c", "clipper", reduction_db=6.0, knee=0.5, oversample=oversample))
         res = render(store, src, chain)
         t = res.info["c"]["threshold"]
         assert t == pytest.approx(dsp.peak_of(x) * 10 ** (-6 / 20))
         assert dsp.peak_of(res.audio) <= t * tolerance
 
 
-def test_soft_clip_below_knee_is_untouched() -> None:
+def test_clipper_below_knee_is_untouched() -> None:
     x = np.full((1, 1000), 0.1, dtype=np.float32)
     x[0, 500] = 0.11
     store = FxStore(1 << 30)
-    res = render(store, store.add_source(x, SR), _chain(_mod("c", "soft_clip", reduction_db=0.0)))
+    res = render(store, store.add_source(x, SR), _chain(_mod("c", "clipper", reduction_db=0.0)))
     assert np.array_equal(res.audio, x)
     assert res.info == {}
 
@@ -226,7 +226,7 @@ def test_soft_clip_below_knee_is_untouched() -> None:
     [
         ("gain", {"gain_db": 30.0}),
         ("normalize", {"peak_dbfs": 1.0}),
-        ("soft_clip", {"reduction_db": 13.0}),
+        ("clipper", {"reduction_db": 13.0}),
         ("fades", {"curve": "exponential"}),
         ("eq", {"low": {"type": "shelf", "q": 3.0}}),
         ("eq", {"hp": {"slope": 18}}),
@@ -289,7 +289,7 @@ def test_stage_cache_renders_from_the_change_on() -> None:
     src = store.add_source(_noise(), SR)
     mods = [
         _mod("a", "eq", mid={"gain_db": 3.0}),
-        _mod("b", "soft_clip", reduction_db=4.0),
+        _mod("b", "clipper", reduction_db=4.0),
         _mod("c", "gain", gain_db=2.0),
     ]
     assert render(store, src, _chain(*mods)).rendered_modules == 3
@@ -301,7 +301,7 @@ def test_stage_cache_renders_from_the_change_on() -> None:
     mods[0] = _mod("a", "eq", mid={"gain_db": -3.0})
     assert render(store, src, _chain(*mods)).rendered_modules == 3
     # Disabling a module changes the keys from there on; the region changes all of them.
-    mods[1] = _mod("b", "soft_clip", enabled=False, reduction_db=4.0)
+    mods[1] = _mod("b", "clipper", enabled=False, reduction_db=4.0)
     assert render(store, src, _chain(*mods)).rendered_modules == 1
     assert render(store, src, _chain(*mods, region=(0, 1000))).rendered_modules == 2
 
@@ -448,7 +448,7 @@ def test_api_upload_errors_and_delete(tmp_path: Path) -> None:
 
     chain = {
         "modules": [
-            {"id": "c", "type": "soft_clip", "version": 1, "params": {"reduction_db": 3}},
+            {"id": "c", "type": "clipper", "version": 1, "params": {"reduction_db": 3}},
             {"id": "r", "type": "reverse", "version": 1},
         ],
         "region": [100, 900],
@@ -512,7 +512,7 @@ def test_gain_and_normalize_report_their_scale() -> None:
     x = _noise()
     src = store.add_source(x, SR)
     chain = _chain(
-        _mod("c", "soft_clip", reduction_db=6.0, oversample=False),  # peak just under it
+        _mod("c", "clipper", reduction_db=6.0, oversample=False),  # peak just under it
         _mod("g", "gain", gain_db=6.0),
         _mod("n", "normalize", peak_dbfs=-1.0),
     )
