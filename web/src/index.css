@@ -3520,8 +3520,7 @@ button.ds-check:focus-visible {
 
 .sfx-chain-row-name:focus-visible,
 .sfx-chain-row-remove:focus-visible,
-.sfx-chain-output-row:focus-visible,
-.sfx-module-card-collapse:focus-visible {
+.sfx-chain-output-row:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
   border-radius: var(--radius-sm);
@@ -3599,8 +3598,10 @@ button.ds-check:focus-visible {
   background: var(--surface-panel);
 }
 
+/* Generated cards are as wide as their columns of controls; the EQ card has its own width. */
 .sfx-module-card {
-  width: 260px;
+  width: max-content;
+  min-width: 150px;
 }
 
 .sfx-module-card.custom {
@@ -3617,7 +3618,8 @@ button.ds-check:focus-visible {
 }
 
 .sfx-module-card.collapsed {
-  width: 44px;
+  width: auto;
+  min-width: 0;
 }
 
 .sfx-module-card-head {
@@ -3626,13 +3628,6 @@ button.ds-check:focus-visible {
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: var(--border-width) solid var(--border-subtle);
-}
-
-.sfx-module-card.collapsed .sfx-module-card-head {
-  flex-direction: column;
-  flex: 1;
-  padding: var(--space-2) 0;
-  border-bottom: 0;
 }
 
 .sfx-module-card-title {
@@ -3646,20 +3641,24 @@ button.ds-check:focus-visible {
   white-space: nowrap;
 }
 
-.sfx-module-card.collapsed .sfx-module-card-title {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
+/* A collapsed card: the library's edge tab (icon and vertical name), the switch below. */
+.sfx-module-card-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
   flex: 1;
+  padding-bottom: var(--space-2);
 }
 
-.sfx-module-card-collapse {
-  display: inline-flex;
-  padding: 2px;
+.sfx-module-card-tab {
+  flex: 1;
+  width: 36px;
   border: 0;
   background: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
+  font-family: var(--font-body);
 }
+
 
 .sfx-module-card-body {
   flex: 1;
@@ -3678,16 +3677,43 @@ button.ds-check:focus-visible {
   font-size: var(--font-size-sm);
 }
 
+/* Groups side by side: knob columns, a column of switches, one column per choice. */
 .sfx-module-controls {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+/* Knobs fill columns of up to three, top to bottom, then add a column to the right. */
+.sfx-module-knob-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-columns: max-content;
+  justify-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.sfx-module-switches {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 
-.sfx-module-knobs {
+.sfx-module-cell {
+  min-width: 80px;
+}
+
+/* Two rows of presets keep a knob's column narrow. */
+.sfx-module-presets {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3) var(--space-2);
+  grid-template-columns: repeat(2, auto);
+}
+
+/* Choices stack vertically, keeping the card narrow. */
+.sfx-module-options {
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .sfx-module-switch {

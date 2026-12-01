@@ -1,4 +1,4 @@
-// Level modules in the chain: Soft clip, Gain, Normalize, and the Output fader (P11).
+// Level modules in the chain: Clipper, Gain, Normalize, and the Output fader (P11).
 // Spec: docs/testing/keyboard-contract.md
 import type { Page } from "@playwright/test";
 import {
@@ -19,24 +19,24 @@ const peakDb = async (page: Page): Promise<number> => {
   return Number(/(-?\d+(\.\d+)?) dB/.exec(text)?.[1]);
 };
 
-test("P11 Soft clip shaves the peak by its amount; a Normalize after it lifts the result", async ({
+test("P11 The Clipper shaves the peak by its amount; a Normalize after it lifts the result", async ({
   app,
 }) => {
   await openStudio(app);
   // The mocked file is a steady sine peaking at -12.2 dBFS.
   await expect.poll(() => peakDb(app)).toBeCloseTo(-12.2, 0);
-  await addModule(app, "Soft clip");
-  await setKnob(app, "Soft clip", "Peak reduction", "6");
-  await setKnob(app, "Soft clip", "Knee", "0"); // hard: the threshold is the new peak
+  await addModule(app, "Clipper");
+  await setKnob(app, "Clipper", "Peak reduction", "6");
+  await setKnob(app, "Clipper", "Knee", "0"); // hard: the threshold is the new peak
   await expect.poll(() => peakDb(app)).toBeCloseTo(-18.2, 0);
 
-  await addModule(app, "Normalize"); // after the selected Soft clip
+  await addModule(app, "Normalize"); // after the selected Clipper
   await setKnob(app, "Normalize", "Peak", "-1");
   await expect.poll(() => peakDb(app)).toBeCloseTo(-1.0, 0);
 
   await downloadButton(app).click();
   const dlg = app.getByRole("dialog", { name: "Download" });
-  await expect(dlg).toContainText("Soft clip: peaks 6.0 dB down (hard, 4x oversampled)");
+  await expect(dlg).toContainText("Clipper: peaks 6.0 dB down (hard, 4x oversampled)");
   await expect(dlg).toContainText("Peak normalized to -1.0 dB");
 });
 
@@ -64,11 +64,11 @@ test("P11 Gain and Normalize are separate modules: their order decides the level
 
 test("P11 Oversampling off is a draft, and the output dialog says so", async ({ app }) => {
   await openStudio(app);
-  await addModule(app, "Soft clip");
-  const os = moduleCard(app, "Soft clip").getByRole("switch", { name: "4x oversampling" });
+  await addModule(app, "Clipper");
+  const os = moduleCard(app, "Clipper").getByRole("switch", { name: "4x oversampling" });
   await expect(os).toHaveAttribute("aria-checked", "true");
-  await setKnob(app, "Soft clip", "Peak reduction", "6");
-  await setKnob(app, "Soft clip", "Knee", "0");
+  await setKnob(app, "Clipper", "Peak reduction", "6");
+  await setKnob(app, "Clipper", "Knee", "0");
   await os.click();
   await expect(os).toHaveAttribute("aria-checked", "false");
   // Same threshold without oversampling: a hard clip sits exactly on it.

@@ -37,6 +37,12 @@
             "default": -1.0,
             "maximum": 0.0,
             "minimum": -24.0,
+            "presets": [
+              -0.1,
+              -1.0,
+              -3.0,
+              -6.0
+            ],
             "scale": "linear",
             "step": 0.1,
             "title": "Peak",
@@ -49,10 +55,10 @@
       }
     },
     {
-      "type": "soft_clip",
+      "type": "clipper",
       "version": 1,
-      "label": "Soft clip",
-      "description": "Round off peaks relative to the sound's own peak.",
+      "label": "Clipper",
+      "description": "Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).",
       "changes_length": false,
       "params": {
         "additionalProperties": false,
@@ -83,7 +89,7 @@
             "type": "boolean"
           }
         },
-        "title": "SoftClipParams",
+        "title": "ClipperParams",
         "type": "object"
       }
     },
@@ -119,10 +125,15 @@
           "curve": {
             "default": "cosine",
             "enum": [
-              "linear",
+              "cosine",
               "equal-power",
-              "cosine"
+              "linear"
             ],
+            "labels": {
+              "cosine": "S-curve",
+              "equal-power": "Fast attack",
+              "linear": "Linear"
+            },
             "title": "Curve",
             "type": "string"
           }

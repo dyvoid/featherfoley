@@ -147,10 +147,14 @@ Decided when the Studio moved onto the backend chain:
 2. **Generated cards.** The registry's parameter schema decides the control: numbers are knobs
    (`DsKnob`, built from kit tokens since the kit has none; scales linear, log, or "quad" for fine
    control near zero, used by fade times, now capped at 60 s), booleans switches, choices
-   segmented groups. The EQ keeps its graph card; its global switch is the module's on/off. The
+   segmented groups (with display labels, e.g. fade curves S-curve / Fast attack / Linear). A
+   parameter can offer presets (Normalize: -0.1 / -1 / -3 / -6 dBFS). Cards are as wide as their
+   controls: knobs fill columns of three, switches and choices stack in columns of their own;
+   collapsing uses the library's panel button and edge tab. The EQ keeps its graph card; its global switch is the module's on/off. The
    e2e mock serves a committed snapshot of the registry (`web/e2e/fxModules.json`), and a pytest
    fails when it drifts.
-3. **Modules.** Trim & Gain is split into Gain, Normalize, Soft clip, Fades and Reverse. DC remove
+3. **Modules.** Trim & Gain is split into Gain, Normalize, Clipper (soft or hard by its knee,
+   hence not "Soft clip"), Fades and Reverse. DC remove
    moves into a **Utility** module with polarity per channel, swap and stereo width (0% is mono).
    A new EQ has only its Mid band on.
 4. **Output.** The list ends in a pinned Output row; the Output strip stays at the right end of

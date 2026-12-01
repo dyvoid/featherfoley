@@ -50,7 +50,7 @@ test.describe("Studio chain", () => {
   test("P12 the menu takes the arrows and Escape; the new card scrolls into view", async ({
     app,
   }) => {
-    for (const l of ["EQ", "Soft clip", "Gain", "Utility"]) await addModule(app, l);
+    for (const l of ["EQ", "Clipper", "Gain", "Utility"]) await addModule(app, l);
     const cards = studioShell(app).locator(".sfx-chain-cards");
     await expect.poll(() => cards.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
     // Selecting the first module in the list scrolls its card back into view.
@@ -109,6 +109,29 @@ test.describe("Studio chain", () => {
     await expect(moduleRow(app, "Gain")).toHaveClass(/bypassed/);
     await onCard.click();
     await expect(inList).toHaveAttribute("aria-checked", "true");
+  });
+
+  test("P12 the × on a card removes the module, like the list's; Ctrl+Z brings it back", async ({
+    app,
+  }) => {
+    for (const l of ["Gain", "Fades"]) await addModule(app, l);
+    await moduleCard(app, "Gain").getByRole("button", { name: "Remove Gain" }).click();
+    expect(await names(app)).toEqual(["Fades"]);
+    await expect(moduleCard(app, "Gain")).toHaveCount(0);
+    await expect(selectedCard(app)).toHaveAttribute("aria-label", "Fades");
+    await app.keyboard.press("Control+z");
+    expect(await names(app)).toEqual(["Gain", "Fades"]);
+  });
+
+  test("P12 presets set a knob: Normalize offers common peak levels", async ({ app }) => {
+    await addModule(app, "Normalize");
+    const presets = moduleCard(app, "Normalize").getByRole("group", { name: "Peak presets" });
+    await presets.getByRole("button", { name: "-3.0 dBFS" }).click();
+    await expect(moduleCard(app, "Normalize").getByRole("slider", { name: "Peak" })).toHaveAttribute(
+      "aria-valuenow",
+      "-3"
+    );
+    await expect(presets.getByRole("button", { name: "-3.0 dBFS" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("P12 cards collapse to a strip and expand again", async ({ app }) => {

@@ -429,7 +429,7 @@ export async function openFromCreate(page: Page, button: string): Promise<void> 
   await studioShell(page).getByRole("button", { name: button }).click();
 }
 
-/** Add a module to the Studio's chain by its menu label ("Soft clip", "EQ", ...). */
+/** Add a module to the Studio's chain by its menu label ("Clipper", "EQ", ...). */
 export async function addModule(page: Page, label: string): Promise<void> {
   await studioShell(page).getByRole("button", { name: "Add module" }).click();
   await studioShell(page).getByRole("menuitem", { name: new RegExp(`^${label}`) }).click();
