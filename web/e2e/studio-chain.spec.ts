@@ -144,6 +144,21 @@ test.describe("Studio chain", () => {
     await expect(card.getByRole("slider", { name: "Fade in" })).toBeVisible();
   });
 
+  test("P12 an expanded card scrolls into view whole", async ({ app }) => {
+    for (const l of ["EQ", "Gain", "Clipper", "Fades", "Utility", "Normalize"]) await addModule(app, l);
+    const row = studioShell(app).locator(".sfx-chain-cards");
+    const card = moduleCard(app, "Normalize");
+    await card.getByRole("button", { name: "Collapse Normalize" }).click();
+    await row.evaluate((e) => (e.scrollLeft = e.scrollWidth));
+    await card.getByRole("button", { name: "Expand Normalize" }).click();
+    await expect
+      .poll(async () => {
+        const [r, c] = [await row.boundingBox(), await card.boundingBox()];
+        return Boolean(r && c && c.x >= r.x - 1 && c.x + c.width <= r.x + r.width + 1);
+      })
+      .toBe(true);
+  });
+
   test("P12 drag a row to reorder the chain", async ({ app }) => {
     for (const l of ["Gain", "Fades", "Reverse"]) await addModule(app, l);
     await moduleRow(app, "Reverse").dragTo(moduleRow(app, "Gain"), {
