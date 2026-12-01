@@ -1,0 +1,244 @@
+"""Effects module registry (ADR 0011).
+
+A module is a type, a version, a pydantic parameter model and a `process` function. The
+parameter model's JSON schema (ranges, defaults, plus `unit` / `scale` extras) is what the
+client builds its controls from. Bump `version` when a module's parameters or sound change,
+and add a migration from the previous version.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from . import dsp
+
+ModuleInfo = dict[str, float]
+
+
+@dataclass(frozen=True)
+class Processed:
+    audio: dsp.Audio
+    #: Values for display, e.g. the clip threshold; JSON numbers only.
+    info: ModuleInfo = field(default_factory=dict)
+
+
+class Params(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def _num(
+    default: float,
+    ge: float,
+    le: float,
+    title: str,
+    unit: str = "",
+    scale: Literal["linear", "log"] = "linear",
+    step: float | None = None,
+) -> Any:
+    extra: dict[str, Any] = {"unit": unit, "scale": scale}
+    if step is not None:
+        extra["step"] = step
+    return Field(default=default, ge=ge, le=le, title=title, json_schema_extra=extra)
+
+
+@dataclass(frozen=True)
+class ModuleDef:
+    kind: str
+    version: int
+    label: str
+    description: str
+    params: type[Params]
+    process: Callable[[dsp.Audio, int, Any], Processed]
+    changes_length: bool = False
+    #: migrations[v] turns version-v params into version v+1 params.
+    migrations: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = field(default_factory=dict)
+
+    def parse_params(self, version: int, raw: dict[str, Any]) -> Params:
+        if version > self.version or version < 1:
+            raise ValueError(f"{self.kind}: unsupported version {version}")
+        data = dict(raw)
+        for v in range(version, self.version):
+            migrate = self.migrations.get(v)
+            if migrate is None:
+                raise ValueError(f"{self.kind}: no migration from version {v}")
+            data = migrate(data)
+        return self.params.model_validate(data)
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "type": self.kind,
+            "version": self.version,
+            "label": self.label,
+            "description": self.description,
+            "changes_length": self.changes_length,
+            "params": self.params.model_json_schema(),
+        }
+
+
+# ----- Level -----
+
+
+class GainParams(Params):
+    gain_db: float = _num(0.0, -24.0, 24.0, "Gain", "dB", step=0.5)
+
+
+def _gain(x: dsp.Audio, sr: int, p: GainParams) -> Processed:
+    return Processed(dsp.gain_db(x, p.gain_db))
+
+
+class NormalizeParams(Params):
+    peak_dbfs: float = _num(-1.0, -24.0, 0.0, "Peak", "dBFS", step=0.1)
+
+
+def _normalize(x: dsp.Audio, sr: int, p: NormalizeParams) -> Processed:
+    return Processed(dsp.normalize_peak(x, p.peak_dbfs))
+
+
+class SoftClipParams(Params):
+    reduction_db: float = _num(
+        3.0, 0.0, dsp.CLIP_MAX_REDUCTION_DB, "Peak reduction", "dB", step=0.5
+    )
+    knee: float = _num(0.5, 0.0, 1.0, "Knee", step=0.05)
+    oversample: bool = Field(default=True, title="4x oversampling")
+
+
+def _soft_clip(x: dsp.Audio, sr: int, p: SoftClipParams) -> Processed:
+    out, threshold = dsp.soft_clip(x, p.reduction_db, p.knee, p.oversample)
+    return Processed(out, {"threshold": threshold} if threshold is not None else {})
+
+
+# ----- Shape -----
+
+
+class FadesParams(Params):
+    fade_in_ms: float = _num(0.0, 0.0, 3_600_000.0, "Fade in", "ms", step=5)
+    fade_out_ms: float = _num(0.0, 0.0, 3_600_000.0, "Fade out", "ms", step=5)
+    curve: Literal["linear", "equal-power", "cosine"] = Field(default="cosine", title="Curve")
+
+
+def _fades(x: dsp.Audio, sr: int, p: FadesParams) -> Processed:
+    return Processed(dsp.fades(x, sr, p.fade_in_ms, p.fade_out_ms, p.curve))
+
+
+class NoParams(Params):
+    pass
+
+
+def _reverse(x: dsp.Audio, sr: int, p: NoParams) -> Processed:
+    return Processed(dsp.reverse(x))
+
+
+def _dc_remove(x: dsp.Audio, sr: int, p: NoParams) -> Processed:
+    return Processed(dsp.remove_dc(x))
+
+
+# ----- EQ -----
+
+EQ_MIN_HZ = 20.0
+EQ_MAX_HZ = 20000.0
+EQ_MAX_GAIN_DB = 18.0
+EQ_MIN_Q = 0.3
+EQ_MAX_BELL_Q = 10.0
+#: Shelves above this Q overshoot into a bump/dip either side of the corner.
+EQ_MAX_SHELF_Q = 2.0
+
+
+class CutBand(Params):
+    on: bool = False
+    freq_hz: float = _num(80.0, EQ_MIN_HZ, EQ_MAX_HZ, "Frequency", "Hz", "log")
+    slope: Literal[12, 24, 36, 48] = Field(default=24, title="Slope (dB/oct)")
+
+
+class BellBand(Params):
+    on: bool = True
+    freq_hz: float = _num(1200.0, EQ_MIN_HZ, EQ_MAX_HZ, "Frequency", "Hz", "log")
+    gain_db: float = _num(0.0, -EQ_MAX_GAIN_DB, EQ_MAX_GAIN_DB, "Gain", "dB", step=0.5)
+    q: float = _num(1.0, EQ_MIN_Q, EQ_MAX_BELL_Q, "Q", scale="log")
+
+
+class ToneBand(BellBand):
+    """Low or high band: a shelf or a bell."""
+
+    type: Literal["shelf", "bell"] = "shelf"
+
+    @model_validator(mode="after")
+    def _shelf_q(self) -> ToneBand:
+        if self.type == "shelf" and self.q > EQ_MAX_SHELF_Q:
+            raise ValueError(f"shelf Q must be at most {EQ_MAX_SHELF_Q}")
+        return self
+
+
+_SQRT_HALF = 0.5**0.5
+
+
+class EqParams(Params):
+    """Five bands in series: HP, low, mid, high, LP."""
+
+    hp: CutBand = CutBand(freq_hz=80.0)
+    low: ToneBand = ToneBand(freq_hz=120.0, q=_SQRT_HALF)
+    mid: BellBand = BellBand(freq_hz=1200.0, q=1.0)
+    high: ToneBand = ToneBand(freq_hz=4500.0, q=_SQRT_HALF)
+    lp: CutBand = CutBand(freq_hz=16000.0)
+
+
+def eq_stages(p: EqParams, sr: int) -> list[dsp.Biquad]:
+    """Switched-off bands and tone bands within 0.05 dB of flat add no stage."""
+    stages: list[dsp.Biquad] = []
+    if p.hp.on:
+        stages += [dsp.highpass(p.hp.freq_hz, sr, q) for q in dsp.butterworth_qs(p.hp.slope)]
+    if p.low.on and abs(p.low.gain_db) > 0.05:
+        make = dsp.low_shelf if p.low.type == "shelf" else dsp.peaking
+        stages.append(make(p.low.freq_hz, p.low.gain_db, p.low.q, sr))
+    if p.mid.on and abs(p.mid.gain_db) > 0.05:
+        stages.append(dsp.peaking(p.mid.freq_hz, p.mid.gain_db, p.mid.q, sr))
+    if p.high.on and abs(p.high.gain_db) > 0.05:
+        make = dsp.high_shelf if p.high.type == "shelf" else dsp.peaking
+        stages.append(make(p.high.freq_hz, p.high.gain_db, p.high.q, sr))
+    if p.lp.on:
+        stages += [dsp.lowpass(p.lp.freq_hz, sr, q) for q in dsp.butterworth_qs(p.lp.slope)]
+    return stages
+
+
+def _eq(x: dsp.Audio, sr: int, p: EqParams) -> Processed:
+    return Processed(dsp.apply_biquads(x, eq_stages(p, sr)))
+
+
+MODULES: dict[str, ModuleDef] = {
+    m.kind: m
+    for m in [
+        ModuleDef("gain", 1, "Gain", "Raise or lower the level.", GainParams, _gain),
+        ModuleDef(
+            "normalize",
+            1,
+            "Normalize",
+            "Scale so the highest peak lands on a target level.",
+            NormalizeParams,
+            _normalize,
+        ),
+        ModuleDef(
+            "soft_clip",
+            1,
+            "Soft clip",
+            "Round off peaks relative to the sound's own peak.",
+            SoftClipParams,
+            _soft_clip,
+        ),
+        ModuleDef(
+            "fades", 1, "Fades", "Fade in at the start, out at the end.", FadesParams, _fades
+        ),
+        ModuleDef("reverse", 1, "Reverse", "Play the sound backwards.", NoParams, _reverse),
+        ModuleDef(
+            "dc_remove",
+            1,
+            "DC remove",
+            "Center the waveform on zero (removes a constant offset).",
+            NoParams,
+            _dc_remove,
+        ),
+        ModuleDef("eq", 1, "EQ", "Five-band equalizer: cuts, shelves and bells.", EqParams, _eq),
+    ]
+}

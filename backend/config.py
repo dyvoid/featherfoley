@@ -69,6 +69,11 @@ class ServerConfig(BaseModel):
     port: int = Field(default=8765, ge=1, le=65535)
 
 
+class StudioConfig(BaseModel):
+    #: Memory for Studio sources and rendered effect stages, shared; LRU beyond it.
+    fx_cache_mb: int = Field(default=1024, ge=64)
+
+
 class Config(BaseModel):
     library: LibraryConfig = Field(default_factory=LibraryConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
@@ -76,6 +81,7 @@ class Config(BaseModel):
     indexing: IndexingConfig = Field(default_factory=IndexingConfig)
     search: SearchConfig = Field(default_factory=SearchConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)
+    studio: StudioConfig = Field(default_factory=StudioConfig)
     variants: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @property

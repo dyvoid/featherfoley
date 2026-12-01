@@ -1,0 +1,507 @@
+"""Tests for the Studio effects chain (backend/fx, ADR 0011)."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+import soundfile as sf
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sfxsearch.api import create_app
+from sfxsearch.config import Config, LibraryConfig, PathsConfig, StudioConfig
+from sfxsearch.fx import dsp
+from sfxsearch.fx.chain import ChainSpec, ModuleSpec, Superseded, clamp_region, render
+from sfxsearch.fx.modules import MODULES, EqParams, eq_stages
+from sfxsearch.fx.routes import encode_audio
+from sfxsearch.fx.store import FxStore
+from sfxsearch.indexer import run_indexer
+from sfxsearch.scan import compute_file_id
+from sfxsearch.store import SfxStore
+
+from .conftest import FakeEmbedder
+
+FIXTURES = Path(__file__).parent / "fixtures" / "fx"
+SR = 48000
+F32 = npt.NDArray[np.float32]
+
+
+def _mod(module_id: str, type_: str, enabled: bool = True, **params: Any) -> ModuleSpec:
+    return ModuleSpec(id=module_id, type=type_, version=1, enabled=enabled, params=params)
+
+
+def _chain(*mods: ModuleSpec, region: tuple[int, int] | None = None) -> ChainSpec:
+    return ChainSpec(region=region, modules=list(mods))
+
+
+def _render(audio: F32, chain: ChainSpec, sr: int = SR) -> F32:
+    store = FxStore(1 << 30)
+    return render(store, store.add_source(audio, sr), chain).audio
+
+
+def _noise(channels: int = 2, frames: int = 4800, seed: int = 0) -> F32:
+    rng = np.random.default_rng(seed)
+    return (rng.standard_normal((channels, frames)) * 0.2).astype(np.float32)
+
+
+def _sine(freq: float, frames: int = SR, amp: float = 0.5) -> F32:
+    t = np.arange(frames) / SR
+    return (amp * np.sin(2 * math.pi * freq * t)).astype(np.float32)[None, :]
+
+
+# ----- Parity with the client chain this replaces -----
+
+
+def _load_planar(name: str, channels: int) -> F32:
+    return np.fromfile(FIXTURES / name, dtype="<f4").reshape(channels, -1)
+
+
+def legacy_chain(shaper: dict[str, Any], eq: dict[str, Any], frames: int, sr: int) -> ChainSpec:
+    """The client chain's fixed order (ADR 0010) as a chain: DC, reverse, EQ, clip, gain or
+    normalize, fades, over the trimmed region."""
+    mods: list[ModuleSpec] = []
+    if shaper["dcOffsetRemove"]:
+        mods.append(_mod("dc", "dc_remove"))
+    if shaper["reverse"]:
+        mods.append(_mod("rev", "reverse"))
+    if eq["on"]:
+
+        def cut(b: dict[str, Any]) -> dict[str, Any]:
+            return {"on": b["on"], "freq_hz": b["freqHz"], "slope": b["slope"]}
+
+        def tone(b: dict[str, Any], typed: bool) -> dict[str, Any]:
+            out = {"on": b["on"], "freq_hz": b["freqHz"], "gain_db": b["gainDb"], "q": b["q"]}
+            return {**out, "type": b["type"]} if typed else out
+
+        params = {
+            "hp": cut(eq["hp"]),
+            "low": tone(eq["low"], True),
+            "mid": tone(eq["mid"], False),
+            "high": tone(eq["high"], True),
+            "lp": cut(eq["lp"]),
+        }
+        mods.append(ModuleSpec(id="eq", type="eq", version=1, params=params))
+    if shaper["clipReductionDb"] > 0.01:
+        mods.append(
+            _mod(
+                "clip",
+                "soft_clip",
+                reduction_db=shaper["clipReductionDb"],
+                knee=shaper["clipKnee"],
+                oversample=shaper["clipOversample"],
+            )
+        )
+    if shaper["normalizePeakDbfs"] is not None:
+        mods.append(_mod("norm", "normalize", peak_dbfs=shaper["normalizePeakDbfs"]))
+    else:
+        mods.append(_mod("gain", "gain", gain_db=shaper["gainDb"]))
+    mods.append(
+        _mod(
+            "fades",
+            "fades",
+            fade_in_ms=shaper["fadeInMs"],
+            fade_out_ms=shaper["fadeOutMs"],
+            curve=shaper["fadeCurve"],
+        )
+    )
+    start = dsp.ms_to_samples(shaper["trimStartMs"], sr)
+    end = frames - dsp.ms_to_samples(shaper["trimEndMs"], sr)
+    return _chain(*mods, region=(start, end))
+
+
+MANIFEST = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", MANIFEST["cases"], ids=lambda c: str(c["name"]))
+def test_matches_client_chain(case: dict[str, Any]) -> None:
+    inp = MANIFEST["inputs"][case["input"]]
+    source = _load_planar(inp["file"], inp["channels"])
+    expected = _load_planar(case["file"], inp["channels"])
+    chain = legacy_chain(case["shaper"], case["eq"], inp["frames"], inp["sampleRate"])
+    got = _render(source, chain, inp["sampleRate"])
+    assert got.shape == expected.shape
+    # About -120 dB; the port lands at -135 dB or better (float32 rounding order).
+    assert float(np.max(np.abs(got - expected))) < 1e-6
+
+
+def test_fixture_clip_cases_really_clip() -> None:
+    inp = MANIFEST["inputs"]["stereo48"]
+    source = _load_planar(inp["file"], inp["channels"])
+    for name in ("clip_6db_soft", "clip_3db_hard", "clip_6db_draft"):
+        assert float(np.max(np.abs(_load_planar(f"{name}.f32", 2) - source))) > 0.05
+
+
+# ----- Modules -----
+
+
+def test_gain_is_exact_and_tiny_gains_are_identity() -> None:
+    x = _noise()
+    y = _render(x, _chain(_mod("g", "gain", gain_db=6.0)))
+    assert np.allclose(y, x.astype(np.float64) * 10 ** (6 / 20), atol=1e-7)
+    assert np.array_equal(_render(x, _chain(_mod("g", "gain", gain_db=0.0005))), x)
+
+
+def test_normalize_hits_target_peak() -> None:
+    y = _render(_noise(), _chain(_mod("n", "normalize", peak_dbfs=-3.0)))
+    assert dsp.peak_of(y) == pytest.approx(10 ** (-3 / 20), rel=1e-6)
+    silent = np.zeros((1, 100), dtype=np.float32)
+    assert np.array_equal(_render(silent, _chain(_mod("n", "normalize"))), silent)
+
+
+def test_fades_shape_the_ends_only() -> None:
+    x = np.ones((1, SR), dtype=np.float32)
+    y = _render(x, _chain(_mod("f", "fades", fade_in_ms=100, fade_out_ms=200, curve="linear")))
+    n_in, n_out = 4800, 9600
+    assert y[0, 0] == pytest.approx(0.5 / n_in)
+    assert y[0, n_in - 1] == pytest.approx(1 - 0.5 / n_in)
+    assert np.all(y[0, n_in : SR - n_out] == 1.0)
+    assert y[0, -1] == pytest.approx(0.5 / n_out)
+
+
+def test_reverse_and_dc_remove() -> None:
+    x = _noise() + np.float32(0.3)
+    assert np.array_equal(_render(x, _chain(_mod("r", "reverse"))), x[:, ::-1])
+    y = _render(x, _chain(_mod("d", "dc_remove")))
+    assert np.all(np.abs(y.mean(axis=1)) < 1e-6)
+
+
+@pytest.mark.parametrize("slope", [12, 24, 36, 48])
+def test_eq_cuts_are_butterworth(slope: int) -> None:
+    p = EqParams.model_validate({"hp": {"on": True, "freq_hz": 1000.0, "slope": slope}})
+    stages = eq_stages(p, SR)
+    assert len(stages) == slope // 12
+    assert dsp.response_db(stages, 1000.0, SR) == pytest.approx(-3.01, abs=0.05)
+    # An octave below the corner is down by about the slope.
+    assert dsp.response_db(stages, 500.0, SR) == pytest.approx(-slope, abs=1.5)
+
+
+def test_eq_bell_gain_at_center_and_filtered_sine_level() -> None:
+    p = EqParams.model_validate({"mid": {"freq_hz": 1000.0, "gain_db": 6.0, "q": 2.0}})
+    assert dsp.response_db(eq_stages(p, SR), 1000.0, SR) == pytest.approx(6.0, abs=1e-6)
+    x = _sine(1000.0, amp=0.25)
+    y = _render(x, _chain(_mod("e", "eq", mid={"freq_hz": 1000.0, "gain_db": 6.0, "q": 2.0})))
+    settled = y[0, SR // 2 :]
+    assert dsp.peak_of(settled[None, :]) == pytest.approx(0.25 * 10 ** (6 / 20), rel=0.01)
+
+
+def test_flat_eq_adds_no_stage() -> None:
+    assert eq_stages(EqParams(), SR) == []
+    x = _noise()
+    assert np.array_equal(_render(x, _chain(_mod("e", "eq"))), x)
+
+
+def test_soft_clip_reports_threshold_and_stays_under_it() -> None:
+    # Band-limited input: on full-band material (noise, single-sample spikes) the 4x
+    # down-filter rings past the threshold by up to ~2 dB, in the client clipper as much as here.
+    x = np.concatenate([_sine(997.0), _sine(150.0, amp=0.3)]) + _sine(4000.0, amp=0.1)
+    store = FxStore(1 << 30)
+    src = store.add_source(x, SR)
+    for oversample, tolerance in ((False, 1.0), (True, 1.05)):
+        chain = _chain(_mod("c", "soft_clip", reduction_db=6.0, knee=0.5, oversample=oversample))
+        res = render(store, src, chain)
+        t = res.info["c"]["threshold"]
+        assert t == pytest.approx(dsp.peak_of(x) * 10 ** (-6 / 20))
+        assert dsp.peak_of(res.audio) <= t * tolerance
+
+
+def test_soft_clip_below_knee_is_untouched() -> None:
+    x = np.full((1, 1000), 0.1, dtype=np.float32)
+    x[0, 500] = 0.11
+    store = FxStore(1 << 30)
+    res = render(store, store.add_source(x, SR), _chain(_mod("c", "soft_clip", reduction_db=0.0)))
+    assert np.array_equal(res.audio, x)
+    assert res.info == {}
+
+
+# ----- Parameters and chain validation -----
+
+
+@pytest.mark.parametrize(
+    ("type_", "params"),
+    [
+        ("gain", {"gain_db": 30.0}),
+        ("normalize", {"peak_dbfs": 1.0}),
+        ("soft_clip", {"reduction_db": 13.0}),
+        ("fades", {"curve": "exponential"}),
+        ("eq", {"low": {"type": "shelf", "q": 3.0}}),
+        ("eq", {"hp": {"slope": 18}}),
+        ("eq", {"mid": {"type": "shelf"}}),
+        ("reverse", {"amount": 1}),
+    ],
+)
+def test_bad_params_are_rejected(type_: str, params: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        _render(_noise(), _chain(_mod("m", type_, **params)))
+
+
+def test_chain_spec_validation() -> None:
+    with pytest.raises(ValidationError):
+        ModuleSpec(id="a", type="no_such_effect", version=1)
+    with pytest.raises(ValidationError):
+        _chain(_mod("a", "gain"), _mod("a", "reverse"))
+    with pytest.raises(ValueError, match="unsupported version"):
+        _render(_noise(), _chain(ModuleSpec(id="a", type="gain", version=2)))
+
+
+def test_disabled_modules_are_skipped_without_validation() -> None:
+    x = _noise()
+    chain = _chain(_mod("g", "gain", enabled=False, gain_db=99.0))
+    assert np.array_equal(_render(x, chain), x)
+
+
+def test_order_matters() -> None:
+    x = _noise()
+    fade = _mod("f", "fades", fade_in_ms=10, curve="linear")
+    a = _render(x, _chain(fade, _mod("r", "reverse")))
+    b = _render(x, _chain(_mod("r", "reverse"), fade))
+    assert not np.allclose(a, b)
+    assert np.allclose(a[:, ::-1], _render(x, _chain(fade)))
+
+
+def test_region_is_clamped_and_rendered() -> None:
+    assert clamp_region(None, 100) == (0, 100)
+    assert clamp_region((10, 50), 100) == (10, 50)
+    assert clamp_region((99, 99), 100) == (96, 100)
+    assert clamp_region((-5, 500), 100) == (0, 100)
+    assert clamp_region((5, 6), 3) == (0, 3)
+    x = _noise()
+    assert np.array_equal(_render(x, _chain(region=(100, 300))), x[:, 100:300])
+
+
+def test_registry_describes_every_module() -> None:
+    for m in MODULES.values():
+        d = m.describe()
+        assert d["type"] == m.kind
+        assert d["params"]["additionalProperties"] is False
+        m.params()  # every module has usable defaults
+
+
+# ----- Stage cache and superseding -----
+
+
+def test_stage_cache_renders_from_the_change_on() -> None:
+    store = FxStore(1 << 30)
+    src = store.add_source(_noise(), SR)
+    mods = [
+        _mod("a", "eq", mid={"gain_db": 3.0}),
+        _mod("b", "soft_clip", reduction_db=4.0),
+        _mod("c", "gain", gain_db=2.0),
+    ]
+    assert render(store, src, _chain(*mods)).rendered_modules == 3
+    again = render(store, src, _chain(*mods))
+    assert again.rendered_modules == 0
+    assert "threshold" in again.info["b"]  # cached stages keep their display info
+    mods[2] = _mod("c", "gain", gain_db=-2.0)
+    assert render(store, src, _chain(*mods)).rendered_modules == 1
+    mods[0] = _mod("a", "eq", mid={"gain_db": -3.0})
+    assert render(store, src, _chain(*mods)).rendered_modules == 3
+    # Disabling a module changes the keys from there on; the region changes all of them.
+    mods[1] = _mod("b", "soft_clip", enabled=False, reduction_db=4.0)
+    assert render(store, src, _chain(*mods)).rendered_modules == 1
+    assert render(store, src, _chain(*mods, region=(0, 1000))).rendered_modules == 2
+
+
+def test_cache_key_ignores_module_ids_but_not_params() -> None:
+    store = FxStore(1 << 30)
+    src = store.add_source(_noise(), SR)
+    render(store, src, _chain(_mod("x", "gain", gain_db=1.0)))
+    assert render(store, src, _chain(_mod("y", "gain", gain_db=1.0))).rendered_modules == 0
+    assert render(store, src, _chain(_mod("y", "gain", gain_db=1.5))).rendered_modules == 1
+
+
+def test_eviction_is_lru_over_sources_and_stages() -> None:
+    x = _noise(frames=1000)  # 8000 bytes per source or stage
+    store = FxStore(30_000)
+    a = store.add_source(x, SR)
+    b = store.add_source(x, SR)
+    render(store, a, _chain(_mod("g", "gain", gain_db=1.0)))
+    # b is now the least recently used entry; rendering a again keeps a and its stages.
+    store.add_source(x, SR)
+    assert store.get_source(b.id) is None
+    assert store.get_source(a.id) is not None
+    assert store.used_bytes <= 30_000
+
+
+def test_abandoned_sources_do_not_starve_the_cache() -> None:
+    x = _noise(frames=1000)
+    store = FxStore(32_000)
+    stale = [store.add_source(x, SR) for _ in range(3)]  # never deleted
+    active = store.add_source(x, SR)
+    chain = _chain(_mod("g", "gain", gain_db=1.0), _mod("r", "reverse"))
+    render(store, active, chain)
+    assert render(store, active, chain).rendered_modules == 0
+    assert sum(store.get_source(s.id) is not None for s in stale) <= 1
+
+
+def test_rendered_source_is_never_evicted_by_its_own_stages() -> None:
+    store = FxStore(20_000)
+    src = store.add_source(_noise(frames=1000), SR)
+    chain = _chain(*(_mod(f"g{i}", "gain", gain_db=float(i + 1)) for i in range(4)))
+    render(store, src, chain)
+    assert store.get_source(src.id) is not None
+    assert store.used_bytes <= 20_000
+
+
+def test_stage_bigger_than_budget_is_not_cached() -> None:
+    store = FxStore(10_000)
+    src = store.add_source(_noise(frames=1000), SR)
+    chain = _chain(_mod("g", "gain", gain_db=1.0), _mod("r", "reverse"))
+    render(store, src, chain)
+    store.budget_bytes = 4_000
+    assert render(store, src, _chain(_mod("g", "gain", gain_db=2.0))).rendered_modules == 1
+
+
+def test_newer_render_supersedes_older() -> None:
+    store = FxStore(1 << 30)
+    src = store.add_source(_noise(), SR)
+    old = store.next_generation(src.id)
+    store.next_generation(src.id)
+    with pytest.raises(Superseded):
+        render(store, src, _chain(_mod("g", "gain", gain_db=1.0)), old)
+
+
+def test_i16_encoding_keeps_levels_over_full_scale() -> None:
+    x = np.array([[0.0, 1.8, -0.9, 0.45]], dtype=np.float32)
+    body, s = encode_audio(x, "i16")
+    back = np.frombuffer(body, dtype="<i2").astype(np.float64) * s / 32767
+    assert s == pytest.approx(1.8)
+    assert np.allclose(back, x, atol=s / 32767)
+    body32, s32 = encode_audio(x, "f32")
+    assert s32 == 1.0 and np.array_equal(np.frombuffer(body32, dtype="<f4"), x[0])
+
+
+# ----- HTTP -----
+
+
+def _client(tmp_path: Path, cache_mb: int = 64) -> tuple[TestClient, str]:
+    lib = tmp_path / "sfx"
+    lib.mkdir()
+    wav = lib / "stereo.wav"
+    t = np.arange(22050) / 22050
+    data = np.stack([0.5 * np.sin(2 * np.pi * 440 * t), 0.25 * np.sin(2 * np.pi * 220 * t)])
+    sf.write(wav, data.T, 22050, subtype="FLOAT")
+    cfg = Config(
+        library=LibraryConfig(roots=[str(lib)]),
+        paths=PathsConfig(data_dir=str(tmp_path / "data")),
+        studio=StudioConfig(fx_cache_mb=cache_mb),
+    )
+    store = SfxStore(cfg.db_dir)
+    embedder = FakeEmbedder(embedding_dim=16)
+    run_indexer(config=cfg, store=store, embedder=embedder)
+    return TestClient(create_app(config=cfg, store=store, embedder=embedder)), compute_file_id(wav)
+
+
+def _decode(r: Any) -> F32:
+    ch, frames = int(r.headers["X-Fx-Channels"]), int(r.headers["X-Fx-Frames"])
+    if r.headers["X-Fx-Format"] == "i16":
+        ints = np.frombuffer(r.content, dtype="<i2").astype(np.float64)
+        return (
+            (ints * float(r.headers["X-Fx-Scale"]) / 32767).astype(np.float32).reshape(ch, frames)
+        )
+    return np.frombuffer(r.content, dtype="<f4").reshape(ch, frames)
+
+
+def test_api_library_source_and_render(tmp_path: Path) -> None:
+    client, fid = _client(tmp_path)
+    r = client.post("/api/fx/sources/library", json={"file_id": fid})
+    assert r.status_code == 200, r.text
+    src = r.json()
+    assert (src["channels"], src["frames"], src["sample_rate"]) == (2, 22050, 22050)
+
+    dry = client.post("/api/fx/render", json={"source_id": src["source_id"], "chain": {}})
+    assert dry.status_code == 200
+    audio = _decode(dry)
+    assert audio[0].max() == pytest.approx(0.5, abs=1e-3)
+    assert audio[1].max() == pytest.approx(0.25, abs=1e-3)
+
+    chain = {"modules": [{"id": "n", "type": "normalize", "version": 1, "params": {}}]}
+    r = client.post(
+        "/api/fx/render",
+        params={"format": "i16"},
+        json={"source_id": src["source_id"], "chain": chain},
+    )
+    assert r.status_code == 200
+    assert len(r.content) == 2 * 2 * 22050
+    assert dsp.peak_of(_decode(r)) == pytest.approx(10 ** (-1 / 20), rel=1e-3)
+    assert r.headers["X-Fx-Rendered-Modules"] == "1"
+    assert json.loads(r.headers["X-Fx-Info"]) == {}
+
+    assert client.post("/api/fx/sources/library", json={"file_id": "nope"}).status_code == 404
+
+
+def test_api_upload_errors_and_delete(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path, cache_mb=64)
+    x = _noise(channels=2, frames=1000)
+    r = client.post(
+        "/api/fx/sources/upload",
+        params={"channels": 2, "sample_rate": 44100},
+        content=x.astype("<f4").tobytes(),
+    )
+    assert r.status_code == 200, r.text
+    sid = r.json()["source_id"]
+    assert r.json()["frames"] == 1000
+
+    chain = {
+        "modules": [
+            {"id": "c", "type": "soft_clip", "version": 1, "params": {"reduction_db": 3}},
+            {"id": "r", "type": "reverse", "version": 1},
+        ],
+        "region": [100, 900],
+    }
+    r = client.post("/api/fx/render", json={"source_id": sid, "chain": chain})
+    assert r.status_code == 200
+    assert int(r.headers["X-Fx-Frames"]) == 800
+    assert "threshold" in json.loads(r.headers["X-Fx-Info"])["c"]
+
+    bad = {"modules": [{"id": "g", "type": "gain", "version": 1, "params": {"gain_db": 99}}]}
+    assert client.post("/api/fx/render", json={"source_id": sid, "chain": bad}).status_code == 422
+    unknown = {"modules": [{"id": "g", "type": "flanger", "version": 1}]}
+    assert (
+        client.post("/api/fx/render", json={"source_id": sid, "chain": unknown}).status_code == 422
+    )
+
+    odd = client.post(
+        "/api/fx/sources/upload", params={"channels": 2, "sample_rate": 44100}, content=b"\0" * 12
+    )
+    assert odd.status_code == 400
+    nan = np.full((1, 4), np.nan, dtype="<f4").tobytes()
+    r = client.post(
+        "/api/fx/sources/upload", params={"channels": 1, "sample_rate": 44100}, content=nan
+    )
+    assert r.status_code == 400
+
+    assert client.delete(f"/api/fx/sources/{sid}").json() == {"removed": True}
+    r = client.post("/api/fx/render", json={"source_id": sid, "chain": {}})
+    assert r.status_code == 404
+
+
+def test_api_modules_and_cors_headers(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    mods = client.get("/api/fx/modules").json()["modules"]
+    assert {m["type"] for m in mods} == set(MODULES)
+    gain = next(m for m in mods if m["type"] == "gain")
+    assert gain["params"]["properties"]["gain_db"]["unit"] == "dB"
+    r = client.options(
+        "/api/fx/render",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"},
+    )
+    assert r.status_code == 200
+    x = _noise(channels=1, frames=10)
+    up = client.post(
+        "/api/fx/sources/upload",
+        params={"channels": 1, "sample_rate": 48000},
+        content=x.astype("<f4").tobytes(),
+        headers={"Origin": "http://localhost:5173"},
+    )
+    assert up.status_code == 200
+    r = client.post(
+        "/api/fx/render",
+        json={"source_id": up.json()["source_id"], "chain": {}},
+        headers={"Origin": "http://localhost:5173"},
+    )
+    assert "X-Fx-Info" in r.headers.get("access-control-expose-headers", "")

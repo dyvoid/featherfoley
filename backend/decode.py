@@ -120,12 +120,14 @@ def probe_audio(
     )
 
 
-def decode_audio_pcm(
+def _decode_f32(
     path: str | Path,
-    ffmpeg_bin: str = "ffmpeg",
-    target_sr: int = TARGET_SAMPLE_RATE,
-    timeout_s: float = 120.0,
+    channels: int,
+    sample_rate: int,
+    ffmpeg_bin: str,
+    timeout_s: float,
 ) -> npt.NDArray[np.float32]:
+    """Decode with ffmpeg to interleaved float32 at `channels` x `sample_rate`."""
     os_path = to_os_path(path)
     cmd = [
         ffmpeg_bin,
@@ -138,9 +140,9 @@ def decode_audio_pcm(
         "-sn",
         "-dn",
         "-ac",
-        "1",
+        str(channels),
         "-ar",
-        str(target_sr),
+        str(sample_rate),
         "-f",
         "f32le",
         "-acodec",
@@ -162,15 +164,40 @@ def decode_audio_pcm(
         raise DecodeError(f"ffmpeg exited with {proc.returncode}: {stderr_txt}")
 
     buf = proc.stdout
-    n_floats = len(buf) // 4
-    if n_floats == 0:
+    frame_bytes = 4 * channels
+    n_bytes = (len(buf) // frame_bytes) * frame_bytes
+    if n_bytes == 0:
         stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
         raise DecodeError(f"Decoded 0 audio samples ({stderr_txt})")
 
-    samples = np.frombuffer(buf[: n_floats * 4], dtype="<f4").astype(np.float32, copy=True)
+    samples = np.frombuffer(buf[:n_bytes], dtype="<f4").astype(np.float32, copy=True)
     if not np.all(np.isfinite(samples)):
         samples = np.nan_to_num(samples, nan=0.0, posinf=1.0, neginf=-1.0)
     return samples
+
+
+def decode_audio_pcm(
+    path: str | Path,
+    ffmpeg_bin: str = "ffmpeg",
+    target_sr: int = TARGET_SAMPLE_RATE,
+    timeout_s: float = 120.0,
+) -> npt.NDArray[np.float32]:
+    """Mono float32 at `target_sr`, as the indexer analyses and embeds it."""
+    return _decode_f32(path, 1, target_sr, ffmpeg_bin, timeout_s)
+
+
+def decode_audio_planar(
+    path: str | Path,
+    ffmpeg_bin: str = "ffmpeg",
+    ffprobe_bin: str = "ffprobe",
+    timeout_s: float = 600.0,
+) -> tuple[npt.NDArray[np.float32], int]:
+    """Every channel at the file's own rate, shaped (channels, frames), for the Studio."""
+    probe = probe_audio(path, ffprobe_bin=ffprobe_bin)
+    channels = max(1, probe.channels)
+    interleaved = _decode_f32(path, channels, probe.sample_rate, ffmpeg_bin, timeout_s)
+    planar = np.ascontiguousarray(interleaved.reshape(-1, channels).T)
+    return planar, probe.sample_rate
 
 
 def decode_file(

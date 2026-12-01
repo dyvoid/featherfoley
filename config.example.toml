@@ -30,6 +30,12 @@ default_k = 30
 host = "127.0.0.1"
 port = 8765
 
+[studio]
+# Memory (MB) for Studio effect renders: open sources and cached module outputs share it. Over
+# it, the least recently used are dropped, which only costs re-render time. A render's working
+# memory comes on top (a few times the audio's size while it runs).
+fx_cache_mb = 1024
+
 [variants.rrf_k20]
 search = { rrf_k = 20 }
 

@@ -1,0 +1,162 @@
+"""HTTP routes for Studio effect renders, under /api/fx (ADR 0011).
+
+- POST /api/fx/sources/library  {file_id}           register a library file (decoded here)
+- POST /api/fx/sources/upload?channels=&sample_rate= register uploaded planar float32 audio
+- DELETE /api/fx/sources/{id}                        drop a source when its session ends
+- POST /api/fx/render?format=f32|i16  {source_id, chain}  render; planar audio in the body
+- GET /api/fx/modules                                the module registry with param schemas
+
+Render bodies are planar little-endian: every frame of channel 0, then channel 1, and so on.
+`f32` is float32. `i16` is int16 scaled to the render's peak (X-Fx-Scale): the value is
+sample * scale / 32767, so levels above full scale survive at half the bytes of float32.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Any, Literal
+
+import numpy as np
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+
+from ..config import Config
+from ..decode import DecodeError, decode_audio_planar
+from ..scan import to_os_path
+from ..store import SfxStore
+from .chain import ChainSpec, Superseded, render
+from .dsp import Audio, peak_of
+from .modules import MODULES
+from .store import FxStore, Source
+
+MAX_CHANNELS = 32
+MIN_SAMPLE_RATE = 1000
+MAX_SAMPLE_RATE = 768000
+
+#: Response headers the client reads; CORS must expose them.
+FX_HEADERS = [
+    "X-Fx-Channels",
+    "X-Fx-Frames",
+    "X-Fx-Sample-Rate",
+    "X-Fx-Format",
+    "X-Fx-Scale",
+    "X-Fx-Render-Ms",
+    "X-Fx-Rendered-Modules",
+    "X-Fx-Info",
+]
+
+
+class LibrarySourceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file_id: str = Field(min_length=1)
+
+
+class RenderBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: str = Field(min_length=1)
+    chain: ChainSpec
+
+
+def _source_json(src: Source) -> dict[str, Any]:
+    return {
+        "source_id": src.id,
+        "channels": int(src.audio.shape[0]),
+        "frames": int(src.audio.shape[1]),
+        "sample_rate": src.sample_rate,
+    }
+
+
+def encode_audio(audio: Audio, fmt: Literal["f32", "i16"]) -> tuple[bytes, float]:
+    """Planar body bytes and the i16 scale (1.0 for f32)."""
+    if fmt == "f32":
+        return np.ascontiguousarray(audio, dtype="<f4").tobytes(), 1.0
+    peak = peak_of(audio)
+    s = peak if peak > 0 else 1.0
+    ints = np.rint(audio.astype(np.float64) * (32767.0 / s)).astype("<i2")
+    return ints.tobytes(), s
+
+
+def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRouter:
+    router = APIRouter(prefix="/api/fx")
+
+    @router.get("/modules")
+    def fx_modules() -> dict[str, Any]:
+        return {"modules": [m.describe() for m in MODULES.values()]}
+
+    @router.post("/sources/library")
+    async def fx_source_library(body: LibrarySourceBody) -> dict[str, Any]:
+        row = library.get_file_by_id_or_path(body.file_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"File not found: {body.file_id}")
+        path = str(row["path"])
+        if str(row.get("status") or "ok") != "ok" or not os.path.isfile(to_os_path(path)):
+            raise HTTPException(status_code=404, detail="Audio file missing on disk")
+        try:
+            audio, sr = await run_in_threadpool(
+                decode_audio_planar, path, cfg.paths.ffmpeg, cfg.paths.ffprobe
+            )
+        except DecodeError as exc:
+            raise HTTPException(status_code=422, detail=f"Could not decode: {exc}") from exc
+        return _source_json(fx_store.add_source(audio, sr))
+
+    @router.post("/sources/upload")
+    async def fx_source_upload(
+        request: Request,
+        channels: int = Query(..., ge=1, le=MAX_CHANNELS),
+        sample_rate: int = Query(..., ge=MIN_SAMPLE_RATE, le=MAX_SAMPLE_RATE),
+    ) -> dict[str, Any]:
+        max_bytes = fx_store.budget_bytes
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > max_bytes:
+                raise HTTPException(status_code=413, detail="Audio larger than the Studio cache")
+            chunks.append(chunk)
+        frame_bytes = 4 * channels
+        if size == 0 or size % frame_bytes != 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Body must be planar float32: a multiple of {frame_bytes} bytes",
+            )
+        data = np.frombuffer(b"".join(chunks), dtype="<f4").astype(np.float32)
+        if not np.all(np.isfinite(data)):
+            raise HTTPException(status_code=400, detail="Audio contains NaN or infinity")
+        audio = data.reshape(channels, -1)
+        return _source_json(fx_store.add_source(audio, sample_rate))
+
+    @router.delete("/sources/{source_id}")
+    def fx_source_delete(source_id: str) -> dict[str, bool]:
+        return {"removed": fx_store.remove_source(source_id)}
+
+    @router.post("/render")
+    def fx_render(body: RenderBody, format: Literal["f32", "i16"] = "f32") -> Response:
+        src = fx_store.get_source(body.source_id)
+        if src is None:
+            # The client registers the source again (it was evicted or never existed).
+            raise HTTPException(status_code=404, detail="source not found")
+        generation = fx_store.next_generation(src.id)
+        try:
+            result = render(fx_store, src, body.chain, generation)
+        except Superseded:
+            raise HTTPException(status_code=409, detail="superseded") from None
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        payload, s = encode_audio(result.audio, format)
+        headers = {
+            "X-Fx-Channels": str(result.audio.shape[0]),
+            "X-Fx-Frames": str(result.audio.shape[1]),
+            "X-Fx-Sample-Rate": str(result.sample_rate),
+            "X-Fx-Format": format,
+            "X-Fx-Scale": repr(s),
+            "X-Fx-Render-Ms": f"{result.render_ms:.1f}",
+            "X-Fx-Rendered-Modules": str(result.rendered_modules),
+            "X-Fx-Info": json.dumps(result.info, separators=(",", ":")),
+            "Cache-Control": "no-store",
+        }
+        return Response(content=payload, media_type="application/octet-stream", headers=headers)
+
+    return router
