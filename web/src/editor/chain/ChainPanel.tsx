@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, GripVertical, Plus, X } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
 import { ModuleControls } from "./ModuleControls";
+import { OutputMeter } from "./OutputMeter";
 import {
   newModuleId,
   OUTPUT_GAIN_MAX_DB,
@@ -28,9 +29,12 @@ export interface ChainPanelProps {
   onToggleCollapsed: (id: string) => void;
   /** The body of a module whose controls are hand-built (the EQ), or null for generated ones. */
   customBody: (m: ChainModule) => React.ReactNode | null;
-  /** Peak and RMS of the rendered output (dBFS). */
+  /** Peak of the rendered output (dBFS), shown as text and as a tick on the meter. */
   peakDbfs: number;
-  rmsDbfs: number;
+  /** The transport's live meter taps (null before anything played), and what is playing. */
+  getMeters: () => readonly AnalyserNode[] | null;
+  channels: number;
+  playing: boolean;
 }
 
 const reduceMotion = () =>
@@ -169,7 +173,9 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   onToggleCollapsed,
   customBody,
   peakDbfs,
-  rmsDbfs,
+  getMeters,
+  channels,
+  playing,
 }) => {
   const listRef = useRef<HTMLUListElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -454,24 +460,18 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
               onReset={() => dispatch({ kind: "outputGain", db: 0 })}
             />
           </div>
-          <div
-            className={`sfx-output-meter ${over ? "over" : ""}`}
-            title={`Peak ${peakDbfs.toFixed(1)} dBFS, RMS ${rmsDbfs.toFixed(1)} dBFS`}
-            aria-hidden="true"
-          >
-            <span
-              className="sfx-output-meter-rms"
-              style={{ height: `${Math.max(0, Math.min(100, ((rmsDbfs + 60) / 60) * 100))}%` }}
-            />
-            <span
-              className="sfx-output-meter-peak"
-              style={{ bottom: `${Math.max(0, Math.min(100, ((peakDbfs + 60) / 60) * 100))}%` }}
-            />
-          </div>
+          <OutputMeter
+            getMeters={getMeters}
+            channels={channels}
+            playing={playing}
+            renderedPeakDbfs={peakDbfs}
+          />
         </div>
         <div className="sfx-output-readout ds-tnum">
           <span>{`${doc.outputGainDb > 0 ? "+" : ""}${doc.outputGainDb.toFixed(1)} dB`}</span>
-          <span className={over ? "over" : ""}>Peak {peakDbfs.toFixed(1)}</span>
+          <span className={over ? "over" : ""} title="Peak of the rendered output (dBFS)">
+            Peak {peakDbfs.toFixed(1)}
+          </span>
         </div>
       </section>
     </div>

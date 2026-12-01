@@ -2965,7 +2965,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 onToggleCollapsed={toggleCollapsed}
                 customBody={eqCardBody}
                 peakDbfs={signalStats.peakDbfs}
-                rmsDbfs={signalStats.rmsDbfs}
+                getMeters={() => transportRef.current?.meters ?? null}
+                channels={processedChannels?.length ?? 1}
+                playing={isPlaying || playingVarIdx !== null}
               />
             </div>
           ) : (
