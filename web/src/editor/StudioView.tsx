@@ -2316,27 +2316,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
           }
           break;
         }
-        case "Digit1":
-          goToPage("edit");
-          setPanelTab("edit");
-          break;
-        case "Digit2":
-          goToPage("edit");
-          setPanelTab("create");
-          break;
         case "KeyC":
           e.preventDefault();
           goToPage("edit");
           setPanelTab((t) => (t === "edit" ? "create" : "edit"));
-          break;
-        case "Digit3":
-          goToPage("loop");
-          break;
-        case "Digit4":
-          goToPage("variations");
-          break;
-        case "Digit5":
-          goToPage("split");
           break;
       }
     };
@@ -3121,11 +3104,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 aria-controls="sfx-panel-edit"
                 aria-selected={panelTab === "edit"}
                 aria-label="Edit"
-                title="Edit the sound (1; C switches)"
+                title="Edit the sound (C switches tabs)"
                 onClick={() => setPanelTab("edit")}
                 className={`ds-tab ${panelTab === "edit" ? "active" : ""}`}
               >
-                <kbd className="sfx-kbd">1</kbd>
                 Edit
                 {chainActive && <span className="sfx-module-dot on" />}
               </button>
@@ -3136,11 +3118,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 aria-controls="sfx-panel-create"
                 aria-selected={panelTab === "create"}
                 aria-label="Create"
-                title="Make a loop, variations or pieces from the edited sound (2; C switches)"
+                title="Make a loop, variations or pieces from the edited sound (C switches tabs)"
                 onClick={() => setPanelTab("create")}
                 className={`ds-tab ${panelTab === "create" ? "active" : ""}`}
               >
-                <kbd className="sfx-kbd">2</kbd>
                 Create
               </button>
             </div>
@@ -3182,7 +3163,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   [
                     {
                       page: "loop",
-                      key: "3",
                       label: "Loop",
                       aria: "Create loop",
                       icon: <Repeat size={28} />,
@@ -3190,7 +3170,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     },
                     {
                       page: "variations",
-                      key: "4",
                       label: "Variations",
                       aria: "Create variations",
                       icon: <Dices size={28} />,
@@ -3198,7 +3177,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     },
                     {
                       page: "split",
-                      key: "5",
                       label: "Split",
                       aria: "Split at pauses",
                       icon: <Scissors size={28} />,
@@ -3213,12 +3191,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     onClick={() => goToPage(c.page)}
                     className="sfx-create-card"
                     aria-label={c.aria}
-                    title={`${c.label} (${c.key})`}
                   >
                     <span className="sfx-create-card-icon">{c.icon}</span>
                     <span className="sfx-create-card-label">
                       {c.label}
-                      <kbd className="sfx-kbd">{c.key}</kbd>
                     </span>
                     <span className="sfx-create-card-desc">{c.desc}</span>
                   </button>

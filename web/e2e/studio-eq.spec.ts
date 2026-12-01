@@ -2,15 +2,15 @@
 // Spec: docs/testing/keyboard-contract.md
 import type { Page } from "@playwright/test";
 import {
+  addModule,
   expect,
   keydownPrevented,
+  moduleCard,
   openStudio,
   renderSettled,
   studioFront,
   studioPlayButton,
   test,
-  addModule,
-  moduleCard,
 } from "./fixtures";
 
 const node = (page: Page, band: string) => page.locator(`[data-band="${band}"]`);
@@ -96,7 +96,7 @@ test.describe("Studio, Tone & EQ", () => {
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await node(app, "mid").focus();
-    await app.keyboard.press("Digit2");
+    await app.keyboard.press("c");
     await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
   });
 

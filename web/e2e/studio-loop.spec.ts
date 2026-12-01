@@ -1,11 +1,17 @@
-import { test, expect, openStudio, studioPlayButton } from "./fixtures";
+import {
+  expect,
+  openPage,
+  openStudio,
+  studioPlayButton,
+  test,
+} from "./fixtures";
 
 test.describe("Studio, Seamless Loop candidates", () => {
   test.use({ apiOptions: { audioSeconds: 6 } });
 
   test("switching to a candidate outside the playing loop keeps looping", async ({ app }) => {
     await openStudio(app);
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await app.keyboard.press("f");
     const chips = app.locator(".sfx-candidate-chip");
     await expect(chips.nth(1)).toBeVisible({ timeout: 15_000 });

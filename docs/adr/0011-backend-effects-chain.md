@@ -135,7 +135,7 @@ Decided when the Studio moved onto the backend chain:
    trim alone. The module keeps its name until the chain replaces it (FX4).
 4. **Pages over the tab they opened from.** Loop, Variations and Split open as before, over the
    Studio; Back (formerly "Back to edit") and Escape close them, and the tab behind is the one
-   that was in front. The Create tab's three buttons and the 3 / 4 / 5 keys open them.
+   that was in front. The Create tab's three buttons open them (the 3 / 4 / 5 keys were dropped: the Studio was too keyboard-centric).
 
 ## Chain model and UI (FX4a)
 
@@ -163,7 +163,7 @@ Decided when the Studio moved onto the backend chain:
    the rendered output's peak as a tick and readout while stopped. Without a module view (FX4b), the waveform always
    shows the chain's result, and the clip threshold lines and fade curves are not drawn.
 5. **Edit / Create** are the kit's underline tabs, a level below the Library / Studio folder
-   tabs, in the same primary accent (selection is user intent); 1 / 2 pick them.
+   tabs, in the same primary accent (selection is user intent); a click or C switches them (1 / 2 were dropped).
 6. **Reset** is double-click or Ctrl/Cmd+click on knobs, faders, EQ nodes and band sliders.
 
 ## Module cards (FX4c)

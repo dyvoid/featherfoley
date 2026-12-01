@@ -2,23 +2,25 @@
 // Spec: docs/testing/keyboard-contract.md
 import type { Locator, Page } from "@playwright/test";
 import {
+  addModule,
   downloadButton,
   downloadDialog,
   expect,
   holdKey,
   keydownPrevented,
   makeWav,
+  moduleCard,
+  openPage,
   openStudio,
   row,
   saveCalls,
   saveDialog,
+  showTab,
   statusbar,
   studioFront,
   studioPlayButton,
   studioShell,
   test,
-  addModule,
-  moduleCard,
 } from "./fixtures";
 
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
@@ -105,26 +107,27 @@ test.describe("Studio, nothing focused", () => {
     });
   });
 
-  test("S2 Digit1/2 show the Edit / Create tab; Digit3-5 open a page over the tab in front", async ({
+  test("S2 number keys do nothing in the Studio; a page opens over the tab in front", async ({
     app,
   }) => {
+    for (const code of ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"]) {
+      expect(await keydownPrevented(app, { code, key: code.slice(-1) })).toBe(false);
+    }
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
+    await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
     await app.keyboard.press("c");
     await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
-    await app.keyboard.press("Digit4");
+    await openPage(app, "variations");
     await expect(studioShell(app)).toHaveAttribute("data-page", "variations");
     await app.keyboard.press("Escape");
     await expect(tab(app, "Create"), "Back shows the tab it opened over").toHaveAttribute(
       "aria-selected",
       "true"
     );
-    await app.keyboard.press("Digit1");
+    await showTab(app, "Edit");
     await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
-    await app.keyboard.press("Digit2");
+    await showTab(app, "Create");
     await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
-    await app.keyboard.press("Digit1");
-    await app.keyboard.press("Digit3");
-    await studioShell(app).getByRole("button", { name: "Back", exact: true }).click();
-    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
   });
 
   test("S20 C switches between the Edit and Create tabs; from a page it closes it first", async ({
@@ -139,11 +142,12 @@ test.describe("Studio, nothing focused", () => {
     await app.keyboard.press("c");
     await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
 
-    await app.keyboard.press("Digit5");
+    await openPage(app, "split");
     await expect(studioShell(app)).toHaveAttribute("data-page", "split");
     await app.keyboard.press("c");
     await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
-    await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
+    // The page opened over the Create tab; C closes it and switches to Edit.
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
 
     // A click on the tab does the same; held C does not keep switching.
     await tab(app, "Edit").click();
@@ -169,7 +173,7 @@ test.describe("Studio, nothing focused", () => {
     await app.keyboard.press("BracketLeft");
     await expect(statusbar(app)).toContainText("Active handle: Crop IN");
 
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await app.keyboard.press("BracketRight");
     await expect(statusbar(app)).toContainText("Active marker: Loop End");
     await app.keyboard.press("BracketLeft");
@@ -200,7 +204,7 @@ test.describe("Studio, nothing focused", () => {
   });
 
   test("S4 nudging the loop markers in Seamless Loop shows the new position", async ({ app }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await expect(studioFront(app).locator(".sfx-hud-pill.start")).toContainText("S 0.000s");
     await app.keyboard.press("Shift+ArrowRight");
     await expect(studioFront(app).locator(".sfx-hud-pill.start")).toContainText("S 0.010s");
@@ -222,7 +226,7 @@ test.describe("Studio, nothing focused", () => {
   });
 
   test("S6 S auditions the loop seam", async ({ app }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await app.keyboard.press("s");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
@@ -232,36 +236,40 @@ test.describe("Studio, nothing focused", () => {
   test("S6 S and the Test Seam button are Seamless Loop only", async ({ app }) => {
     const testSeam = app.getByRole("button", { name: "Test Seam" });
     // Nudging a loop marker enables the loop; the button must still stay in its module.
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await app.keyboard.press("ArrowRight");
     await expect(testSeam).toBeVisible();
-    for (const digit of ["Digit1", "Digit2", "Digit4"]) {
-      await app.keyboard.press(digit);
+    for (const go of [
+      () => showTab(app, "Edit"),
+      () => showTab(app, "Create"),
+      () => openPage(app, "variations"),
+    ]) {
+      await go();
       await expect(testSeam).toHaveCount(0);
       await app.keyboard.press("s");
       await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     }
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await expect(testSeam).toBeVisible();
   });
 
   test("S3/S4/S6 marker keys and F do nothing on the Variations page; F not on the edit page", async ({
     app,
   }) => {
-    await app.keyboard.press("Digit4");
+    await openPage(app, "variations");
     for (const code of ["BracketLeft", "ArrowRight", "KeyF"]) {
       expect(await keydownPrevented(app, { code, key: code === "KeyF" ? "f" : code })).toBe(false);
     }
     await expect(statusbar(app)).not.toContainText(/find loops/i);
     await expect(statusbar(app)).not.toContainText(/nudge/i);
     await app.keyboard.press("Escape");
-    await app.keyboard.press("Digit2");
+    await showTab(app, "Create");
     expect(await keydownPrevented(app, { code: "KeyF", key: "f" })).toBe(false);
     await expect(statusbar(app)).not.toContainText(/find loops/i);
   });
 
   test("S3/S4 the trim markers work on the Create tab too", async ({ app }) => {
-    await app.keyboard.press("Digit2");
+    await showTab(app, "Create");
     await app.keyboard.press("Shift+ArrowRight");
     await expect(trimStart(app)).toHaveValue(atMs(10));
     await app.keyboard.press("c");
@@ -272,7 +280,7 @@ test.describe("Studio, nothing focused", () => {
 
   test("S6 F runs the loop search", async ({ app }) => {
     await countWorkers(app);
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await app.keyboard.press("f");
     await expect.poll(() => workerCount(app)).toBe(1);
     // The search completes and reports something.
@@ -280,7 +288,7 @@ test.describe("Studio, nothing focused", () => {
   });
 
   test("S6 Home restarts the loop", async ({ app }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
     await expect(timeNow(app)).not.toHaveText("0:00.00");
@@ -342,7 +350,7 @@ test.describe("Studio, nothing focused", () => {
   test("S12 Escape returns from Loop or Variations to the edit page, and does nothing there", async ({
     app,
   }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
     await app.keyboard.press("Escape");
@@ -350,7 +358,7 @@ test.describe("Studio, nothing focused", () => {
     await expect(studioPlayButton(app), "leaving a page stops playback").not.toHaveClass(
       /playing/
     );
-    await app.keyboard.press("Digit4");
+    await openPage(app, "variations");
     await app.keyboard.press("Escape");
     await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
     expect(await keydownPrevented(app, { key: "Escape", code: "Escape" })).toBe(false);
@@ -592,7 +600,7 @@ test.describe("Studio, focused controls", () => {
     await expect(studioShell(app).getByRole("button", { name: "Trim silence" })).toBeEnabled();
   });
 
-  test("S8 on a focused slider Space, Digit1-4 and Ctrl/Cmd+S still work", async ({ app }) => {
+  test("S8 on a focused slider Space, C and Ctrl/Cmd+S still work", async ({ app }) => {
     const gain = outputGain(app);
     await gain.focus();
     const before = await gain.inputValue();
@@ -613,15 +621,9 @@ test.describe("Studio, focused controls", () => {
     await app.keyboard.press("Escape");
 
     await gain.focus();
-    await app.keyboard.press("Digit2");
+    await app.keyboard.press("c");
     await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
-    await app.keyboard.press("Digit1");
-    await outputGain(app).focus();
-    await app.keyboard.press("Digit3");
-    await expect(studioShell(app)).toHaveAttribute("data-page", "loop");
-    await app.keyboard.press("Digit4");
-    await expect(studioShell(app)).toHaveAttribute("data-page", "variations");
-    await app.keyboard.press("Digit1");
+    await app.keyboard.press("c");
     await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
     await expect(outputGain(app)).toHaveValue(before);
   });
@@ -629,7 +631,7 @@ test.describe("Studio, focused controls", () => {
   test("S9 a focused checkbox toggles with Space and Enter, once per press, without playing", async ({
     app,
   }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     const cb = snapCheckbox(app);
     await expect(cb).toBeChecked(); // zero-crossing snap defaults to on
     await cb.focus();
@@ -647,7 +649,7 @@ test.describe("Studio, focused controls", () => {
   });
 
   test("S9 holding Space or Enter on a checkbox toggles it once", async ({ app }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     const cb = snapCheckbox(app);
     await cb.focus();
     await expect(cb).toBeChecked();
@@ -711,7 +713,7 @@ test.describe("Studio, focused controls", () => {
   test("S12 Escape on a focused slider blurs it first, a second Escape goes back to the edit page", async ({
     app,
   }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     const crossfade = app.getByLabel("Crossfade (ms)", { exact: true });
     await crossfade.focus();
     await app.keyboard.press("Escape");
@@ -724,7 +726,7 @@ test.describe("Studio, focused controls", () => {
   test("S12 Escape on a focused checkbox blurs it first, a second Escape goes back to the edit page", async ({
     app,
   }) => {
-    await app.keyboard.press("Digit3");
+    await openPage(app, "loop");
     const cb = snapCheckbox(app);
     await cb.focus();
     await app.keyboard.press("Escape");
