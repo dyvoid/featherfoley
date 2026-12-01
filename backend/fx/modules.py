@@ -86,8 +86,13 @@ class GainParams(Params):
     gain_db: float = _num(0.0, -24.0, 24.0, "Gain", "dB", step=0.5)
 
 
+def _scaled(x: dsp.Audio, factor: float) -> Processed:
+    """Scale, reporting the factor applied so later display can follow levels through it."""
+    return Processed(dsp.scale(x, factor), {"scale": dsp.applied_factor(factor)})
+
+
 def _gain(x: dsp.Audio, sr: int, p: GainParams) -> Processed:
-    return Processed(dsp.gain_db(x, p.gain_db))
+    return _scaled(x, dsp.db_to_factor(p.gain_db))
 
 
 class NormalizeParams(Params):
@@ -95,7 +100,7 @@ class NormalizeParams(Params):
 
 
 def _normalize(x: dsp.Audio, sr: int, p: NormalizeParams) -> Processed:
-    return Processed(dsp.normalize_peak(x, p.peak_dbfs))
+    return _scaled(x, dsp.normalize_factor(x, p.peak_dbfs))
 
 
 class SoftClipParams(Params):

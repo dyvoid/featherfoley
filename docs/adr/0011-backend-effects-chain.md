@@ -83,9 +83,36 @@ so real-time feel exists only for short sounds now. LAN round trips were not mea
   transfer; a smaller transfer format may be needed there.
 - The existing modules are ported to Python and must sound as they do now: their tests compare
   against the current TS output before the TS chain is removed.
-- Variations applies the chain per take in the browser (`audio/variations.ts`); it needs either
-  a private client filter or backend renders. Decided when the engine is swapped.
 - Normalize and soft clip depend on the whole rendered sound's peak, so a playhead-first partial
-  render cannot be exact for them; whether partial renders are needed at all is measured once the
-  engine is swapped.
+  render cannot be exact for them. Not built; the stage cache keeps late-module tweaks fast even
+  on long files.
 - Work lands in milestones FX1-FX6 (see [Roadmap](../ROADMAP.md)), each evaluated before the next.
+
+## Engine swap (FX2)
+
+Decided when the Studio moved onto the backend chain:
+
+1. **Sources.** Library files and dropped local files are decoded by the backend with ffmpeg, at
+   their own rate and channel count (`/api/fx/sources/library`, `/api/fx/sources/file`), and the
+   browser takes its copy of the source from a render with no modules. The browser no longer
+   decodes, so a 44.1 kHz file stays 44.1 kHz in the Studio and in saves instead of taking the
+   sound card's rate, and formats the browser cannot decode (AIFF) open. Rendered audio (Replace
+   source) is uploaded as float32.
+2. **Renders coalesce.** One render is in flight per session and only the latest settings wait
+   behind it, so a slider or EQ-node drag follows at round-trip speed; the old pacing (apply on
+   release above 50 ms) is gone. Settings that do nothing (untouched modules, a trim alone) are
+   not sent: the browser slices the source itself. While a render is pending the stage is
+   `aria-busy`, and after 0.3 s it shows "Rendering…".
+3. **Transfer format by host:** float32 when the page is opened on the backend's machine, int16
+   scaled to the peak from other machines. To be confirmed with LAN measurements
+   (`web/scripts/fx-bench.js`).
+4. **Trim view.** The Trim & Gain waveform shows the edited sound between IN and OUT and the
+   source, dimmed, outside them (fades are already in the edit). The earlier view, the whole file
+   processed with clip and normalize levels taken from the trimmed part, does not carry over to
+   a free-order chain.
+5. **Soft clip display.** The threshold lines stay (the clip module reports its threshold, gain
+   and normalize report their scale). The faint unclipped ghost is dropped until selected-module
+   overlays (FX4), since it needs the audio before the clip stage as a second transfer.
+6. **Variations keeps a client filter.** Its per-take tone EQ runs in the browser after pitch and
+   time-stretch (`audio/eq.ts` `applyEq`, the same biquads the EQ graph draws), so takes need no
+   uploads. The client chain itself (`dspChain.ts`, `clipper.ts`) is removed.

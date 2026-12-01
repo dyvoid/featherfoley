@@ -14,14 +14,12 @@ import {
   EqSpec,
   eqQRange,
   isCutBand,
-} from "../audio/dspChain";
+} from "../audio/eq";
 import { EQ_BAND_NAMES, EqGraph, formatDb, formatHz } from "../EqGraph";
 
 interface ToneEqPanelsProps {
   eq: EqSpec;
   setEq: React.Dispatch<React.SetStateAction<EqSpec>>;
-  /** True when a node drag starts, false when it ends. */
-  onDrag: (dragging: boolean) => void;
   sampleRate: number;
   /** The EQ's input (the source) and the trimmed region of it. */
   inputChannels: readonly Float32Array[] | null;
@@ -367,7 +365,6 @@ const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
 export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
   eq,
   setEq,
-  onDrag,
   sampleRate,
   inputChannels,
   inputStart,
@@ -412,7 +409,6 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
           setEq={setEq}
           selected={selected}
           onSelect={setSelected}
-          onDrag={onDrag}
           sampleRate={sampleRate}
           inputChannels={inputChannels}
           inputStart={inputStart}

@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-30
+- **Amended by:** [ADR 0011](0011-backend-effects-chain.md): the clipper runs on the backend as its own module in a free-order chain, so the fixed order (1), Normalize replacing Gain (5), the unclipped ghost (6, until FX4), and the client clip cache and apply-on-release (8) no longer hold.
 
 ## Context
 

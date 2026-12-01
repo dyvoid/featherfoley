@@ -1,5 +1,5 @@
 {
-  "note": "Client DSP chain output, recorded by web/scripts/fx-golden.ts (ADR 0011).",
+  "note": "Client DSP chain output, recorded by web/scripts/fx-golden.ts (ADR 0011). The script and the client chain were removed in FX2; both are in commit b976b07.",
   "inputs": {
     "stereo48": {
       "file": "input_stereo48.f32",

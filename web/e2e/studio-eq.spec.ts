@@ -5,6 +5,7 @@ import {
   expect,
   keydownPrevented,
   openStudio,
+  renderSettled,
   studioFront,
   studioPlayButton,
   test,
@@ -166,6 +167,7 @@ test.describe("Studio, Tone & EQ", () => {
     await expect
       .poll(async () => Number((await peak(app).textContent())?.replace(/[^\d.-]/g, "")))
       .toBeLessThan(boosted - 6);
+    await renderSettled(app); // later renders of the drag may still land
     const cut = await peak(app).textContent();
 
     await powerSwitch(app, "Mid").click();

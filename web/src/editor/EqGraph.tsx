@@ -12,7 +12,7 @@ import {
   eqResponseCurveDb,
   isCutBand,
   zeroEqBand,
-} from "./audio/dspChain";
+} from "./audio/eq";
 import { averageSpectrumDb, binsToCurveDb, frameSpectrumDb } from "./audio/spectrum";
 import { readTokenColor } from "./SeamScope";
 
@@ -85,8 +85,6 @@ interface EqGraphProps {
   setEq: React.Dispatch<React.SetStateAction<EqSpec>>;
   selected: EqBandId;
   onSelect: (id: EqBandId) => void;
-  /** True when a node drag starts, false when it ends. */
-  onDrag: (dragging: boolean) => void;
   sampleRate: number;
   inputChannels: readonly Float32Array[] | null;
   inputStart: number;
@@ -141,7 +139,6 @@ export const EqGraph: React.FC<EqGraphProps> = ({
   setEq,
   selected,
   onSelect,
-  onDrag,
   sampleRate,
   inputChannels,
   inputStart,
@@ -385,7 +382,6 @@ export const EqGraph: React.FC<EqGraphProps> = ({
         return;
       }
       d.moved = true;
-      onDrag(true);
     }
     // Shift drags at a quarter of the speed, for fine moves.
     const k = e.shiftKey ? 0.25 : 1;
@@ -403,9 +399,6 @@ export const EqGraph: React.FC<EqGraphProps> = ({
       return;
     }
     dragRef.current = null;
-    if (d.moved) {
-      onDrag(false);
-    }
   };
 
   const onNodeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, id: EqBandId) => {
