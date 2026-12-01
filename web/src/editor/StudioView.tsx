@@ -38,7 +38,13 @@ import {
   formatDuration,
 } from "./audio/decoder";
 import { EqSpec } from "./audio/eq";
-import { FxChainSpec, FxSession, FxSourceRef, FxSuperseded } from "./audio/fxClient";
+import {
+  FxChainSpec,
+  FxModuleInfo,
+  FxSession,
+  FxSourceRef,
+  FxSuperseded,
+} from "./audio/fxClient";
 import { detectSilenceTrimMs, measureSignalStats, SignalStats } from "./audio/levels";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
 import { summarizeChain } from "./chain/describe";
@@ -296,6 +302,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   >(null);
   /** The source region `processedChannels` was rendered from, and what its modules reported. */
   const [processedRegion, setProcessedRegion] = useState<[number, number] | null>(null);
+  /** What each module reported in the last render (levels, clip threshold, stereo), by id. */
+  const [renderInfo, setRenderInfo] = useState<Record<string, FxModuleInfo>>({});
   /** A backend render of the edit is queued or running. */
   const [rendering, setRendering] = useState<boolean>(false);
   const [bakedChannels, setBakedChannels] = useState<Float32Array[] | null>(
@@ -540,7 +548,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       seq: number,
       channels: Float32Array[],
       region: [number, number],
-      done: ChainDoc
+      done: ChainDoc,
+      info: Record<string, FxModuleInfo>
     ) => {
       const jobs = renderJobs.current;
       if (seq <= jobs.applied) {
@@ -560,6 +569,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       };
       setProcessedChannels(channels);
       setProcessedRegion(region);
+      setRenderInfo(info);
       if (
         prev &&
         (prev.len !== newLen ||
@@ -594,7 +604,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const region = job.chain.region ?? [0, frames];
     session
       .render(job.chain, jobs.controller.signal)
-      .then((r) => applyRender(job.seq, r.channels, region, job.doc))
+      .then((r) => applyRender(job.seq, r.channels, region, job.doc, r.info))
       .catch((err) => {
         if (jobs.controller.signal.aborted || err instanceof FxSuperseded) {
           return;
@@ -627,7 +637,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         editSpec.region === null
           ? sourceChannels.slice()
           : sourceChannels.map((ch) => ch.slice(region[0], region[1]));
-      applyRender(seq, chs, region, doc);
+      applyRender(seq, chs, region, doc, {});
       return;
     }
     jobs.next = { seq, chain: editSpec, doc };
@@ -2965,6 +2975,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 onToggleCollapsed={toggleCollapsed}
                 customBody={eqCardBody}
                 peakDbfs={signalStats.peakDbfs}
+                info={renderInfo}
+                inputSeconds={(cropEndSamples - cropStartSamples) / Math.max(1, sampleRate)}
                 getMeters={() => transportRef.current?.meters ?? null}
                 channels={processedChannels?.length ?? 1}
                 playing={isPlaying || playingVarIdx !== null}

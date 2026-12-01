@@ -165,3 +165,17 @@ Decided when the Studio moved onto the backend chain:
 5. **Edit / Create** are the kit's underline tabs, a level below the Library / Studio folder
    tabs, in the same primary accent (selection is user intent); 1 / 2 pick them.
 6. **Reset** is double-click or Ctrl/Cmd+click on knobs, faders, EQ nodes and band sliders.
+
+## Module cards (FX4c)
+
+1. **Designed cards for the built-in modules**, generated ones only as the fallback (modules
+   wrapped later). The registry stays the one source of ranges, defaults, units and now help
+   texts (each parameter's `description`); a card decides the layout and adds what a schema
+   cannot: the Clipper's curve, fade-curve previews and the envelope over the sound, the
+   correlation meter. Cards are registered by type (`web/src/editor/chain/cards/`).
+2. **Every module reports its level** going in and out (`in_peak`, `out_peak`) with each render,
+   cached with its stage; Utility adds stereo correlation and the side / mid ratio, in and out.
+3. **Tooltips** are drawn in the page body at a fixed position (`components/Tip.tsx`), so the
+   chain's scrolling cards cannot clip them; a pytest requires a description on every
+   parameter of the generated-card modules.
+

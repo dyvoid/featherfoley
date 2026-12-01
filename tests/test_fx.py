@@ -215,7 +215,7 @@ def test_clipper_below_knee_is_untouched() -> None:
     store = FxStore(1 << 30)
     res = render(store, store.add_source(x, SR), _chain(_mod("c", "clipper", reduction_db=0.0)))
     assert np.array_equal(res.audio, x)
-    assert res.info == {}
+    assert "threshold" not in res.info["c"]
 
 
 # ----- Parameters and chain validation -----
@@ -602,3 +602,40 @@ def test_e2e_registry_snapshot_is_current() -> None:
         "web/e2e/fxModules.json is stale: "
         "uv run python -m sfxsearch.fx.snapshot web/e2e/fxModules.json"
     )
+
+
+def test_every_module_reports_its_level_in_and_out() -> None:
+    x = _noise()
+    store = FxStore(1 << 30)
+    res = render(
+        store,
+        store.add_source(x, SR),
+        _chain(_mod("g", "gain", gain_db=6.0), _mod("r", "reverse")),
+    )
+    g = res.info["g"]
+    assert g["in_peak"] == pytest.approx(dsp.peak_of(x))
+    assert g["out_peak"] == pytest.approx(dsp.peak_of(x) * 10 ** (6 / 20), rel=1e-5)
+    assert res.info["r"]["in_peak"] == pytest.approx(g["out_peak"])
+
+
+def test_utility_reports_stereo_correlation_and_width() -> None:
+    rng = np.random.default_rng(3)
+    left = rng.standard_normal(SR).astype(np.float32) * 0.1
+    right = (0.5 * left + 0.5 * rng.standard_normal(SR).astype(np.float32) * 0.1).astype(np.float32)
+    x = np.stack([left, right])
+    store = FxStore(1 << 30)
+    src = store.add_source(x, SR)
+    info = render(store, src, _chain(_mod("u", "utility", width_pct=0.0))).info["u"]
+    assert 0.3 < info["correlation_in"] < 0.9
+    assert info["correlation_out"] == pytest.approx(1.0, abs=1e-6)  # mono
+    assert info["side_mid_out"] == pytest.approx(0.0, abs=1e-6)
+    mono = store.add_source(x[:1], SR)
+    assert "correlation_in" not in render(store, mono, _chain(_mod("u", "utility"))).info["u"]
+
+
+def test_every_parameter_has_a_tooltip() -> None:
+    for m in MODULES.values():
+        if m.kind == "eq":
+            continue  # the EQ's bands are a hand-built card
+        for key, prop in m.params.model_json_schema()["properties"].items():
+            assert prop.get("description"), f"{m.kind}.{key} has no description"

@@ -2593,6 +2593,15 @@ body.sfx-resizing-x {
 }
 
 
+/* Tip: the same bubble, drawn in the page body at a fixed position (escapes clipping). */
+.sfx-tip-bubble.sfx-tip-floating {
+  position: fixed;
+  bottom: auto;
+  opacity: 1;
+  transform: none;
+  pointer-events: none;
+}
+
 /* Keyboard focus for the button-based Favorites-only checkbox. */
 button.ds-check:focus-visible {
   outline: none;
@@ -3651,6 +3660,13 @@ button.ds-check:focus-visible {
   padding-bottom: var(--space-2);
 }
 
+/* The collapse button leads the header, where a collapsed card's tab has its icon. */
+.sfx-module-card-collapse {
+  width: 28px;
+  height: 28px;
+  margin-left: calc(-1 * var(--space-1));
+}
+
 .sfx-module-card-tab {
   flex: 1;
   width: 36px;
@@ -3901,6 +3917,13 @@ button.ds-check:focus-visible {
   stroke-linecap: round;
 }
 
+.ds-knob-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+}
+
 .ds-knob-label {
   max-width: 100%;
   overflow: hidden;
@@ -3975,4 +3998,205 @@ button.ds-check:focus-visible {
 .sfx-module-card.custom .sfx-rack-card {
   gap: var(--space-2);
   padding: var(--space-2);
+}
+
+/* ===== Hand-built module cards (FX4c) ===== */
+.sfx-card-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sfx-card-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.sfx-card-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sfx-card-section {
+  align-self: flex-start;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sfx-card-note {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.sfx-card-text {
+  align-items: flex-start;
+  max-width: 220px;
+}
+
+.sfx-card-text p,
+.sfx-card-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.sfx-card-hint {
+  max-width: 200px;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.sfx-param-switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+}
+
+.sfx-module-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sfx-module-choice-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.sfx-level-info {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.sfx-level-info b {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+/* Small graphs: processing curves in --accent-1, on a sunken frame. */
+.sfx-clip-curve {
+  width: 112px;
+  height: 112px;
+}
+
+.sfx-graph-frame {
+  fill: var(--surface-sunken);
+  stroke: var(--border-subtle);
+}
+
+.sfx-graph-identity {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+
+.sfx-graph-threshold {
+  stroke: var(--accent-1-400);
+  stroke-dasharray: 4 3;
+  opacity: 0.7;
+}
+
+.sfx-graph-knee {
+  stroke: var(--border-strong);
+  opacity: 0.6;
+}
+
+.sfx-graph-curve {
+  fill: none;
+  stroke: var(--accent-1-400);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.sfx-curve-icon {
+  width: 20px;
+  height: 15px;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.sfx-curve-icon polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.sfx-module-options .ds-segmented-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.sfx-fade-envelope {
+  margin: 0;
+}
+
+.sfx-fade-envelope svg {
+  display: block;
+  width: 176px;
+  height: 40px;
+}
+
+.sfx-fade-envelope figcaption {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+/* Correlation -1..+1: the signal's own measure, so --accent-2; going in faint, out solid. */
+.sfx-correlation {
+  width: 150px;
+}
+
+.sfx-correlation-bar {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-subtle);
+}
+
+.sfx-correlation-zero {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-strong);
+}
+
+.sfx-correlation-mark {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 1px;
+  background: var(--accent-2-500);
+}
+
+.sfx-correlation-mark.in {
+  opacity: 0.35;
+}
+
+.sfx-correlation-scale {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
 }

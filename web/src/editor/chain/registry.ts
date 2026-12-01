@@ -6,6 +6,8 @@
 export interface ParamSchema {
   type?: "number" | "integer" | "boolean" | "string" | "object";
   title?: string;
+  /** Help text, shown as the control's tooltip. */
+  description?: string;
   default?: unknown;
   minimum?: number;
   maximum?: number;

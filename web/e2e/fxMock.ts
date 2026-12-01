@@ -230,7 +230,10 @@ export class FxMock {
       let chs = src.channels.map((ch) => ch.slice(r0, r1));
       const info: Record<string, Record<string, number>> = {};
       for (const m of body.chain.modules ?? []) {
-        if (m.enabled !== false) chs = renderModule(chs, src.sampleRate, m, info);
+        if (m.enabled === false) continue;
+        const inPeak = peakOf(chs);
+        chs = renderModule(chs, src.sampleRate, m, info);
+        info[m.id] = { in_peak: inPeak, out_peak: peakOf(chs), ...info[m.id] };
       }
       const out = body.chain.output_gain_db ?? 0;
       if (out !== 0) chs = scaled(chs, Math.pow(10, out / 20));
