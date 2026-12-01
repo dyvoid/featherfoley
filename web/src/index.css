@@ -1563,6 +1563,38 @@ body.sfx-resizing-x {
   min-height: 0;
 }
 
+/* A render on the backend is pending. Shown only once it takes a moment, so fast renders
+   don't flicker it. Processing accent: the edit is being applied. */
+.sfx-render-badge {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: oklch(from var(--surface-app) l c h / 0.85);
+  color: var(--accent-1);
+  font-size: var(--font-size-xs);
+  pointer-events: none;
+  opacity: 0;
+  animation: sfx-render-badge-in 0.15s ease-out 0.3s forwards;
+}
+
+.sfx-render-badge .ds-spinner {
+  width: 12px;
+  height: 12px;
+  border-top-color: var(--accent-1);
+}
+
+@keyframes sfx-render-badge-in {
+  to {
+    opacity: 1;
+  }
+}
+
 .sfx-editor-stage-hud-left {
   display: flex;
   align-items: center;

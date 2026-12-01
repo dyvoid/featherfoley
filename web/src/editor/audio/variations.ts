@@ -22,12 +22,7 @@
  *    the "machine-gun" repetition effect even when pitch drift is 0%.
  */
 
-import {
-  applyDspChain,
-  DEFAULT_EQ_SPEC,
-  DEFAULT_SHAPER_SPEC,
-  EqSpec,
-} from "./dspChain";
+import { applyEq, DEFAULT_EQ_SPEC, EqSpec } from "./eq";
 import { fadeInGain, fadeOutGain } from "./loopdsp";
 import { timeStretch } from "./timeStretch";
 
@@ -482,12 +477,7 @@ export function synthesizeVariation(
   };
 
   if (eqNeeded) {
-    outChannels = applyDspChain(
-      outChannels,
-      sampleRate,
-      DEFAULT_SHAPER_SPEC,
-      eqSpec
-    );
+    outChannels = applyEq(outChannels, sampleRate, eqSpec);
   }
 
   // Peak ceiling guard at -0.2 dBFS

@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Wand2 } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
-import { CLIP_MAX_REDUCTION_DB } from "../audio/clipper";
-import { ShaperSpec } from "../audio/dspChain";
+import { CLIP_MAX_REDUCTION_DB, ShaperSpec } from "../audio/shaper";
 import { LabelWithTip } from "./LabelWithTip";
 
 interface TrimGainPanelsProps {
@@ -15,53 +14,23 @@ interface TrimGainPanelsProps {
   totalDurationS: number;
   canAutoTrim: boolean;
   onAutoTrim: () => void;
-  /** The audio renders fast enough to follow a slider; else clip sliders apply on release. */
-  liveRender: boolean;
 }
 
 type RangeProps = Omit<React.ComponentProps<typeof DsRange>, "value" | "onChange" | "children">;
 
-/**
- * A slider that applies on release while rendering is slow (long files, heavy
- * clipping), and live otherwise; the readout follows the knob either way.
- */
-const PacedRange: React.FC<
+/** A slider with its value read out beside it. */
+const ReadoutRange: React.FC<
   RangeProps & {
     value: number;
-    live: boolean;
     onCommit: (v: number) => void;
     children: (shown: number) => React.ReactNode;
   }
-> = ({ value, live, onCommit, children, ...rest }) => {
-  const [draft, setDraft] = useState<number | null>(null);
-  useEffect(() => setDraft(null), [value]);
-  const shown = draft ?? value;
-  const commit = () => {
-    if (draft !== null && draft !== value) {
-      onCommit(draft);
-    }
-  };
-  return (
-    <div className="sfx-rack-control-inline">
-      <DsRange
-        {...rest}
-        value={shown}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          if (live) {
-            onCommit(v);
-          } else {
-            setDraft(v);
-          }
-        }}
-        onPointerUp={commit}
-        onKeyUp={commit}
-        onBlur={commit}
-      />
-      <span className="sfx-val-readout ds-tnum">{children(shown)}</span>
-    </div>
-  );
-};
+> = ({ value, onCommit, children, ...rest }) => (
+  <div className="sfx-rack-control-inline">
+    <DsRange {...rest} value={value} onChange={(e) => onCommit(Number(e.target.value))} />
+    <span className="sfx-val-readout ds-tnum">{children(value)}</span>
+  </div>
+);
 
 /** Trim & Gain module of the edit page: trim, fades, gain. Edits apply live. */
 export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
@@ -72,7 +41,6 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
   totalDurationS,
   canAutoTrim,
   onAutoTrim,
-  liveRender,
 }) => {
   const rawMs = (rawTotalSamples / sampleRate) * 1000;
   const normalizing = shaper.normalizePeakDbfs !== null;
@@ -207,19 +175,18 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
           <div className="sfx-rack-row">
             <LabelWithTip
               label="Soft Clip (dB)"
-              tip="Shaves this much off the loudest peaks, before gain and normalizing, so a few stray peaks no longer hold the normalized level down. Relative to the sound's own peak; the waveform shows the threshold and, faintly, what gets cut off. Runs 4x oversampled. More than a few dB on sustained sound starts to distort."
+              tip="Shaves this much off the loudest peaks, before gain and normalizing, so a few stray peaks no longer hold the normalized level down. Relative to the sound's own peak; the waveform shows the threshold. Runs 4x oversampled. More than a few dB on sustained sound starts to distort."
             />
-            <PacedRange
+            <ReadoutRange
               aria-label="Soft Clip (dB)"
               min={0}
               max={CLIP_MAX_REDUCTION_DB}
               step={0.5}
               value={shaper.clipReductionDb}
-              live={liveRender}
               onCommit={(v) => setShaper((s) => ({ ...s, clipReductionDb: v }))}
             >
               {(v) => (v > 0 ? `-${v.toFixed(1)} dB` : "Off")}
-            </PacedRange>
+            </ReadoutRange>
           </div>
 
           <div className="sfx-rack-row">
@@ -227,17 +194,16 @@ export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
               label="Clip Knee"
               tip="0% is a hard clip at the threshold; higher values start bending earlier (up to 8 dB below it) for a rounder, less audible clip."
             />
-            <PacedRange
+            <ReadoutRange
               aria-label="Clip Knee"
               min={0}
               max={100}
               step={5}
               value={Math.round(shaper.clipKnee * 100)}
-              live={liveRender}
               onCommit={(v) => setShaper((s) => ({ ...s, clipKnee: v / 100 }))}
             >
               {(v) => (v < 5 ? "Hard" : `${v}%`)}
-            </PacedRange>
+            </ReadoutRange>
           </div>
 
           <div className="sfx-rack-row">

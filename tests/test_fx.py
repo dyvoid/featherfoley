@@ -429,7 +429,7 @@ def test_api_library_source_and_render(tmp_path: Path) -> None:
     assert len(r.content) == 2 * 2 * 22050
     assert dsp.peak_of(_decode(r)) == pytest.approx(10 ** (-1 / 20), rel=1e-3)
     assert r.headers["X-Fx-Rendered-Modules"] == "1"
-    assert json.loads(r.headers["X-Fx-Info"]) == {}
+    assert set(json.loads(r.headers["X-Fx-Info"])) == {"n"}  # normalize reports its scale
 
     assert client.post("/api/fx/sources/library", json={"file_id": "nope"}).status_code == 404
 
@@ -505,3 +505,56 @@ def test_api_modules_and_cors_headers(tmp_path: Path) -> None:
         headers={"Origin": "http://localhost:5173"},
     )
     assert "X-Fx-Info" in r.headers.get("access-control-expose-headers", "")
+
+
+def test_gain_and_normalize_report_their_scale() -> None:
+    store = FxStore(1 << 30)
+    x = _noise()
+    src = store.add_source(x, SR)
+    chain = _chain(
+        _mod("c", "soft_clip", reduction_db=6.0, oversample=False),  # peak just under it
+        _mod("g", "gain", gain_db=6.0),
+        _mod("n", "normalize", peak_dbfs=-1.0),
+    )
+    res = render(store, src, chain)
+    assert res.info["g"]["scale"] == pytest.approx(10 ** (6 / 20))
+    clipped_peak = res.info["c"]["threshold"] * res.info["g"]["scale"]
+    assert res.info["n"]["scale"] == pytest.approx(10 ** (-1 / 20) / clipped_peak, rel=1e-3)
+    flat = render(store, src, _chain(_mod("g", "gain", gain_db=0.0)))
+    assert flat.info["g"]["scale"] == 1.0
+
+
+def test_api_file_source_is_decoded_by_ffmpeg(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    t = np.arange(8000) / 16000
+    stereo = np.stack([0.5 * np.sin(2 * np.pi * 300 * t), 0.2 * np.sin(2 * np.pi * 600 * t)])
+    wav = tmp_path / "drop.wav"
+    sf.write(wav, stereo.T, 16000, subtype="PCM_24")
+    aiff = tmp_path / "drop.aiff"
+    sf.write(aiff, stereo.T, 16000, subtype="PCM_16", format="AIFF")
+    for path in (wav, aiff):
+        r = client.post(
+            "/api/fx/sources/file", params={"name": path.name}, content=path.read_bytes()
+        )
+        assert r.status_code == 200, r.text
+        assert (r.json()["channels"], r.json()["frames"], r.json()["sample_rate"]) == (
+            2,
+            8000,
+            16000,
+        )
+        dry = client.post("/api/fx/render", json={"source_id": r.json()["source_id"], "chain": {}})
+        audio = _decode(dry)
+        assert float(audio[0].max()) == pytest.approx(0.5, abs=1e-3)
+        assert float(audio[1].max()) == pytest.approx(0.2, abs=1e-3)
+
+    junk = client.post("/api/fx/sources/file", params={"name": "x.wav"}, content=b"not audio" * 50)
+    assert junk.status_code == 422
+    assert (
+        client.post("/api/fx/sources/file", params={"name": "x.wav"}, content=b"").status_code
+        == 400
+    )
+    # An odd name is never used as a path; the file still decodes.
+    odd = client.post(
+        "/api/fx/sources/file", params={"name": "../../evil.w@v"}, content=wav.read_bytes()
+    )
+    assert odd.status_code == 200

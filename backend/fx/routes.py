@@ -1,6 +1,8 @@
 """HTTP routes for Studio effect renders, under /api/fx (ADR 0011).
 
 - POST /api/fx/sources/library  {file_id}           register a library file (decoded here)
+- POST /api/fx/sources/file?name=                     register an audio file sent as the body
+                                                     (any format ffmpeg reads; decoded here)
 - POST /api/fx/sources/upload?channels=&sample_rate= register uploaded planar float32 audio
 - DELETE /api/fx/sources/{id}                        drop a source when its session ends
 - POST /api/fx/render?format=f32|i16  {source_id, chain}  render; planar audio in the body
@@ -15,6 +17,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -102,30 +106,65 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             raise HTTPException(status_code=422, detail=f"Could not decode: {exc}") from exc
         return _source_json(fx_store.add_source(audio, sr))
 
+    async def _read_body(request: Request) -> bytes:
+        """The request body, refused once it outgrows the Studio cache."""
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > fx_store.budget_bytes:
+                raise HTTPException(status_code=413, detail="Audio larger than the Studio cache")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    @router.post("/sources/file")
+    async def fx_source_file(
+        request: Request, name: str = Query("audio", max_length=255)
+    ) -> dict[str, Any]:
+        data = await _read_body(request)
+        if not data:
+            raise HTTPException(status_code=400, detail="Empty file")
+        # The extension helps ffmpeg pick a demuxer; the name is not used as a path.
+        suffix = Path(name).suffix.lower()
+        if not suffix.isascii() or not suffix[1:].isalnum() or len(suffix) > 6:
+            suffix = ""
+        fd, tmp = tempfile.mkstemp(prefix="sfx-fx-", suffix=suffix)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            del data
+            try:
+                audio, sr = await run_in_threadpool(
+                    decode_audio_planar, tmp, cfg.paths.ffmpeg, cfg.paths.ffprobe
+                )
+            except DecodeError as exc:
+                raise HTTPException(status_code=422, detail=f"Could not decode: {exc}") from exc
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        return _source_json(fx_store.add_source(audio, sr))
+
     @router.post("/sources/upload")
     async def fx_source_upload(
         request: Request,
         channels: int = Query(..., ge=1, le=MAX_CHANNELS),
         sample_rate: int = Query(..., ge=MIN_SAMPLE_RATE, le=MAX_SAMPLE_RATE),
     ) -> dict[str, Any]:
-        max_bytes = fx_store.budget_bytes
-        chunks: list[bytes] = []
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > max_bytes:
-                raise HTTPException(status_code=413, detail="Audio larger than the Studio cache")
-            chunks.append(chunk)
+        data = await _read_body(request)
+        size = len(data)
         frame_bytes = 4 * channels
         if size == 0 or size % frame_bytes != 0:
             raise HTTPException(
                 status_code=400,
                 detail=f"Body must be planar float32: a multiple of {frame_bytes} bytes",
             )
-        data = np.frombuffer(b"".join(chunks), dtype="<f4").astype(np.float32)
-        if not np.all(np.isfinite(data)):
+        samples = np.frombuffer(data, dtype="<f4").astype(np.float32)
+        del data
+        if not np.all(np.isfinite(samples)):
             raise HTTPException(status_code=400, detail="Audio contains NaN or infinity")
-        audio = data.reshape(channels, -1)
+        audio = samples.reshape(channels, -1)
         return _source_json(fx_store.add_source(audio, sample_rate))
 
     @router.delete("/sources/{source_id}")

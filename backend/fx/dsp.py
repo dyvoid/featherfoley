@@ -36,22 +36,25 @@ def peak_of(x: Audio) -> float:
 # ----- Level -----
 
 
+def applied_factor(factor: float) -> float:
+    """The factor `scale` really applies: within 1e-4 of unity it leaves the audio as it is."""
+    return 1.0 if abs(factor - 1.0) <= 1e-4 else factor
+
+
 def scale(x: Audio, factor: float) -> Audio:
-    """Multiply by `factor`; factors within 1e-4 of unity leave the audio as it is."""
-    if abs(factor - 1.0) <= 1e-4:
+    if applied_factor(factor) == 1.0:
         return x.copy()
     return (x.astype(np.float64) * factor).astype(np.float32)
 
 
-def gain_db(x: Audio, db: float) -> Audio:
-    return scale(x, 10.0 ** (db / 20.0))
+def db_to_factor(db: float) -> float:
+    return float(10.0 ** (db / 20.0))
 
 
-def normalize_peak(x: Audio, target_dbfs: float) -> Audio:
+def normalize_factor(x: Audio, target_dbfs: float) -> float:
+    """The factor that puts the peak on `target_dbfs`; 1 for (near) silence."""
     peak = peak_of(x)
-    if peak <= 1e-6:
-        return x.copy()
-    return scale(x, 10.0 ** (target_dbfs / 20.0) / peak)
+    return 1.0 if peak <= 1e-6 else db_to_factor(target_dbfs) / peak
 
 
 def remove_dc(x: Audio) -> Audio:

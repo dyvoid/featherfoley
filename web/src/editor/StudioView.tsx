@@ -35,25 +35,19 @@ import { KeyHints } from "../components/KeyHints";
 import { SpectrumMeter } from "../components/SpectrumMeter";
 import { FolderEntry, SearchHit } from "../types";
 import {
-  channelsOf,
-  decodeAudioFile,
-  decodeAudioUrl,
   editorAudioContext,
   formatDuration,
 } from "./audio/decoder";
+import { DEFAULT_EQ_SPEC, EqSpec, isEqActive } from "./audio/eq";
+import { FxChainSpec, FxModuleInfo, FxSession, FxSourceRef, FxSuperseded } from "./audio/fxClient";
+import { measureSignalStats, SignalStats } from "./audio/levels";
 import {
-  applyDspChain,
-  applyDspChainEx,
-  DEFAULT_EQ_SPEC,
   DEFAULT_SHAPER_SPEC,
   detectSilenceTrimMs,
-  EqSpec,
-  isEqActive,
   isShaperActive,
-  measureSignalStats,
   ShaperSpec,
-  SignalStats,
-} from "./audio/dspChain";
+} from "./audio/shaper";
+import { clipLevelOf, editChain } from "./fxChain";
 import {
   bakeLoop,
   BakeMode,
@@ -128,8 +122,8 @@ interface MultiOutput {
 export type EditModule = "shaper" | "eq";
 
 const DEFAULT_LOOP_FADE_MS = 350;
-/** Above this render time an EQ drag re-renders the audio on release only. */
-const EQ_LIVE_RENDER_MAX_MS = 50;
+/** Renders the source as it is: what the Studio shows and plays before any edit. */
+const DRY_CHAIN: FxChainSpec = { version: 1, region: null, modules: [] };
 const DEFAULT_LOOP_CURVE: FadeCurve = "equal-power";
 
 const CURVE_NAMES: Record<FadeCurve, string> = {
@@ -217,14 +211,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Edit page state
   const [shaper, setShaper] = useState<ShaperSpec>(DEFAULT_SHAPER_SPEC);
   const [eq, setEq] = useState<EqSpec>(DEFAULT_EQ_SPEC);
-  // While an EQ node is dragged, the audio follows a paced copy of the spec
-  // (the graph itself follows `eq` live); null when no drag is on.
-  const [pacedEq, setPacedEq] = useState<EqSpec | null>(null);
-  const renderEq = pacedEq ?? eq;
-  const eqRef = useRef(eq);
-  eqRef.current = eq;
-  const renderCostRef = useRef(0);
-  const lastRenderAtRef = useRef(0);
 
   // Variations page state
   const [varSpec, setVarSpec] = useState<VariationSpec>(DEFAULT_VARIATION_SPEC);
@@ -261,6 +247,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [processedChannels, setProcessedChannels] = useState<
     Float32Array[] | null
   >(null);
+  /** The source region `processedChannels` was rendered from, and what its modules reported. */
+  const [processedRegion, setProcessedRegion] = useState<[number, number] | null>(null);
+  const [renderInfo, setRenderInfo] = useState<Record<string, FxModuleInfo>>({});
+  /** A backend render of the edit is queued or running. */
+  const [rendering, setRendering] = useState<boolean>(false);
   const [bakedChannels, setBakedChannels] = useState<Float32Array[] | null>(
     null
   );
@@ -407,7 +398,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
     };
   }, []);
 
-  // Load the session's source once: a library file, a local file, or rendered audio.
+  // The session's source, registered with the backend once (ADR 0011): a library file or a
+  // local file is decoded there, rendered audio is uploaded. The browser keeps a copy of the
+  // source as decoded for display, analysis and the trimmed-away parts.
+  const fxRef = useRef<FxSession | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     const show = (chs: Float32Array[], sr: number) => {
@@ -426,97 +420,177 @@ export const StudioView: React.FC<StudioViewProps> = ({
         )} kHz · ${formatDuration(len, sr)}`
       );
     };
+    const ref: FxSourceRef =
+      source.kind === "library"
+        ? { kind: "library", fileId: source.hit.file_id }
+        : source.kind === "file"
+        ? { kind: "file", file: source.file }
+        : { kind: "pcm", channels: source.channels, sampleRate: source.sampleRate };
+    const session = new FxSession(ref);
+    fxRef.current = session;
     if (source.kind === "derived") {
       show(source.channels, source.sampleRate);
-      return;
+    } else {
+      setDecoding(true);
+      setDecodeError("");
+      setStatusMsg(`Loading ${sourceName}…`);
+      session
+        .render(DRY_CHAIN, controller.signal)
+        .then((r) => {
+          if (!controller.signal.aborted) {
+            show(r.channels, r.sampleRate);
+          }
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          setDecoding(false);
+          const msg = err instanceof Error ? err.message : String(err);
+          setDecodeError(msg);
+          reportError(`Could not decode audio: ${msg}`);
+        });
     }
-    setDecoding(true);
-    setDecodeError("");
-    setStatusMsg(`Loading ${sourceName}…`);
-    const pending =
-      source.kind === "library"
-        ? decodeAudioUrl(
-            `/api/audio/${encodeURIComponent(source.hit.file_id)}`,
-            controller.signal
-          )
-        : decodeAudioFile(source.file);
-    pending
-      .then((buf) => {
-        if (!controller.signal.aborted) {
-          show(channelsOf(buf), buf.sampleRate);
-        }
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        setDecoding(false);
-        const msg = err instanceof Error ? err.message : String(err);
-        setDecodeError(msg);
-        reportError(`Could not decode audio: ${msg}`);
-      });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      session.close();
+      if (fxRef.current === session) {
+        fxRef.current = null;
+      }
+    };
   }, [source, sourceName, reportError]);
 
-  // Recompute the edited sound whenever source, shaper, or eq changes
+  // The edited sound, rendered by the backend whenever source, shaper or eq change. One
+  // render is in flight at a time and only the latest settings wait behind it, so a slider
+  // drag updates as fast as renders come back.
   const prevProcRef = useRef<{
     len: number;
     trimStartMs: number;
     trimEndMs: number;
     reverse: boolean;
   } | null>(null);
+  const editSpec = useMemo(
+    () =>
+      sourceChannels && sourceChannels.length > 0
+        ? editChain(shaper, eq, sampleRate, sourceChannels[0].length)
+        : null,
+    [sourceChannels, shaper, eq, sampleRate]
+  );
+  const editKey = editSpec ? JSON.stringify(editSpec) : "";
+  const renderJobs = useRef<{
+    busy: boolean;
+    next: { seq: number; chain: FxChainSpec; shaper: ShaperSpec } | null;
+    seq: number;
+    applied: number;
+    controller: AbortController;
+  }>({ busy: false, next: null, seq: 0, applied: 0, controller: new AbortController() });
   useEffect(() => {
-    if (!sourceChannels || sourceChannels.length === 0) {
+    // Made on mount (not with the ref) so a remount after StrictMode's cleanup can render.
+    const controller = new AbortController();
+    renderJobs.current.controller = controller;
+    return () => controller.abort();
+  }, []);
+
+  const applyRender = useCallback(
+    (
+      seq: number,
+      channels: Float32Array[],
+      info: Record<string, FxModuleInfo>,
+      region: [number, number],
+      done: ShaperSpec
+    ) => {
+      const jobs = renderJobs.current;
+      if (seq <= jobs.applied) {
+        return; // a newer result is already showing
+      }
+      jobs.applied = seq;
+      const newLen = channels[0]?.length ?? 0;
+      const prev = prevProcRef.current;
+      prevProcRef.current = {
+        len: newLen,
+        trimStartMs: done.trimStartMs,
+        trimEndMs: done.trimEndMs,
+        reverse: done.reverse,
+      };
+      setProcessedChannels(channels);
+      setProcessedRegion(region);
+      setRenderInfo(info);
+      if (
+        prev &&
+        (prev.len !== newLen ||
+          prev.trimStartMs !== done.trimStartMs ||
+          prev.trimEndMs !== done.trimEndMs ||
+          prev.reverse !== done.reverse)
+      ) {
+        // The markers pointed into the old audio, even when the length stayed
+        // the same (a shifted trim): loop the whole edited sound again.
+        setLoopStart(0);
+        setLoopEnd(newLen);
+        setCandidates([]);
+        setCandIndex(-1);
+      }
+    },
+    []
+  );
+
+  const pumpRenders = useCallback(() => {
+    const jobs = renderJobs.current;
+    const session = fxRef.current;
+    const job = jobs.next;
+    if (jobs.busy || !job || !session || !sourceChannels) {
+      if (!jobs.busy && !job) {
+        setRendering(false);
+      }
+      return;
+    }
+    jobs.next = null;
+    jobs.busy = true;
+    const frames = sourceChannels[0]?.length ?? 0;
+    const region = job.chain.region ?? [0, frames];
+    session
+      .render(job.chain, jobs.controller.signal)
+      .then((r) => applyRender(job.seq, r.channels, r.info, region, job.shaper))
+      .catch((err) => {
+        if (jobs.controller.signal.aborted || err instanceof FxSuperseded) {
+          return;
+        }
+        reportError(`Render failed: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        jobs.busy = false;
+        pumpRenders();
+      });
+  }, [sourceChannels, applyRender, reportError]);
+
+  useEffect(() => {
+    const jobs = renderJobs.current;
+    if (!sourceChannels || sourceChannels.length === 0 || !editSpec) {
+      jobs.next = null;
+      jobs.applied = ++jobs.seq;
       setProcessedChannels(null);
+      setProcessedRegion(null);
       prevProcRef.current = null;
       return;
     }
-    const t0 = performance.now();
-    const processed = applyDspChain(sourceChannels, sampleRate, shaper, renderEq);
-    lastRenderAtRef.current = performance.now();
-    renderCostRef.current = lastRenderAtRef.current - t0;
-    const newLen = processed[0]?.length ?? 0;
-    const prev = prevProcRef.current;
-    prevProcRef.current = {
-      len: newLen,
-      trimStartMs: shaper.trimStartMs,
-      trimEndMs: shaper.trimEndMs,
-      reverse: shaper.reverse,
-    };
-    setProcessedChannels(processed);
-    if (
-      prev &&
-      (prev.len !== newLen ||
-        prev.trimStartMs !== shaper.trimStartMs ||
-        prev.trimEndMs !== shaper.trimEndMs ||
-        prev.reverse !== shaper.reverse)
-    ) {
-      // The markers pointed into the old audio, even when the length stayed
-      // the same (a shifted trim): loop the whole edited sound again.
-      setLoopStart(0);
-      setLoopEnd(newLen);
-      setCandidates([]);
-      setCandIndex(-1);
-    }
-  }, [sourceChannels, sampleRate, shaper, renderEq]);
-
-  // Re-render the audio during an EQ drag only as often as the render allows,
-  // and not at all when one render is too slow to keep up: then the drag
-  // lands on release (handleEqDrag), and the graph stays smooth meanwhile.
-  useEffect(() => {
-    if (!pacedEq || pacedEq === eq || renderCostRef.current > EQ_LIVE_RENDER_MAX_MS) {
+    const seq = ++jobs.seq;
+    const frames = sourceChannels[0].length;
+    const region = editSpec.region ?? [0, frames];
+    if (editSpec.modules.length === 0) {
+      // Nothing to process: the trimmed source, without a round trip.
+      jobs.next = null;
+      const chs =
+        editSpec.region === null
+          ? sourceChannels.slice()
+          : sourceChannels.map((ch) => ch.slice(region[0], region[1]));
+      applyRender(seq, chs, {}, region, shaper);
       return;
     }
-    const interval = Math.max(16, renderCostRef.current * 1.5);
-    const wait = Math.max(0, interval - (performance.now() - lastRenderAtRef.current));
-    const id = window.setTimeout(() => setPacedEq(eqRef.current), wait);
-    return () => window.clearTimeout(id);
-  }, [eq, pacedEq]);
-
-  const handleEqDrag = useCallback((dragging: boolean) => {
-    setPacedEq(dragging ? eqRef.current : null);
-  }, []);
-
+    jobs.next = { seq, chain: editSpec, shaper };
+    setRendering(true);
+    pumpRenders();
+    // editKey stands for editSpec (and the shaper fields it uses).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editKey, sourceChannels, pumpRenders, applyRender]);
 
   const rawTotalSamples = sourceChannels?.[0]?.length ?? 0;
   const cropStartSamples = useMemo(
@@ -537,27 +611,27 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [shaper.trimEndMs, sampleRate, rawTotalSamples, cropStartSamples]
   );
 
-  // In Trim & Gain the waveform shows the full, uncropped sound so the IN/OUT
-  // handles can be dragged and the trimmed-away parts show dimmed. Kept while
-  // Loop or Variations covers the edit page, which stays visible behind them.
-  // Clip and normalize take their level from the trimmed part, as the output does.
-  const uncroppedRender = useMemo(() => {
-    if (editModule !== "shaper" || !sourceChannels || sourceChannels.length === 0) {
+  // In Trim & Gain the waveform shows the whole source so the IN/OUT handles can be dragged:
+  // the edited sound between them and the source, dimmed, outside. Kept while Loop or
+  // Variations covers the edit page, which stays visible behind them.
+  const trimViewChannels = useMemo(() => {
+    if (editModule !== "shaper" || !sourceChannels || !processedChannels || !processedRegion) {
       return null;
     }
-    const noCropShaper: ShaperSpec = {
-      ...shaper,
-      trimStartMs: 0,
-      trimEndMs: 0,
-      fadeInMs: 0,
-      fadeOutMs: 0,
-    };
-    return applyDspChainEx(sourceChannels, sampleRate, noCropShaper, renderEq, {
-      levelRange: [cropStartSamples, cropEndSamples],
-      keepPreClip: shaper.clipReductionDb > 0,
+    const [r0, r1] = processedRegion;
+    const len = sourceChannels[0]?.length ?? 0;
+    if (r0 === 0 && r1 === len) {
+      return processedChannels;
+    }
+    return sourceChannels.map((ch, c) => {
+      const out = new Float32Array(ch);
+      const edited = processedChannels[c];
+      if (edited) {
+        out.set(edited.subarray(0, Math.max(0, Math.min(edited.length, len - r0))), r0);
+      }
+      return out;
     });
-  }, [editModule, sourceChannels, sampleRate, shaper, renderEq, cropStartSamples, cropEndSamples]);
-  const uncroppedChannels = uncroppedRender?.channels ?? null;
+  }, [editModule, sourceChannels, processedChannels, processedRegion]);
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
   // re-registers the handler build on the newest position, not a stale one.
@@ -2089,7 +2163,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const totalDurationS = Math.max(0, totalSamples / sampleRate);
 
   const cropMarkers = useMemo(() => {
-    if (editModule !== "shaper" || !uncroppedChannels) {
+    if (editModule !== "shaper" || !trimViewChannels) {
       return null;
     }
     return {
@@ -2103,10 +2177,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
       fadeOutSamples: Math.round((shaper.fadeOutMs / 1000) * sampleRate),
       curve: shaper.fadeCurve,
       silenceOutside: true,
+      fadesApplied: true,
     };
   }, [
     editModule,
-    uncroppedChannels,
+    trimViewChannels,
     shaper.fadeInMs,
     shaper.fadeOutMs,
     shaper.fadeCurve,
@@ -2470,7 +2545,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
               </button>
             </div>
           </div>
-          <div className="sfx-editor-stage-view">
+          <div className="sfx-editor-stage-view" aria-busy={live && rendering ? true : undefined}>
+            {live && rendering && !decoding ? (
+              <div className="sfx-render-badge" role="status">
+                <span className="ds-spinner" />
+                Rendering…
+              </div>
+            ) : null}
             {decoding ? (
               <div className="sfx-editor-stage-overlay">
                 <span className="ds-spinner" />
@@ -2485,9 +2566,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
             <EditorWaveform
               ref={live ? waveRef : undefined}
-              channels={crop ? uncroppedChannels : processedChannels}
-              ghost={crop ? uncroppedRender?.preClip ?? null : null}
-              clipLevel={crop ? uncroppedRender?.clipLevel ?? null : null}
+              channels={crop ? trimViewChannels : processedChannels}
+              clipLevel={crop ? clipLevelOf(renderInfo) : null}
               sampleRate={sampleRate}
               loop={crop ? cropMarkers : loopStage ? loopRegionMarkers : null}
               activeMarker={activeMarker}
@@ -2840,7 +2920,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 totalDurationS={totalDurationS}
                 canAutoTrim={Boolean(sourceChannels)}
                 onAutoTrim={handleAutoTrimSilence}
-                liveRender={renderCostRef.current <= EQ_LIVE_RENDER_MAX_MS}
               />
             )}
 
@@ -2848,7 +2927,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
               <ToneEqPanels
                 eq={eq}
                 setEq={setEq}
-                onDrag={handleEqDrag}
                 sampleRate={sampleRate}
                 inputChannels={sourceChannels}
                 inputStart={cropStartSamples}

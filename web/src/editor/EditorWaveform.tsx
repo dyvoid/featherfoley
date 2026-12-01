@@ -26,6 +26,8 @@ export interface LoopMarkers {
   mode?: ResolvedMode;
   /** Draw outside start..end as silence, the original kept as a ghost (Trim & Gain). */
   silenceOutside?: boolean;
+  /** The channels already contain the fades: draw their curves, but do not apply them again. */
+  fadesApplied?: boolean;
 }
 
 export interface CandidateBand {
@@ -60,8 +62,6 @@ interface EditorWaveformProps {
   split?: SplitOverlay | null;
   /** A click on a cut line (Split page), by the cut's `at`. */
   onCutClick?: (at: number) => void;
-  /** The sound before soft clipping, same length and scale: drawn faintly where it is cut off. */
-  ghost?: Float32Array[] | null;
   /** Soft clip threshold (linear, output scale): dashed lines at plus and minus it. */
   clipLevel?: number | null;
 }
@@ -286,13 +286,15 @@ function fadedPeaks(
   }
 
   const regionLen = loop.end - loop.start;
-  scale(
-    loop.start,
-    Math.min(loop.fadeInSamples ?? 0, regionLen),
-    (t) => fadeInGain(curve, t)
-  );
-  const fo = Math.min(loop.fadeOutSamples ?? 0, regionLen);
-  scale(loop.end - fo, fo, (t) => fadeOutGain(curve, t));
+  if (!loop.fadesApplied) {
+    scale(
+      loop.start,
+      Math.min(loop.fadeInSamples ?? 0, regionLen),
+      (t) => fadeInGain(curve, t)
+    );
+    const fo = Math.min(loop.fadeOutSamples ?? 0, regionLen);
+    scale(loop.end - fo, fo, (t) => fadeOutGain(curve, t));
+  }
 
   const F = Math.max(0, Math.min(Math.floor(loop.fade), regionLen));
   if (F > 0 && loop.mode) {
@@ -353,7 +355,6 @@ export const EditorWaveform = React.forwardRef<
       onSelectMarker,
       split = null,
       onCutClick,
-      ghost = null,
       clipLevel = null,
     },
     ref
@@ -369,9 +370,6 @@ export const EditorWaveform = React.forwardRef<
       viewEnd: number;
       loop: LoopMarkers | null;
       split: SplitOverlay | null;
-      ghost: Float32Array[] | null;
-      ghostOverview: { mins: Float32Array[]; maxs: Float32Array[] } | null;
-      ghostCache: PeakCache | null;
       clipLevel: number | null;
       activeMarker: "start" | "end";
       playhead: number | null;
@@ -391,9 +389,6 @@ export const EditorWaveform = React.forwardRef<
       viewEnd: 1,
       loop: null,
       split: null,
-      ghost: null,
-      ghostOverview: null,
-      ghostCache: null,
       clipLevel: null,
       activeMarker: "start",
       playhead: null,
@@ -513,13 +508,6 @@ export const EditorWaveform = React.forwardRef<
       const visiblePeaks = (): PeakCache => {
         st.peakCache = peaksInView(st.channels, st.overview, st.peakCache);
         return st.peakCache;
-      };
-      const ghostPeaks = (): PeakCache | null => {
-        if (!st.ghost) {
-          return null;
-        }
-        st.ghostCache = peaksInView(st.ghost, st.ghostOverview, st.ghostCache);
-        return st.ghostCache;
       };
 
       // Recomputed only when the view or the markers change, not per playhead frame.
@@ -680,7 +668,6 @@ export const EditorWaveform = React.forwardRef<
 
         // Waveform — mono full height, stereo+ stacked in two halves
         const peaks = visiblePeaks();
-        const gPeaks = ghostPeaks();
         const nCh = peaks.mins.length;
         const rowH = wh / Math.max(1, nCh);
         for (let ci = 0; ci < nCh; ci++) {
@@ -722,31 +709,6 @@ export const EditorWaveform = React.forwardRef<
               const y1 = midY - Math.max(-1, oMins[x]) * amp;
               g.moveTo(x + 0.5, y0);
               g.lineTo(x + 0.5, Math.max(y0 + 0.5, y1));
-            }
-            g.stroke();
-            g.restore();
-          }
-
-          // Soft clip: the unclipped sound, faint, where it sticks out of the clipped one
-          if (gPeaks && gPeaks.mins[ci]) {
-            const gMins = gPeaks.mins[ci];
-            const gMaxs = gPeaks.maxs[ci];
-            const pMins = peaks.mins[ci];
-            const pMaxs = peaks.maxs[ci];
-            const eps = 0.5 / Math.max(1, amp); // half a pixel
-            g.save();
-            g.globalAlpha = 0.28;
-            g.strokeStyle = COLORS.wave;
-            g.beginPath();
-            for (let x = 0; x < gPeaks.buckets; x++) {
-              if (gMaxs[x] > pMaxs[x] + eps) {
-                g.moveTo(x + 0.5, midY - Math.min(1, gMaxs[x]) * amp);
-                g.lineTo(x + 0.5, midY - Math.min(1, pMaxs[x]) * amp);
-              }
-              if (gMins[x] < pMins[x] - eps) {
-                g.moveTo(x + 0.5, midY - Math.max(-1, pMins[x]) * amp);
-                g.lineTo(x + 0.5, midY - Math.max(-1, gMins[x]) * amp);
-              }
             }
             g.stroke();
             g.restore();
@@ -1196,22 +1158,9 @@ export const EditorWaveform = React.forwardRef<
 
     useEffect(() => {
       const st = stateRef.current;
-      st.ghost = ghost && ghost[0]?.length === st.length ? ghost : null;
-      st.ghostCache = null;
-      st.ghostOverview = null;
-      if (st.ghost) {
-        const mins: Float32Array[] = [];
-        const maxs: Float32Array[] = [];
-        for (const ch of st.ghost.slice(0, 2)) {
-          const p = peaksFor(ch, 0, st.length, OVERVIEW_BUCKETS);
-          mins.push(p.min);
-          maxs.push(p.max);
-        }
-        st.ghostOverview = { mins, maxs };
-      }
       st.clipLevel = clipLevel;
       renderRef.current();
-    }, [ghost, clipLevel, channels]);
+    }, [clipLevel, channels]);
 
     useEffect(() => {
       const st = stateRef.current;

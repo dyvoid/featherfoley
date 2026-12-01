@@ -14,6 +14,7 @@ import type {
   LibraryStats,
   SearchHit,
 } from "../src/types";
+import { FxMock } from "./fxMock";
 
 /**
  * 16-bit mono PCM sine WAV, decodeable by the browser and the Studio. With
@@ -106,7 +107,7 @@ export interface ApiOptions {
   indexingError: string | null;
   /** Make /api/files/{id}/reveal fail with 500. */
   failReveal: boolean;
-  /** Never answer /api/audio/* (keeps the Studio in its decoding state). */
+  /** Never answer /api/audio/* or a library source for the Studio (keeps it decoding). */
   hangAudio: boolean;
   /** Status returned by save-edited; non-2xx returns {detail: saveErrorDetail}. */
   saveStatus: number;
@@ -149,11 +150,17 @@ export class MockApi {
   readonly calls: string[] = [];
   readonly favorites = new Set<string>();
   readonly wav: Buffer;
+  /** The Studio's effects backend (/api/fx/*). */
+  readonly fx: FxMock;
   opts: ApiOptions;
 
   constructor(opts: Partial<ApiOptions> = {}) {
     this.opts = { ...DEFAULT_API_OPTIONS, ...opts };
     this.wav = makeWav(this.opts.audioSeconds, 44100, 440, this.opts.audioPauses);
+    this.fx = new FxMock(
+      () => this.wav,
+      () => this.opts.hangAudio
+    );
   }
 
   /** Requests whose "METHOD /path" starts with the given prefix. */
@@ -221,6 +228,7 @@ export class MockApi {
         (p === "/api/library/roots" && m !== "GET") ||
         p.endsWith("/reveal"));
     if (hostOnly) return json({ detail: "Only on the host machine" }, 403);
+    if (await this.fx.handle(route, p, url)) return;
 
     if (p === "/api/search") {
       const body = JSON.parse(req.postData() ?? "{}") as {
@@ -399,6 +407,11 @@ export const studioShell = (page: Page) => page.locator(".sfx-editor-shell:visib
 /** The Studio page in front: the Loop/Variations sheet, or the edit page when no sheet covers it. */
 export const studioFront = (page: Page) =>
   studioShell(page).locator(".sfx-studio-sheet, .sfx-studio-base:not([inert])");
+
+/** Wait until the Studio has no backend render pending (its stage is not aria-busy). */
+export async function renderSettled(page: Page): Promise<void> {
+  await expect(studioShell(page).locator(".sfx-editor-stage-view[aria-busy]")).toHaveCount(0);
+}
 
 /**
  * Open the Studio for the selected row (E) and wait until the audio has
