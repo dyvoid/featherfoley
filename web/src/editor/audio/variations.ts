@@ -471,9 +471,9 @@ export function synthesizeVariation(
     Math.abs(lowDb) > 0.1 || Math.abs(midDb) > 0.1 || Math.abs(highDb) > 0.1;
   const eqSpec: EqSpec = {
     ...DEFAULT_EQ_SPEC,
-    low: { ...DEFAULT_EQ_SPEC.low, gainDb: lowDb },
+    low: { ...DEFAULT_EQ_SPEC.low, on: true, gainDb: lowDb },
     mid: { ...DEFAULT_EQ_SPEC.mid, gainDb: midDb, freqHz: midFreq, q: 1.1 + rng() * 1.2 },
-    high: { ...DEFAULT_EQ_SPEC.high, gainDb: highDb },
+    high: { ...DEFAULT_EQ_SPEC.high, on: true, gainDb: highDb },
   };
 
   if (eqNeeded) {

@@ -66,7 +66,7 @@ def legacy_chain(shaper: dict[str, Any], eq: dict[str, Any], frames: int, sr: in
     normalize, fades, over the trimmed region."""
     mods: list[ModuleSpec] = []
     if shaper["dcOffsetRemove"]:
-        mods.append(_mod("dc", "dc_remove"))
+        mods.append(_mod("dc", "utility", dc_remove=True))
     if shaper["reverse"]:
         mods.append(_mod("rev", "reverse"))
     if eq["on"]:
@@ -166,7 +166,7 @@ def test_fades_shape_the_ends_only() -> None:
 def test_reverse_and_dc_remove() -> None:
     x = _noise() + np.float32(0.3)
     assert np.array_equal(_render(x, _chain(_mod("r", "reverse"))), x[:, ::-1])
-    y = _render(x, _chain(_mod("d", "dc_remove")))
+    y = _render(x, _chain(_mod("d", "utility", dc_remove=True)))
     assert np.all(np.abs(y.mean(axis=1)) < 1e-6)
 
 
@@ -558,3 +558,47 @@ def test_api_file_source_is_decoded_by_ffmpeg(tmp_path: Path) -> None:
         "/api/fx/sources/file", params={"name": "../../evil.w@v"}, content=wav.read_bytes()
     )
     assert odd.status_code == 200
+
+
+def test_utility_polarity_swap_and_width() -> None:
+    x = _noise(channels=2)
+    left, right = x[0], x[1]
+    assert np.array_equal(_render(x, _chain(_mod("u", "utility"))), x)
+    y = _render(x, _chain(_mod("u", "utility", invert_left=True, invert_right=True)))
+    assert np.array_equal(y, -x)
+    y = _render(x, _chain(_mod("u", "utility", swap=True)))
+    assert np.array_equal(y[0], right) and np.array_equal(y[1], left)
+    mono = _render(x, _chain(_mod("u", "utility", width_pct=0.0)))
+    assert np.allclose(mono[0], (left + right) / 2, atol=1e-7)
+    assert np.array_equal(mono[0], mono[1])
+    wide = _render(x, _chain(_mod("u", "utility", width_pct=200.0)))
+    assert np.allclose(wide[0] - wide[1], 2 * (left - right), atol=1e-6)
+    # Mono files: "left" is the channel; the stereo-only settings do nothing.
+    m = _noise(channels=1)
+    assert np.array_equal(_render(m, _chain(_mod("u", "utility", invert_left=True))), -m)
+    assert np.array_equal(_render(m, _chain(_mod("u", "utility", swap=True, width_pct=0.0))), m)
+
+
+def test_output_gain_applies_after_every_module() -> None:
+    x = _noise()
+    store = FxStore(1 << 30)
+    src = store.add_source(x, SR)
+    chain = ChainSpec(modules=[_mod("n", "normalize", peak_dbfs=-6.0)], output_gain_db=3.0)
+    res = render(store, src, chain)
+    assert dsp.peak_of(res.audio) == pytest.approx(10 ** (-3 / 20), rel=1e-5)
+    # The fader is not a stage: changing it renders no module again.
+    again = render(store, src, chain.model_copy(update={"output_gain_db": -2.0}))
+    assert again.rendered_modules == 0
+    assert dsp.peak_of(again.audio) == pytest.approx(10 ** (-8 / 20), rel=1e-5)
+    with pytest.raises(ValidationError):
+        ChainSpec(output_gain_db=30.0)
+
+
+def test_e2e_registry_snapshot_is_current() -> None:
+    from sfxsearch.fx.snapshot import snapshot_text
+
+    path = Path(__file__).parent.parent / "web" / "e2e" / "fxModules.json"
+    assert path.read_text(encoding="utf-8") == snapshot_text(), (
+        "web/e2e/fxModules.json is stale: "
+        "uv run python -m sfxsearch.fx.snapshot web/e2e/fxModules.json"
+    )

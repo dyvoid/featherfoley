@@ -27,6 +27,8 @@ interface ToneEqPanelsProps {
   inputEnd: number;
   isPlaying: boolean;
   getInputPosition: () => number | null;
+  /** Inside a chain card, whose header has the title and the on/off switch. */
+  embedded?: boolean;
 }
 
 interface EqPreset {
@@ -38,14 +40,14 @@ const D = DEFAULT_EQ_SPEC;
 const PRESETS: readonly EqPreset[] = [
   {
     name: "De-Rumble",
-    spec: { ...D, hp: { on: true, freqHz: 110, slope: 24 }, low: { ...D.low, gainDb: -3 } },
+    spec: { ...D, hp: { on: true, freqHz: 110, slope: 24 }, low: { ...D.low, on: true, gainDb: -3 } },
   },
   {
     name: "Warm Ambience",
     spec: {
       ...D,
       hp: { on: true, freqHz: 60, slope: 12 },
-      high: { ...D.high, gainDb: -6 },
+      high: { ...D.high, on: true, gainDb: -6 },
       lp: { on: true, freqHz: 2400, slope: 12 },
     },
   },
@@ -249,6 +251,7 @@ const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
           step={1}
           value={logToPos(band.freqHz, EQ_MIN_HZ, EQ_MAX_HZ)}
           onChange={(e) => setFreq(posToLog(Number(e.target.value), EQ_MIN_HZ, EQ_MAX_HZ))}
+          onReset={() => setFreq(DEFAULT_EQ_SPEC[id].freqHz)}
         />
         <ValueField label={`${name} frequency`} text={formatHz(band.freqHz)} onCommit={setFreq} />
       </div>
@@ -316,6 +319,7 @@ const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
               step={0.1}
               value={tone.gainDb}
               onChange={(e) => setTone({ gainDb: Number(e.target.value) })}
+              onReset={() => setTone({ gainDb: 0 })}
             />
             <ValueField
               label={`${name} gain`}
@@ -334,6 +338,7 @@ const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
               step={1}
               value={logToPos(tone.q, qMin, qMax)}
               onChange={(e) => setTone({ q: posToLog(Number(e.target.value), qMin, qMax) })}
+              onReset={() => setTone({ q: DEFAULT_EQ_SPEC[id === "mid" ? "mid" : id === "low" ? "low" : "high"].q })}
             />
             <ValueField
               label={`${name} Q`}
@@ -371,6 +376,7 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
   inputEnd,
   isPlaying,
   getInputPosition,
+  embedded = false,
 }) => {
   const [selected, setSelected] = useState<EqBandId>("low");
 
@@ -378,6 +384,7 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
     <div className="sfx-eq-module">
       <section className="sfx-rack-card sfx-eq-main">
         <div className="sfx-rack-card-head">
+          {!embedded && (
           <div className="sfx-eq-head-left">
             <span className="ds-panel-title">Parametric EQ</span>
             <button
@@ -393,6 +400,7 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
               </span>
             </button>
           </div>
+          )}
           <div className="sfx-eq-head-right">
             <span className="sfx-eq-legend sfx-rack-hint">
               <i className="in" />

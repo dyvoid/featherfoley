@@ -4,6 +4,12 @@
 // tests: exact gain, normalize, reverse, DC and fades, the app's own biquads for the EQ, and
 // the soft clip curve without oversampling. Bodies are float32 (the page runs on localhost).
 import type { Route } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+// The real registry, kept current by tests/test_fx.py (uv run python -m sfxsearch.fx.snapshot).
+const registry: unknown = JSON.parse(
+  readFileSync(new URL("./fxModules.json", import.meta.url), "utf-8")
+);
 import { applyEq, DEFAULT_EQ_SPEC, type EqSpec } from "../src/editor/audio/eq";
 
 interface Source {
@@ -96,11 +102,27 @@ function renderModule(
     }
     case "reverse":
       return chs.map((ch) => ch.slice().reverse());
-    case "dc_remove":
-      return chs.map((ch) => {
-        const mean = ch.reduce((a, v) => a + v, 0) / Math.max(1, ch.length);
-        return ch.map((v) => v - mean);
-      });
+    case "utility": {
+      let out = chs.map((ch) => ch.slice());
+      if (p.dc_remove) {
+        out = out.map((ch) => {
+          const mean = ch.reduce((a, v) => a + v, 0) / Math.max(1, ch.length);
+          return ch.map((v) => v - mean);
+        });
+      }
+      if (p.invert_left && out[0]) out[0] = out[0].map((v) => -v);
+      if (out.length >= 2) {
+        if (p.invert_right) out[1] = out[1].map((v) => -v);
+        if (p.swap) out = [out[1], out[0], ...out.slice(2)];
+        const w = num(p, "width_pct", 100) / 100;
+        if (Math.abs(w - 1) > 1e-6) {
+          const [l, r] = out;
+          out[0] = l.map((v, i) => (v + r[i]) / 2 + ((v - r[i]) / 2) * w);
+          out[1] = l.map((v, i) => (v + r[i]) / 2 - ((v - r[i]) / 2) * w);
+        }
+      }
+      return out;
+    }
     case "eq":
       return applyEq(chs, sr, eqSpecOf(p));
     case "soft_clip": {
@@ -159,6 +181,10 @@ export class FxMock {
   /** Answers a /api/fx/* request; false when the path is not one of them. */
   async handle(route: Route, p: string, url: URL): Promise<boolean> {
     if (!p.startsWith("/api/fx/")) return false;
+    if (p === "/api/fx/modules") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(registry) });
+      return true;
+    }
     const req = route.request();
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -189,7 +215,11 @@ export class FxMock {
     if (p === "/api/fx/render") {
       const body = JSON.parse(req.postData() ?? "{}") as {
         source_id: string;
-        chain: { region?: [number, number] | null; modules?: ModuleSpec[] };
+        chain: {
+          region?: [number, number] | null;
+          modules?: ModuleSpec[];
+          output_gain_db?: number;
+        };
       };
       const src = this.sources.get(body.source_id);
       if (!src) {
@@ -202,6 +232,8 @@ export class FxMock {
       for (const m of body.chain.modules ?? []) {
         if (m.enabled !== false) chs = renderModule(chs, src.sampleRate, m, info);
       }
+      const out = body.chain.output_gain_db ?? 0;
+      if (out !== 0) chs = scaled(chs, Math.pow(10, out / 20));
       const frames = chs[0]?.length ?? 0;
       const planar = new Float32Array(frames * chs.length);
       chs.forEach((ch, c) => planar.set(ch, c * frames));

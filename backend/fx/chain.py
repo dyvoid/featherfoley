@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from . import dsp
 from .dsp import Audio
 from .modules import MODULES, ModuleDef, ModuleInfo, Params
 from .store import FxStore, Source
@@ -48,6 +49,8 @@ class ChainSpec(BaseModel):
     #: [start, end) in source frames; None renders the whole source.
     region: tuple[int, int] | None = None
     modules: list[ModuleSpec] = Field(default_factory=list, max_length=MAX_MODULES)
+    #: Level after every module: the chain's output fader.
+    output_gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
 
     @model_validator(mode="after")
     def _unique_ids(self) -> ChainSpec:
@@ -148,6 +151,9 @@ def render(
         if result.info:
             info[m.spec.id] = result.info
         store.put_stage(keys[i + 1], audio, dict(info), source.id)
+
+    if dsp.applied_factor(dsp.db_to_factor(chain.output_gain_db)) != 1.0:
+        audio = dsp.scale(audio, dsp.db_to_factor(chain.output_gain_db))
 
     return RenderResult(
         audio=audio,

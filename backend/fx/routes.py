@@ -33,7 +33,7 @@ from ..scan import to_os_path
 from ..store import SfxStore
 from .chain import ChainSpec, Superseded, render
 from .dsp import Audio, peak_of
-from .modules import MODULES
+from .modules import describe_registry
 from .store import FxStore, Source
 
 MAX_CHANNELS = 32
@@ -88,7 +88,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
 
     @router.get("/modules")
     def fx_modules() -> dict[str, Any]:
-        return {"modules": [m.describe() for m in MODULES.values()]}
+        return describe_registry()
 
     @router.post("/sources/library")
     async def fx_source_library(body: LibrarySourceBody) -> dict[str, Any]:

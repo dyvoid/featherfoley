@@ -20,6 +20,8 @@ export interface FxChainSpec {
   /** [start, end) in source frames; null renders the whole source. */
   region: [number, number] | null;
   modules: FxModuleSpec[];
+  /** The Output fader (dB), after every module. */
+  output_gain_db?: number;
 }
 
 /** Display values a module reported, e.g. the soft clip threshold or a gain's scale. */

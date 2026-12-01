@@ -1,6 +1,6 @@
 // Studio keyboard contract, rules S1-S12.
 // Spec: docs/testing/keyboard-contract.md
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   downloadButton,
   downloadDialog,
@@ -17,9 +17,11 @@ import {
   studioPlayButton,
   studioShell,
   test,
+  addModule,
+  moduleCard,
 } from "./fixtures";
 
-const tab = (page: Page, name: string) => page.getByRole("tab", { name });
+const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 // The trim markers' IN / OUT fields (S21); the mocked file is 10 s long.
 const trimStart = (page: Page) => page.getByLabel("Trim start", { exact: true });
 const trimEnd = (page: Page) => page.getByLabel("Trim end", { exact: true });
@@ -27,10 +29,15 @@ const trimEnd = (page: Page) => page.getByLabel("Trim end", { exact: true });
 const atMs = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
 /** The OUT field's text for `ms` trimmed off the 10 s file's end. */
 const outMs = (ms: number) => atMs(10_000 - ms);
-const fadeIn = (page: Page) => page.getByLabel("Fade-In (ms) value");
+/** A Gain module's knob value field: a text field inside the Studio. */
+async function gainValueField(page: Page): Promise<Locator> {
+  await addModule(page, "Gain");
+  await moduleCard(page, "Gain").getByRole("button", { name: "Gain value, type to set" }).click();
+  return moduleCard(page, "Gain").getByRole("textbox", { name: "Gain value" });
+}
 const timeNow = (page: Page) => studioFront(page).locator(".sfx-tp-time span").first();
 const snapCheckbox = (page: Page) => page.getByRole("checkbox", { name: /Snap markers/ });
-const outputGain = (page: Page) => page.getByLabel("Output Gain (dB)", { exact: true });
+const outputGain = (page: Page) => page.getByLabel("Output gain (dB)", { exact: true });
 
 /** Drag a WAV over the library and drop it on the named drop target. */
 async function dropFile(page: Page, target: string, name: string): Promise<void> {
@@ -98,24 +105,9 @@ test.describe("Studio, nothing focused", () => {
     });
   });
 
-  test("S2 Digit1/2 pick the edit module, Digit3/4 open the Loop and Variations pages", async ({
+  test("S2 Digit1/2 show the Edit / Create tab; Digit3-5 open a page over the tab in front", async ({
     app,
   }) => {
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
-    await app.keyboard.press("Digit2");
-    await expect(tab(app, "Tone & EQ")).toHaveAttribute("aria-selected", "true");
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "false");
-    await app.keyboard.press("Digit3");
-    await expect(studioShell(app)).toHaveAttribute("data-page", "loop");
-    await app.keyboard.press("Digit4");
-    await expect(studioShell(app)).toHaveAttribute("data-page", "variations");
-    // From a sub-page, 1 and 2 go back to the edit page first.
-    await app.keyboard.press("Digit1");
-    await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
-  });
-
-  test("S2 Digit1/2 show the Edit tab; Digit3-5 open a page over the tab in front", async ({ app }) => {
     await app.keyboard.press("c");
     await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
     await app.keyboard.press("Digit4");
@@ -125,9 +117,11 @@ test.describe("Studio, nothing focused", () => {
       "aria-selected",
       "true"
     );
-    await app.keyboard.press("Digit2");
+    await app.keyboard.press("Digit1");
     await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
-    await expect(tab(app, "Tone & EQ")).toHaveAttribute("aria-selected", "true");
+    await app.keyboard.press("Digit2");
+    await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
+    await app.keyboard.press("Digit1");
     await app.keyboard.press("Digit3");
     await studioShell(app).getByRole("button", { name: "Back", exact: true }).click();
     await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
@@ -167,7 +161,7 @@ test.describe("Studio, nothing focused", () => {
     await expect(studioShell(app)).toHaveAttribute("data-page", "split");
   });
 
-  test("S3 [ and ] select the start and end marker (crop handles in Trim & Gain)", async ({
+  test("S3 [ and ] select the start and end marker (the trim markers on the edit page)", async ({
     app,
   }) => {
     await app.keyboard.press("BracketRight");
@@ -266,7 +260,7 @@ test.describe("Studio, nothing focused", () => {
     await expect(statusbar(app)).not.toContainText(/find loops/i);
   });
 
-  test("S3/S4 the trim markers work in Tone & EQ and on the Create tab too", async ({ app }) => {
+  test("S3/S4 the trim markers work on the Create tab too", async ({ app }) => {
     await app.keyboard.press("Digit2");
     await app.keyboard.press("Shift+ArrowRight");
     await expect(trimStart(app)).toHaveValue(atMs(10));
@@ -323,14 +317,14 @@ test.describe("Studio, nothing focused", () => {
       { key: "s", code: "KeyS", altKey: true },
       { key: "[", code: "BracketLeft", ctrlKey: true },
       { key: "Home", code: "Home", metaKey: true },
-      { key: "z", code: "KeyZ", ctrlKey: true },
+      { key: "z", code: "KeyZ", altKey: true },
     ];
     await countWorkers(app);
     for (const c of chords) {
       expect(await keydownPrevented(app, c), JSON.stringify(c)).toBe(false);
     }
     // And nothing happened.
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
     await expect(trimStart(app)).toHaveValue(atMs(0));
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await expect(saveDialog(app)).toHaveCount(0);
@@ -340,7 +334,7 @@ test.describe("Studio, nothing focused", () => {
     await app.keyboard.press("Control+2");
     await app.keyboard.press("Alt+ArrowRight");
     await app.keyboard.press("Meta+ArrowLeft");
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
     await expect(trimStart(app)).toHaveValue(atMs(0));
     await expect(studioShell(app)).toBeVisible();
   });
@@ -620,7 +614,7 @@ test.describe("Studio, focused controls", () => {
 
     await gain.focus();
     await app.keyboard.press("Digit2");
-    await expect(tab(app, "Tone & EQ")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
     await app.keyboard.press("Digit1");
     await outputGain(app).focus();
     await app.keyboard.press("Digit3");
@@ -628,7 +622,7 @@ test.describe("Studio, focused controls", () => {
     await app.keyboard.press("Digit4");
     await expect(studioShell(app)).toHaveAttribute("data-page", "variations");
     await app.keyboard.press("Digit1");
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
     await expect(outputGain(app)).toHaveValue(before);
   });
 
@@ -663,11 +657,11 @@ test.describe("Studio, focused controls", () => {
     await expect(cb).toBeChecked();
   });
 
-  test("S10 typing digits and letters in a number input types them without shortcuts", async ({
+  test("S10 typing digits and letters in a knob's value field types them without shortcuts", async ({
     app,
   }) => {
-    const input = fadeIn(app);
-    await input.focus();
+    const input = await gainValueField(app);
+    await expect(input).toBeFocused();
     await app.keyboard.press("Control+a");
     await countWorkers(app);
     await app.keyboard.type("1234");
@@ -677,20 +671,23 @@ test.describe("Studio, focused controls", () => {
     await app.keyboard.press("BracketRight");
     await app.keyboard.press("Space");
     await expect(input).toBeFocused();
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await expect(saveDialog(app)).toHaveCount(0);
     expect(await workerCount(app)).toBe(0);
     await expect(statusbar(app)).not.toContainText("Active handle");
   });
 
-  test("S10 Ctrl/Cmd+S still opens save from a focused number input", async ({ app }) => {
-    await fadeIn(app).focus();
+  test("S10 Ctrl/Cmd+S still opens save from a focused text field", async ({ app }) => {
+    const input = await gainValueField(app);
+    await input.focus();
     await app.keyboard.press("Control+s");
     await expect(saveDialog(app)).toBeVisible();
     await app.keyboard.press("Escape");
     await expect(saveDialog(app)).toHaveCount(0);
-    await fadeIn(app).focus();
+    // The value field closed when the dialog took focus: open it again.
+    await moduleCard(app, "Gain").getByRole("button", { name: "Gain value, type to set" }).click();
+    await moduleCard(app, "Gain").getByRole("textbox", { name: "Gain value" }).focus();
     await app.keyboard.press("Meta+s");
     await expect(saveDialog(app)).toBeVisible();
   });
@@ -705,7 +702,7 @@ test.describe("Studio, focused controls", () => {
     await app.keyboard.press("Control+a");
     await app.keyboard.type("s1f2 3e4 [x]");
     await expect(name).toHaveValue("s1f2 3e4 [x]");
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     expect(await workerCount(app)).toBe(0);
     await expect(saveDialog(app)).toBeVisible();

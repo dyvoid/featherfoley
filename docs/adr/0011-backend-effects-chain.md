@@ -136,3 +136,26 @@ Decided when the Studio moved onto the backend chain:
 4. **Pages over the tab they opened from.** Loop, Variations and Split open as before, over the
    Studio; Back (formerly "Back to edit") and Escape close them, and the tab behind is the one
    that was in front. The Create tab's three buttons and the 3 / 4 / 5 keys open them.
+
+## Chain model and UI (FX4a)
+
+1. **The chain document** is the trim, an ordered list of modules (type, version, enabled,
+   parameters in the backend's names) and the Output fader (`output_gain_db`, applied after
+   every module and not cached as a stage). Undo/redo covers all of it; edits of one control
+   within 600 ms are one step. Which module is selected and which cards are collapsed are view
+   state, not undone. A new chain is empty.
+2. **Generated cards.** The registry's parameter schema decides the control: numbers are knobs
+   (`DsKnob`, built from kit tokens since the kit has none; scales linear, log, or "quad" for fine
+   control near zero, used by fade times, now capped at 60 s), booleans switches, choices
+   segmented groups. The EQ keeps its graph card; its global switch is the module's on/off. The
+   e2e mock serves a committed snapshot of the registry (`web/e2e/fxModules.json`), and a pytest
+   fails when it drifts.
+3. **Modules.** Trim & Gain is split into Gain, Normalize, Soft clip, Fades and Reverse. DC remove
+   moves into a **Utility** module with polarity per channel, swap and stereo width (0% is mono).
+   A new EQ has only its Mid band on.
+4. **Output.** The list ends in a pinned Output row; the Output strip (fader, peak / RMS meter)
+   stays at the right end of the chain row. Without a module view (FX4b), the waveform always
+   shows the chain's result, and the clip threshold lines and fade curves are not drawn.
+5. **Edit / Create** are the kit's underline tabs, a level below the Library / Studio folder
+   tabs, in the same primary accent (selection is user intent); 1 / 2 pick them.
+6. **Reset** is double-click or Ctrl/Cmd+click on knobs, faders, EQ nodes and band sliders.
