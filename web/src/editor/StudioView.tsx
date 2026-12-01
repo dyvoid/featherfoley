@@ -778,7 +778,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
 
   // The module view (FX4b): with a module selected, the waveform shows its output, with its
-  // input as a faint outline, and its own overlays at its own scale.
+  // input drawn faintly behind it, and its own overlays at its own scale.
   const viewedModule = doc.modules.find((m) => m.id === selectedModule) ?? null;
   const moduleViewActive = Boolean(moduleView && viewedModule && moduleView.id === viewedModule.id);
   const viewChannels = useMemo(

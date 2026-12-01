@@ -293,7 +293,7 @@ test.describe("Studio chain", () => {
     await expect(card.getByRole("switch", { name: "Invert left" })).toBeEnabled();
   });
 
-  test("P14 selecting a module shows its output, its input as an outline, and a way back", async ({
+  test("P14 selecting a module shows its output, its input behind it, and a way back", async ({
     app,
   }) => {
     const wave = studioShell(app).locator(".sfx-editor-wave-canvas:visible");

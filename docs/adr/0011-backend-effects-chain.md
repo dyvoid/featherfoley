@@ -188,8 +188,8 @@ Decided when the Studio moved onto the backend chain:
    output and its input (the stage before it, or the trimmed source for the first module). A
    newer edit or selection drops the remaining view requests, so the server never supersedes
    one of the Studio's own.
-3. **The waveform shows the selected module's output** with its input as a faint outline where
-   they differ, and the overlays that are only exact there: the Clipper's threshold (at its
+3. **The waveform shows the selected module's output** with its input drawn faintly behind it
+   where it reaches further (filled columns, like trimmed-away audio), and the overlays that are only exact there: the Clipper's threshold (at its
    own scale) and the Fades module's curves. "Showing ... output" with a Chain output button
    marks it; Output selected (the default) shows the chain's result. Playback is always the
    result.
