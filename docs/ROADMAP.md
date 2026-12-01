@@ -26,6 +26,8 @@
 | **Studio FX4b: Module view** | Open | Selecting a module shows its output on the waveform with its input as a faint outline and its exact overlays (clip threshold, fade curves), a "Showing: …" label; the EQ's input spectrum is its real input; a backend render option to stop after a module | [ADR 0011](adr/0011-backend-effects-chain.md) |
 | **Studio FX5: Save / load chains** | Open | Chains as versioned JSON presets, migrated on load | [ADR 0011](adr/0011-backend-effects-chain.md) |
 | **Studio FX6: New effects** | Open | Backend modules from Pedalboard and/or native ffmpeg filters (dependency sign-off first), curated params, tail handling for length-changing effects | [ADR 0011](adr/0011-backend-effects-chain.md) |
+| **Bundle ffmpeg (no system dependency)** | Proposed | `uv sync` is enough: imageio-ffmpeg provides the ffmpeg executable (resolver: config override, else PATH, else bundled), tinytag + soundfile replace ffprobe for probing; `paths.ffmpeg` / `paths.ffprobe` stay as overrides. Needs dependency sign-off before any change | [ADR 0012](adr/0012-bundled-ffmpeg.md) |
+| **Desktop wrapper (optional)** | Open (roadmap) | A local window (Tauri or Electron) around the web UI, the server still reachable over LAN; the Python backend with CUDA torch as a sidecar (uv-managed on first run, or a frozen bundle). Separate, later decision | [ADR 0012](adr/0012-bundled-ffmpeg.md) |
 | **Studio: Batch apply chain** | Open (roadmap) | Apply a saved chain to a selection, folder or batch of files from the UI, CLI or MCP. Not scheduled | [ADR 0011](adr/0011-backend-effects-chain.md) |
 
 ---
