@@ -408,6 +408,25 @@ export const studioShell = (page: Page) => page.locator(".sfx-editor-shell:visib
 export const studioFront = (page: Page) =>
   studioShell(page).locator(".sfx-studio-sheet, .sfx-studio-base:not([inert])");
 
+/** The trim's IN field on the waveform (Keyboard Contract S21). */
+export function trimStartField(page: Page): Locator {
+  return studioShell(page).getByLabel("Trim start", { exact: true });
+}
+
+/** Move the trim's IN marker by typing a time into its field. */
+export async function setTrimStart(page: Page, ms: number): Promise<void> {
+  const field = trimStartField(page);
+  await field.click();
+  await field.fill(`${ms}ms`);
+  await field.press("Enter");
+}
+
+/** Open the Create tab and click one of its page buttons ("Create loop", ...). */
+export async function openFromCreate(page: Page, button: string): Promise<void> {
+  await studioShell(page).getByRole("tab", { name: "Create" }).click();
+  await studioShell(page).getByRole("button", { name: button }).click();
+}
+
 /** Wait until the Studio has no backend render pending (its stage is not aria-busy). */
 export async function renderSettled(page: Page): Promise<void> {
   await expect(studioShell(page).locator(".sfx-editor-stage-view[aria-busy]")).toHaveCount(0);

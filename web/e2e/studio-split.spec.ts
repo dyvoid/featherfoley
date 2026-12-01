@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import {
   expect,
   keydownPrevented,
+  openFromCreate,
   openStudio,
   saveCalls,
   studioShell,
@@ -18,7 +19,7 @@ const activePiece = (page: Page) => studioShell(page).locator(".sfx-split-row.ac
 /** Open the Split page by its button (P9 covers the Digit5 key). */
 async function openSplit(page: Page): Promise<void> {
   await openStudio(page);
-  await page.getByRole("button", { name: "Split at pauses" }).click();
+  await openFromCreate(page, "Split at pauses");
   await expect(studioShell(page)).toHaveAttribute("data-page", "split");
 }
 
@@ -145,7 +146,7 @@ test.describe("split page", () => {
 
 test("P10 Variations takes download as one zip by default", async ({ app }) => {
   await openStudio(app);
-  await app.getByRole("button", { name: "Create variations" }).click();
+  await openFromCreate(app, "Create variations");
   await expect(studioShell(app)).toHaveAttribute("data-page", "variations");
   await app.keyboard.press("g");
   await expect(app.getByRole("button", { name: "Download 6 files" })).toBeEnabled();

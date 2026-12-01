@@ -1628,6 +1628,27 @@ body.sfx-resizing-x {
   border-radius: 50%;
 }
 
+/* An editable marker time (IN / OUT): the pill frames a borderless text field. */
+.sfx-hud-field {
+  cursor: text;
+}
+
+.sfx-hud-field:focus-within {
+  border-color: var(--primary);
+}
+
+.sfx-hud-input {
+  width: 8ch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  outline: none;
+}
+
 .sfx-hud-pill.start .dot {
   background: var(--success-500);
 }
@@ -1925,6 +1946,15 @@ body.sfx-resizing-x {
   min-height: 0;
   max-height: 50vh;
   overflow-y: auto;
+}
+
+/* The Edit / Create panel keeps one height whatever is in it, so the waveform above does not
+   jump: the tallest module (Tone & EQ's graph) sets it. Over 50vh, or where a module wraps on
+   narrow windows, it scrolls. */
+.sfx-editor-rack.sfx-studio-panel {
+  flex: 0 0 auto;
+  height: 384px;
+  box-sizing: border-box;
 }
 
 .sfx-rack-grid {
@@ -2914,9 +2944,74 @@ button.ds-check:focus-visible {
   margin: var(--space-1) 0;
 }
 
-.sfx-module-tab .sfx-kbd,
-.sfx-create-btn .sfx-kbd {
+.sfx-module-tab .sfx-kbd {
   margin-right: 2px;
+}
+
+/* Create tab: one large button per page made from the edit. */
+.sfx-create-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sfx-gutter);
+  height: 100%;
+}
+
+.sfx-create-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  text-align: center;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.sfx-create-card:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--primary);
+}
+
+.sfx-create-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.sfx-create-card:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.sfx-create-card-icon {
+  color: var(--primary);
+}
+
+.sfx-create-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.sfx-create-card-desc {
+  max-width: 36ch;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+@media (max-width: 720px) {
+  .sfx-create-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Loop and Variations open as a sheet over the edit page, which stays in

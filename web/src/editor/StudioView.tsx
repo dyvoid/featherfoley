@@ -25,6 +25,7 @@ import {
   Sparkles,
   Square,
   Upload,
+  Wand2,
   X,
   ZoomIn,
   ZoomOut,
@@ -45,9 +46,11 @@ import {
   DEFAULT_SHAPER_SPEC,
   detectSilenceTrimMs,
   isShaperActive,
+  isTrimmed,
   ShaperSpec,
 } from "./audio/shaper";
 import { clipLevelOf, editChain } from "./fxChain";
+import { TimeField } from "./TimeField";
 import {
   bakeLoop,
   BakeMode,
@@ -189,6 +192,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const [page, setPage] = useState<StudioPage>("edit");
   const [editModule, setEditModule] = useState<EditModule>("shaper");
+  /** The panel under the waveform: the edit modules, or what to make from the edit. */
+  const [panelTab, setPanelTab] = useState<"edit" | "create">("edit");
 
   // Loop page state. The whole sound loops by default; nothing needs changing for that.
   const [loopStart, setLoopStart] = useState<number>(0);
@@ -331,7 +336,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const canSaveToLibrary = libraryRoots.length > 0;
   const onLoopPage = page === "loop";
-  const showCrop = page === "edit" && editModule === "shaper";
+  // The trim markers belong to the edit page, whichever module or tab is in front.
+  const showCrop = page === "edit";
   // The Loop page always previews the loop region on repeat.
   const loopAudition = onLoopPage;
   const fileLoopOn = page === "edit" && editLoop[editModule];
@@ -615,7 +621,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // the edited sound between them and the source, dimmed, outside. Kept while Loop or
   // Variations covers the edit page, which stays visible behind them.
   const trimViewChannels = useMemo(() => {
-    if (editModule !== "shaper" || !sourceChannels || !processedChannels || !processedRegion) {
+    if (!sourceChannels || !processedChannels || !processedRegion) {
       return null;
     }
     const [r0, r1] = processedRegion;
@@ -631,7 +637,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       }
       return out;
     });
-  }, [editModule, sourceChannels, processedChannels, processedRegion]);
+  }, [sourceChannels, processedChannels, processedRegion]);
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
   // re-registers the handler build on the newest position, not a stale one.
@@ -1824,6 +1830,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const eqActive = isEqActive(eq);
   const dirty =
     source.kind === "derived" ||
+    isTrimmed(shaper) ||
     shaperActive ||
     eqActive ||
     loopTouched ||
@@ -2110,11 +2117,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
         }
         case "Digit1":
           goToPage("edit");
+          setPanelTab("edit");
           setEditModule("shaper");
           break;
         case "Digit2":
           goToPage("edit");
+          setPanelTab("edit");
           setEditModule("eq");
+          break;
+        case "KeyC":
+          e.preventDefault();
+          goToPage("edit");
+          setPanelTab((t) => (t === "edit" ? "create" : "edit"));
           break;
         case "Digit3":
           goToPage("loop");
@@ -2163,7 +2177,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const totalDurationS = Math.max(0, totalSamples / sampleRate);
 
   const cropMarkers = useMemo(() => {
-    if (editModule !== "shaper" || !trimViewChannels) {
+    if (!trimViewChannels) {
       return null;
     }
     return {
@@ -2180,7 +2194,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
       fadesApplied: true,
     };
   }, [
-    editModule,
     trimViewChannels,
     shaper.fadeInMs,
     shaper.fadeOutMs,
@@ -2394,11 +2407,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
             type="button"
             onClick={() => goToPage("edit")}
             className="ds-btn ds-btn-secondary"
-            aria-label="Back to edit"
-            title="Back to the edit page; your settings here are kept (Esc)"
+            aria-label="Back"
+            title="Back; your settings here are kept (Esc)"
           >
             <ArrowLeft size={14} />
-            Back to edit
+            Back
             <kbd className="sfx-kbd">Esc</kbd>
           </button>
           <div className="sfx-divider-v" />
@@ -2436,7 +2449,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** The waveform stage of the edit page or the Loop sheet; only the page in front is live. */
   const renderStage = (stagePage: "edit" | "loop" | "split") => {
     const live = stagePage === page;
-    const crop = stagePage === "edit" && editModule === "shaper";
+    const crop = stagePage === "edit";
     const loopStage = stagePage === "loop";
     const splitStage = stagePage === "split";
     const activePiece = splitStage ? splitPlan.segments[splitActive] : undefined;
@@ -2448,19 +2461,51 @@ export const StudioView: React.FC<StudioViewProps> = ({
           <div className="sfx-editor-stage-bar">
             {crop ? (
               <div className="sfx-editor-stage-hud-left">
-                <span className="sfx-hud-pill start">
-                  <span className="dot" />
-                  IN <b>{(cropStartSamples / sampleRate).toFixed(3)}s</b>
-                </span>
-                <span className="sfx-hud-pill end">
-                  <span className="dot" />
-                  OUT <b>{(cropEndSamples / sampleRate).toFixed(3)}s</b>
-                </span>
+                <TimeField
+                  label="IN"
+                  ariaLabel="Trim start"
+                  tone="start"
+                  seconds={cropStartSamples / sampleRate}
+                  onCommit={(sec) =>
+                    updateCropPoints(Math.min(sec * sampleRate, cropEndSamples - 4), cropEndSamples)
+                  }
+                />
+                <TimeField
+                  label="OUT"
+                  ariaLabel="Trim end"
+                  tone="end"
+                  seconds={cropEndSamples / sampleRate}
+                  onCommit={(sec) =>
+                    updateCropPoints(cropStartSamples, Math.max(sec * sampleRate, cropStartSamples + 4))
+                  }
+                />
                 {cropEndSamples - cropStartSamples < rawTotalSamples && (
                   <span className="sfx-hud-pill">
                     Length <b>{totalDurationS.toFixed(3)}s</b> of{" "}
                     <b>{(rawTotalSamples / sampleRate).toFixed(3)}s</b>
                   </span>
+                )}
+                <button
+                  type="button"
+                  disabled={!sourceChannels}
+                  onClick={handleAutoTrimSilence}
+                  className="sfx-hud-btn"
+                  title="Trim leading and trailing silence below -50 dBFS"
+                >
+                  <Wand2 size={12} />
+                  Trim silence
+                </button>
+                {cropEndSamples - cropStartSamples < rawTotalSamples && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShaper((s) => ({ ...s, trimStartMs: 0, trimEndMs: 0 }))
+                    }
+                    className="sfx-hud-btn"
+                    title="Use the whole file again"
+                  >
+                    Full length
+                  </button>
                 )}
               </div>
             ) : splitStage ? (
@@ -2763,6 +2808,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               ]
             : []),
           { keys: "1 2", label: "Edit modules" },
+          { keys: "C", label: "Edit / Create" },
           { keys: "3 4 5", label: "Loop / Variations / Split" },
           { keys: "Ctrl+S", label: "Save" },
           { keys: "Alt+1", label: "Library" },
@@ -2775,7 +2821,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "S", label: "Test seam" },
           { keys: "[ ]", label: "Pick marker" },
           { keys: "← →", label: "Nudge (Shift: 10 ms)" },
-          { keys: "Esc", label: "Back to edit" },
+          { keys: "Esc", label: "Back" },
           { keys: "Ctrl+S", label: "Save" },
           { keys: "Scroll", label: "Zoom" },
         ]
@@ -2785,14 +2831,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "← →", label: "Pick piece" },
           { keys: "P", label: "Play piece" },
           { keys: "J", label: "Join next" },
-          { keys: "Esc", label: "Back to edit" },
+          { keys: "Esc", label: "Back" },
           { keys: "Ctrl+S", label: "Save" },
           { keys: "Scroll", label: "Zoom" },
         ]
       : [
           { keys: "Space", label: "Preview" },
           { keys: "G", label: "Generate" },
-          { keys: "Esc", label: "Back to edit" },
+          { keys: "Esc", label: "Back" },
           { keys: "Ctrl+S", label: "Save" },
         ];
 
@@ -2823,103 +2869,102 @@ export const StudioView: React.FC<StudioViewProps> = ({
           {editHeader}
           {renderStage("edit")}
           <div className="sfx-editor-module-row">
-            <div className="sfx-module-section">
-              <span className="ds-microlabel">Edit</span>
-              <div className="sfx-editor-module-tabs" role="tablist" aria-label="Edit modules">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={editModule === "shaper"}
-                  aria-label="Trim & Gain"
-                  title="Trim & Gain (1)"
-                  onClick={() => setEditModule("shaper")}
-                  className={`sfx-module-tab ${editModule === "shaper" ? "active" : ""}`}
-                >
-                  <kbd className="sfx-kbd">1</kbd>
-                  <Sliders size={14} />
-                  <span>Trim &amp; Gain</span>
-                  {shaperActive && <span className="sfx-module-dot on" />}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={editModule === "eq"}
-                  aria-label="Tone & EQ"
-                  title="Tone & EQ (2)"
-                  onClick={() => setEditModule("eq")}
-                  className={`sfx-module-tab ${editModule === "eq" ? "active" : ""}`}
-                >
-                  <kbd className="sfx-kbd">2</kbd>
-                  <Activity size={14} />
-                  <span>Tone &amp; EQ</span>
-                  {eqActive && <span className="sfx-module-dot on" />}
-                </button>
-              </div>
+            <div className="sfx-editor-module-tabs" role="tablist" aria-label="Studio panel">
               <button
                 type="button"
-                disabled={editModule === "shaper" ? !shaperActive : !eqActive}
-                onClick={() =>
-                  editModule === "shaper"
-                    ? setShaper(DEFAULT_SHAPER_SPEC)
-                    : setEq(DEFAULT_EQ_SPEC)
-                }
-                className="ds-btn ds-btn-ghost ds-btn-sm"
+                role="tab"
+                id="sfx-panel-tab-edit"
+                aria-controls="sfx-panel-edit"
+                aria-selected={panelTab === "edit"}
+                title="Edit the sound (C switches)"
+                onClick={() => setPanelTab("edit")}
+                className={`sfx-module-tab ${panelTab === "edit" ? "active" : ""}`}
               >
-                <RotateCcw size={12} />
-                {editModule === "shaper" ? "Reset Trim & Gain" : "Reset Tone & EQ"}
+                <Sliders size={14} />
+                <span>Edit</span>
+                {(shaperActive || eqActive) && <span className="sfx-module-dot on" />}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="sfx-panel-tab-create"
+                aria-controls="sfx-panel-create"
+                aria-selected={panelTab === "create"}
+                title="Make a loop, variations or pieces from the edited sound (C switches)"
+                onClick={() => setPanelTab("create")}
+                className={`sfx-module-tab ${panelTab === "create" ? "active" : ""}`}
+              >
+                <Sparkles size={14} />
+                <span>Create</span>
               </button>
             </div>
-            <div className="sfx-divider-v" />
-            <div className="sfx-module-section">
-              <span className="ds-microlabel">Create</span>
-              <button
-                type="button"
-                disabled={!processedChannels}
-                onClick={() => goToPage("loop")}
-                className="ds-btn ds-btn-secondary sfx-create-btn"
-                aria-label="Create loop"
-                title="Make a seamless loop from the edited sound (3)"
-              >
-                <kbd className="sfx-kbd">3</kbd>
-                <Repeat size={14} />
-                Loop
-              </button>
-              <button
-                type="button"
-                disabled={!processedChannels}
-                onClick={() => goToPage("variations")}
-                className="ds-btn ds-btn-secondary sfx-create-btn"
-                aria-label="Create variations"
-                title="Make round-robin takes from the edited sound (4)"
-              >
-                <kbd className="sfx-kbd">4</kbd>
-                <Dices size={14} />
-                Variations
-              </button>
-              <button
-                type="button"
-                disabled={!processedChannels}
-                onClick={() => goToPage("split")}
-                className="ds-btn ds-btn-secondary sfx-create-btn"
-                aria-label="Split at pauses"
-                title="Cut the edited sound into pieces at its pauses, e.g. a dialogue session (5)"
-              >
-                <kbd className="sfx-kbd">5</kbd>
-                <Scissors size={14} />
-                Split
-              </button>
-            </div>
+            {panelTab === "edit" && (
+              <>
+                <div className="sfx-divider-v" />
+                <div className="sfx-module-section">
+                  <div className="sfx-editor-module-tabs" role="tablist" aria-label="Edit modules">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={editModule === "shaper"}
+                      aria-label="Trim & Gain"
+                      title="Trim & Gain (1)"
+                      onClick={() => setEditModule("shaper")}
+                      className={`sfx-module-tab ${editModule === "shaper" ? "active" : ""}`}
+                    >
+                      <kbd className="sfx-kbd">1</kbd>
+                      <Sliders size={14} />
+                      <span>Trim &amp; Gain</span>
+                      {shaperActive && <span className="sfx-module-dot on" />}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={editModule === "eq"}
+                      aria-label="Tone & EQ"
+                      title="Tone & EQ (2)"
+                      onClick={() => setEditModule("eq")}
+                      className={`sfx-module-tab ${editModule === "eq" ? "active" : ""}`}
+                    >
+                      <kbd className="sfx-kbd">2</kbd>
+                      <Activity size={14} />
+                      <span>Tone &amp; EQ</span>
+                      {eqActive && <span className="sfx-module-dot on" />}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={editModule === "shaper" ? !shaperActive : !eqActive}
+                    onClick={() =>
+                      editModule === "shaper"
+                        ? setShaper((s) => ({
+                            ...DEFAULT_SHAPER_SPEC,
+                            trimStartMs: s.trimStartMs, // the trim is the waveform's, not the module's
+                            trimEndMs: s.trimEndMs,
+                          }))
+                        : setEq(DEFAULT_EQ_SPEC)
+                    }
+                    className="ds-btn ds-btn-ghost ds-btn-sm"
+                  >
+                    <RotateCcw size={12} />
+                    {editModule === "shaper" ? "Reset Trim & Gain" : "Reset Tone & EQ"}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
-          <div className="sfx-editor-rack">
+          {panelTab === "edit" ? (
+            <div
+              className="sfx-editor-rack sfx-studio-panel"
+              role="tabpanel"
+              id="sfx-panel-edit"
+              aria-labelledby="sfx-panel-tab-edit"
+            >
             {editModule === "shaper" && (
               <TrimGainPanels
                 shaper={shaper}
                 setShaper={setShaper}
-                rawTotalSamples={rawTotalSamples}
-                sampleRate={sampleRate}
                 totalDurationS={totalDurationS}
-                canAutoTrim={Boolean(sourceChannels)}
-                onAutoTrim={handleAutoTrimSilence}
               />
             )}
 
@@ -2935,7 +2980,63 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 getInputPosition={getEqInputPosition}
               />
             )}
-          </div>
+            </div>
+          ) : (
+            <div
+              className="sfx-editor-rack sfx-studio-panel"
+              role="tabpanel"
+              id="sfx-panel-create"
+              aria-labelledby="sfx-panel-tab-create"
+            >
+              <div className="sfx-create-grid">
+                {(
+                  [
+                    {
+                      page: "loop",
+                      key: "3",
+                      label: "Loop",
+                      aria: "Create loop",
+                      icon: <Repeat size={28} />,
+                      desc: "A seamless loop: pick or find the loop points, then crossfade the seam.",
+                    },
+                    {
+                      page: "variations",
+                      key: "4",
+                      label: "Variations",
+                      aria: "Create variations",
+                      icon: <Dices size={28} />,
+                      desc: "Round-robin takes with small changes in pitch, timing and tone.",
+                    },
+                    {
+                      page: "split",
+                      key: "5",
+                      label: "Split",
+                      aria: "Split at pauses",
+                      icon: <Scissors size={28} />,
+                      desc: "Cut a long recording, such as a dialogue session, into pieces at its pauses.",
+                    },
+                  ] as const
+                ).map((c) => (
+                  <button
+                    key={c.page}
+                    type="button"
+                    disabled={!processedChannels}
+                    onClick={() => goToPage(c.page)}
+                    className="sfx-create-card"
+                    aria-label={c.aria}
+                    title={`${c.label} (${c.key})`}
+                  >
+                    <span className="sfx-create-card-icon">{c.icon}</span>
+                    <span className="sfx-create-card-label">
+                      {c.label}
+                      <kbd className="sfx-kbd">{c.key}</kbd>
+                    </span>
+                    <span className="sfx-create-card-desc">{c.desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {page !== "edit" && (

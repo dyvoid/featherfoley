@@ -1,5 +1,4 @@
 import React from "react";
-import { Wand2 } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
 import { CLIP_MAX_REDUCTION_DB, ShaperSpec } from "../audio/shaper";
 import { LabelWithTip } from "./LabelWithTip";
@@ -7,13 +6,8 @@ import { LabelWithTip } from "./LabelWithTip";
 interface TrimGainPanelsProps {
   shaper: ShaperSpec;
   setShaper: React.Dispatch<React.SetStateAction<ShaperSpec>>;
-  /** Length of the untrimmed source, in samples. */
-  rawTotalSamples: number;
-  sampleRate: number;
   /** Length of the trimmed sound, in seconds. */
   totalDurationS: number;
-  canAutoTrim: boolean;
-  onAutoTrim: () => void;
 }
 
 type RangeProps = Omit<React.ComponentProps<typeof DsRange>, "value" | "onChange" | "children">;
@@ -36,107 +30,19 @@ const ReadoutRange: React.FC<
 export const TrimGainPanels: React.FC<TrimGainPanelsProps> = ({
   shaper,
   setShaper,
-  rawTotalSamples,
-  sampleRate,
   totalDurationS,
-  canAutoTrim,
-  onAutoTrim,
 }) => {
-  const rawMs = (rawTotalSamples / sampleRate) * 1000;
   const normalizing = shaper.normalizePeakDbfs !== null;
   const fadeMax = Math.min(10000, Math.max(100, Math.floor(totalDurationS * 500)));
   return (
     <div className="sfx-rack-grid sfx-rack-grid-4">
-      {/* Column 1: Trim, Phase & Direction */}
+      {/* Column 1: Phase & Direction (the trim is on the waveform: markers and IN / OUT) */}
       <section className="sfx-rack-card">
         <div className="sfx-rack-card-head">
-          <span className="ds-panel-title">Trim</span>
-          <button
-            type="button"
-            disabled={!canAutoTrim}
-            onClick={onAutoTrim}
-            className="ds-btn ds-btn-secondary ds-btn-sm"
-            title="Automatically detect and crop leading and trailing silence below -50 dBFS"
-          >
-            <Wand2 size={12} />
-            Auto-Trim Silence
-          </button>
+          <span className="ds-panel-title">Direction</span>
         </div>
 
         <div className="sfx-rack-fields">
-          <div className="sfx-rack-row">
-            <LabelWithTip
-              label="Trim Start (ms)"
-              tip="Crops audio from the beginning of the file. You can also drag the green IN handle directly on the waveform."
-            />
-            <div className="sfx-rack-control-inline">
-              <DsRange
-                aria-label="Trim Start (ms)"
-                min={0}
-                max={Math.max(100, Math.floor(rawMs - shaper.trimEndMs - 20))}
-                step={5}
-                value={shaper.trimStartMs}
-                onChange={(e) =>
-                  setShaper((s) => ({
-                    ...s,
-                    trimStartMs: Math.max(0, Number(e.target.value)),
-                  }))
-                }
-              />
-              <input
-                aria-label="Trim Start (ms) value"
-                type="number"
-                min={0}
-                max={Math.floor(rawMs)}
-                step={10}
-                value={shaper.trimStartMs}
-                onChange={(e) =>
-                  setShaper((s) => ({
-                    ...s,
-                    trimStartMs: Math.max(0, Number(e.target.value) || 0),
-                  }))
-                }
-                className="sfx-num-input ds-tnum"
-              />
-            </div>
-          </div>
-
-          <div className="sfx-rack-row">
-            <LabelWithTip
-              label="Trim End (ms)"
-              tip="Crops audio from the end of the file. You can also drag the red OUT handle directly on the waveform."
-            />
-            <div className="sfx-rack-control-inline">
-              <DsRange
-                aria-label="Trim End (ms)"
-                min={0}
-                max={Math.max(100, Math.floor(rawMs - shaper.trimStartMs - 20))}
-                step={5}
-                value={shaper.trimEndMs}
-                onChange={(e) =>
-                  setShaper((s) => ({
-                    ...s,
-                    trimEndMs: Math.max(0, Number(e.target.value)),
-                  }))
-                }
-              />
-              <input
-                aria-label="Trim End (ms) value"
-                type="number"
-                min={0}
-                max={Math.floor(rawMs)}
-                step={10}
-                value={shaper.trimEndMs}
-                onChange={(e) =>
-                  setShaper((s) => ({
-                    ...s,
-                    trimEndMs: Math.max(0, Number(e.target.value) || 0),
-                  }))
-                }
-                className="sfx-num-input ds-tnum"
-              />
-            </div>
-          </div>
           <div className="sfx-rack-row">
             <LabelWithTip
               label="Phase &amp; Direction"

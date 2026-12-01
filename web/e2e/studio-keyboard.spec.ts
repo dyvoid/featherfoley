@@ -20,8 +20,14 @@ import {
 } from "./fixtures";
 
 const tab = (page: Page, name: string) => page.getByRole("tab", { name });
-const trimStart = (page: Page) => page.getByLabel("Trim Start (ms) value");
-const trimEnd = (page: Page) => page.getByLabel("Trim End (ms) value");
+// The trim markers' IN / OUT fields (S21); the mocked file is 10 s long.
+const trimStart = (page: Page) => page.getByLabel("Trim start", { exact: true });
+const trimEnd = (page: Page) => page.getByLabel("Trim end", { exact: true });
+/** The IN field's text for a start trim of `ms`. */
+const atMs = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
+/** The OUT field's text for `ms` trimmed off the 10 s file's end. */
+const outMs = (ms: number) => atMs(10_000 - ms);
+const fadeIn = (page: Page) => page.getByLabel("Fade-In (ms) value");
 const timeNow = (page: Page) => studioFront(page).locator(".sfx-tp-time span").first();
 const snapCheckbox = (page: Page) => page.getByRole("checkbox", { name: /Snap markers/ });
 const outputGain = (page: Page) => page.getByLabel("Output Gain (dB)", { exact: true });
@@ -109,6 +115,58 @@ test.describe("Studio, nothing focused", () => {
     await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
   });
 
+  test("S2 Digit1/2 show the Edit tab; Digit3-5 open a page over the tab in front", async ({ app }) => {
+    await app.keyboard.press("c");
+    await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
+    await app.keyboard.press("Digit4");
+    await expect(studioShell(app)).toHaveAttribute("data-page", "variations");
+    await app.keyboard.press("Escape");
+    await expect(tab(app, "Create"), "Back shows the tab it opened over").toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await app.keyboard.press("Digit2");
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(app, "Tone & EQ")).toHaveAttribute("aria-selected", "true");
+    await app.keyboard.press("Digit3");
+    await studioShell(app).getByRole("button", { name: "Back", exact: true }).click();
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("S20 C switches between the Edit and Create tabs; from a page it closes it first", async ({
+    app,
+  }) => {
+    const create = studioShell(app).getByRole("button", { name: "Create loop" });
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
+    await expect(create).toHaveCount(0);
+    expect(await keydownPrevented(app, { code: "KeyC", key: "c" })).toBe(true);
+    await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
+    await expect(create).toBeVisible();
+    await app.keyboard.press("c");
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
+
+    await app.keyboard.press("Digit5");
+    await expect(studioShell(app)).toHaveAttribute("data-page", "split");
+    await app.keyboard.press("c");
+    await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
+    await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
+
+    // A click on the tab does the same; held C does not keep switching.
+    await tab(app, "Edit").click();
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
+    await holdKey(app, "KeyC", 4);
+    await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("P6 the Create tab's buttons open the pages", async ({ app }) => {
+    await tab(app, "Create").click();
+    await studioShell(app).getByRole("button", { name: "Create variations" }).click();
+    await expect(studioShell(app)).toHaveAttribute("data-page", "variations");
+    await app.keyboard.press("Escape");
+    await studioShell(app).getByRole("button", { name: "Split at pauses" }).click();
+    await expect(studioShell(app)).toHaveAttribute("data-page", "split");
+  });
+
   test("S3 [ and ] select the start and end marker (crop handles in Trim & Gain)", async ({
     app,
   }) => {
@@ -125,26 +183,26 @@ test.describe("Studio, nothing focused", () => {
   });
 
   test("S4 arrows nudge the active marker 1 ms, Shift 10 ms", async ({ app }) => {
-    await expect(trimStart(app)).toHaveValue("0");
+    await expect(trimStart(app)).toHaveValue(atMs(0));
     await app.keyboard.press("ArrowRight");
-    await expect(trimStart(app)).toHaveValue("1");
+    await expect(trimStart(app)).toHaveValue(atMs(1));
     await app.keyboard.press("Shift+ArrowRight");
-    await expect(trimStart(app)).toHaveValue("11");
+    await expect(trimStart(app)).toHaveValue(atMs(11));
     await app.keyboard.press("ArrowLeft");
-    await expect(trimStart(app)).toHaveValue("10");
+    await expect(trimStart(app)).toHaveValue(atMs(10));
     await app.keyboard.press("Shift+ArrowLeft");
-    await expect(trimStart(app)).toHaveValue("0");
+    await expect(trimStart(app)).toHaveValue(atMs(0));
 
     // The end marker: moving it left trims more off the end.
     await app.keyboard.press("BracketRight");
-    await expect(trimEnd(app)).toHaveValue("0");
+    await expect(trimEnd(app)).toHaveValue(outMs(0));
     await app.keyboard.press("ArrowLeft");
-    await expect(trimEnd(app)).toHaveValue("1");
+    await expect(trimEnd(app)).toHaveValue(outMs(1));
     await app.keyboard.press("Shift+ArrowLeft");
-    await expect(trimEnd(app)).toHaveValue("11");
+    await expect(trimEnd(app)).toHaveValue(outMs(11));
     await app.keyboard.press("ArrowRight");
-    await expect(trimEnd(app)).toHaveValue("10");
-    await expect(trimStart(app), "the start marker was not touched").toHaveValue("0");
+    await expect(trimEnd(app)).toHaveValue(outMs(10));
+    await expect(trimStart(app), "the start marker was not touched").toHaveValue(atMs(0));
   });
 
   test("S4 nudging the loop markers in Seamless Loop shows the new position", async ({ app }) => {
@@ -162,11 +220,11 @@ test.describe("Studio, nothing focused", () => {
 
   test("S4 auto-repeat keeps nudging", async ({ app }) => {
     await holdKey(app, "ArrowRight", 6);
-    await expect(trimStart(app)).toHaveValue("6");
+    await expect(trimStart(app)).toHaveValue(atMs(6));
     await app.keyboard.down("Shift");
     await holdKey(app, "ArrowRight", 3);
     await app.keyboard.up("Shift");
-    await expect(trimStart(app)).toHaveValue("36");
+    await expect(trimStart(app)).toHaveValue(atMs(36));
   });
 
   test("S6 S auditions the loop seam", async ({ app }) => {
@@ -193,15 +251,29 @@ test.describe("Studio, nothing focused", () => {
     await expect(testSeam).toBeVisible();
   });
 
-  test("S3/S4/S6 marker keys and F do nothing in modules without markers", async ({ app }) => {
-    for (const digit of ["Digit2", "Digit4"]) {
-      await app.keyboard.press(digit);
-      for (const code of ["BracketLeft", "ArrowRight", "KeyF"]) {
-        expect(await keydownPrevented(app, { code, key: code === "KeyF" ? "f" : code })).toBe(false);
-      }
-      await expect(statusbar(app)).not.toContainText(/find loops/i);
-      await expect(statusbar(app)).not.toContainText(/nudge/i);
+  test("S3/S4/S6 marker keys and F do nothing on the Variations page; F not on the edit page", async ({
+    app,
+  }) => {
+    await app.keyboard.press("Digit4");
+    for (const code of ["BracketLeft", "ArrowRight", "KeyF"]) {
+      expect(await keydownPrevented(app, { code, key: code === "KeyF" ? "f" : code })).toBe(false);
     }
+    await expect(statusbar(app)).not.toContainText(/find loops/i);
+    await expect(statusbar(app)).not.toContainText(/nudge/i);
+    await app.keyboard.press("Escape");
+    await app.keyboard.press("Digit2");
+    expect(await keydownPrevented(app, { code: "KeyF", key: "f" })).toBe(false);
+    await expect(statusbar(app)).not.toContainText(/find loops/i);
+  });
+
+  test("S3/S4 the trim markers work in Tone & EQ and on the Create tab too", async ({ app }) => {
+    await app.keyboard.press("Digit2");
+    await app.keyboard.press("Shift+ArrowRight");
+    await expect(trimStart(app)).toHaveValue(atMs(10));
+    await app.keyboard.press("c");
+    await app.keyboard.press("BracketRight");
+    await app.keyboard.press("ArrowLeft");
+    await expect(trimEnd(app)).toHaveValue(outMs(1));
   });
 
   test("S6 F runs the loop search", async ({ app }) => {
@@ -259,7 +331,7 @@ test.describe("Studio, nothing focused", () => {
     }
     // And nothing happened.
     await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
-    await expect(trimStart(app)).toHaveValue("0");
+    await expect(trimStart(app)).toHaveValue(atMs(0));
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await expect(saveDialog(app)).toHaveCount(0);
     expect(await workerCount(app)).toBe(0);
@@ -269,7 +341,7 @@ test.describe("Studio, nothing focused", () => {
     await app.keyboard.press("Alt+ArrowRight");
     await app.keyboard.press("Meta+ArrowLeft");
     await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
-    await expect(trimStart(app)).toHaveValue("0");
+    await expect(trimStart(app)).toHaveValue(atMs(0));
     await expect(studioShell(app)).toBeVisible();
   });
 
@@ -457,20 +529,73 @@ test.describe("Studio, focused controls", () => {
     await app.keyboard.press("PageDown");
     expect(await value()).toBe(min);
 
-    await expect(trimStart(app), "no marker nudge").toHaveValue("0");
-    await expect(trimEnd(app), "no marker nudge").toHaveValue("0");
+    await expect(trimStart(app), "no marker nudge").toHaveValue(atMs(0));
+    await expect(trimEnd(app), "no marker nudge").toHaveValue(outMs(0));
     await expect(studioPlayButton(app), "Home must not restart/play").not.toHaveClass(/playing/);
     await expect(gain).toBeFocused();
   });
 
-  test("S7 arrows on the trim slider move only that slider", async ({ app }) => {
-    const slider = app.getByLabel("Trim Start (ms)", { exact: true });
-    await slider.focus();
-    await app.keyboard.press("ArrowRight");
-    await expect(trimStart(app)).toHaveValue("5"); // slider step is 5, not a 1 ms marker nudge
-    await app.keyboard.press("Shift+ArrowRight");
-    await expect(trimStart(app)).toHaveValue("10"); // native slider ignores Shift; still 5 ms/step
-    await expect(trimEnd(app)).toHaveValue("0");
+  test("S21 the IN / OUT fields take a typed time on Enter or blur; Escape and junk revert", async ({
+    app,
+  }) => {
+    const start = trimStart(app);
+    await start.click();
+    await countWorkers(app);
+    await app.keyboard.press("Control+a");
+    await app.keyboard.type("1.25");
+    await app.keyboard.press("Enter");
+    await expect(start).toHaveValue("1.250s");
+    await expect(start).not.toBeFocused();
+
+    const end = trimEnd(app);
+    await end.click();
+    await app.keyboard.press("Control+a");
+    await app.keyboard.type("9000ms");
+    await app.keyboard.press("Tab"); // blur commits too
+    await expect(end).toHaveValue("9.000s");
+
+    await start.click();
+    await app.keyboard.press("Control+a");
+    await app.keyboard.type("2");
+    await app.keyboard.press("Escape");
+    await expect(start).toHaveValue("1.250s");
+    await expect(start).not.toBeFocused();
+
+    await start.click();
+    await app.keyboard.press("Control+a");
+    await app.keyboard.type("soon");
+    await app.keyboard.press("Enter");
+    await expect(start).toHaveValue("1.250s");
+
+    // Clamped: IN can't pass OUT, OUT can't pass the end of the file.
+    await start.click();
+    await app.keyboard.press("Control+a");
+    await app.keyboard.type("50");
+    await app.keyboard.press("Enter");
+    // Stopped just before OUT (4 samples; both read 9.000s at ms precision).
+    expect(Number((await start.inputValue()).replace("s", ""))).toBeLessThanOrEqual(9);
+    await expect(end).toHaveValue("9.000s");
+    await end.click();
+    await app.keyboard.press("Control+a");
+    await app.keyboard.type("99");
+    await app.keyboard.press("Enter");
+    await expect(end).toHaveValue("10.000s");
+    // Typing never fired shortcuts (S10).
+    expect(await workerCount(app)).toBe(0);
+    await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
+  });
+
+  test("S21 Trim silence and Full length sit beside the IN / OUT fields", async ({ app }) => {
+    const full = studioShell(app).getByRole("button", { name: "Full length" });
+    await expect(full).toHaveCount(0);
+    await trimStart(app).click();
+    await app.keyboard.press("Control+a");
+    await app.keyboard.type("2");
+    await app.keyboard.press("Enter");
+    await full.click();
+    await expect(trimStart(app)).toHaveValue(atMs(0));
+    await expect(full).toHaveCount(0);
+    await expect(studioShell(app).getByRole("button", { name: "Trim silence" })).toBeEnabled();
   });
 
   test("S8 on a focused slider Space, Digit1-4 and Ctrl/Cmd+S still work", async ({ app }) => {
@@ -541,7 +666,7 @@ test.describe("Studio, focused controls", () => {
   test("S10 typing digits and letters in a number input types them without shortcuts", async ({
     app,
   }) => {
-    const input = trimStart(app);
+    const input = fadeIn(app);
     await input.focus();
     await app.keyboard.press("Control+a");
     await countWorkers(app);
@@ -560,12 +685,12 @@ test.describe("Studio, focused controls", () => {
   });
 
   test("S10 Ctrl/Cmd+S still opens save from a focused number input", async ({ app }) => {
-    await trimStart(app).focus();
+    await fadeIn(app).focus();
     await app.keyboard.press("Control+s");
     await expect(saveDialog(app)).toBeVisible();
     await app.keyboard.press("Escape");
     await expect(saveDialog(app)).toHaveCount(0);
-    await trimStart(app).focus();
+    await fadeIn(app).focus();
     await app.keyboard.press("Meta+s");
     await expect(saveDialog(app)).toBeVisible();
   });

@@ -67,8 +67,9 @@ so real-time feel exists only for short sounds now. LAN round trips were not mea
    sources); renders take the source and the chain and return planar float32, or int16 scaled to
    the render's peak (half the bytes, levels above full scale kept) for slow links; a newer render
    for the same source supersedes the older one.
-8. **Studio layout.** A vertical tab rail left of the panel switches Edit and Create. The waveform
-   and the panel below it have fixed heights. Edit holds the module list on the left and the
+8. **Studio layout.** Edit | Create tabs sit at the left of the row above the panel (see Layout
+   shell below for why not a vertical rail); the rest of that row is the tab's toolbar. The panel
+   under the waveform has a fixed height. Edit holds the module list on the left and the
    horizontally scrolling chain; Create holds three large buttons that open the Loop, Variations
    and Split overlays.
 9. **Undo/redo** covers chain operations (add, remove, reorder, enable) and parameter changes, a
@@ -116,3 +117,22 @@ Decided when the Studio moved onto the backend chain:
 6. **Variations keeps a client filter.** Its per-take tone EQ runs in the browser after pitch and
    time-stretch (`audio/eq.ts` `applyEq`, the same biquads the EQ graph draws), so takes need no
    uploads. The client chain itself (`dspChain.ts`, `clipper.ts`) is removed.
+
+## Layout shell (FX3)
+
+1. **Horizontal Edit | Create tabs, not a vertical rail.** The row above the panel (today's
+   module switch, Reset, and the Create buttons) stays anyway, so tabs at its left cost no extra
+   height, while a rail would take width beside the chain's module list. The rest of the row is
+   the tab's toolbar: the module switch and Reset now, chain actions (add module, save / load)
+   later. `C` switches tabs (Keyboard Contract S20).
+2. **Fixed panel height: 384 px**, the tallest panel (Tone & EQ's graph) measured at 1280-1920 px
+   wide; Trim & Gain needs 222-243 px (436 px where its cards wrap, at 1280 px). The waveform
+   takes the remaining height. The existing 50vh cap still applies, and the panel scrolls beyond
+   it, so short windows keep a usable waveform.
+3. **Trim is the waveform's.** The IN / OUT markers show on the edit page whichever module or
+   tab is in front; their times are editable fields in the stage bar (S21), with Trim silence and
+   Full length beside them. The Trim & Gain card loses its trim sliders, and its Reset leaves the
+   trim alone. The module keeps its name until the chain replaces it (FX4).
+4. **Pages over the tab they opened from.** Loop, Variations and Split open as before, over the
+   Studio; Back (formerly "Back to edit") and Escape close them, and the tab behind is the one
+   that was in front. The Create tab's three buttons and the 3 / 4 / 5 keys open them.
