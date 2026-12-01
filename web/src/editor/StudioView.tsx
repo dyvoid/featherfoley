@@ -304,6 +304,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [processedRegion, setProcessedRegion] = useState<[number, number] | null>(null);
   /** What each module reported in the last render (levels, clip threshold, stereo), by id. */
   const [renderInfo, setRenderInfo] = useState<Record<string, FxModuleInfo>>({});
+  /**
+   * The module view: the selected module's output and its input (the output of everything
+   * before it), over the trimmed region, for the waveform. Null with Output selected.
+   */
+  const [moduleView, setModuleView] = useState<{
+    id: string;
+    out: Float32Array[];
+    input: Float32Array[];
+    info: FxModuleInfo | undefined;
+    region: [number, number];
+  } | null>(null);
   /** A backend render of the edit is queued or running. */
   const [rendering, setRendering] = useState<boolean>(false);
   const [bakedChannels, setBakedChannels] = useState<Float32Array[] | null>(
@@ -529,13 +540,32 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [sourceChannels, doc, sampleRate]
   );
   const editKey = editSpec ? JSON.stringify(editSpec) : "";
+  /** One request at a time: the chain's output first, then the module view's two stages. */
+  type ViewJob = {
+    seq: number;
+    id: string;
+    out: FxChainSpec;
+    /** The stage before the module, or null when it is the first (the trimmed source). */
+    input: FxChainSpec | null;
+    region: [number, number];
+  };
   const renderJobs = useRef<{
     busy: boolean;
     next: { seq: number; chain: FxChainSpec; doc: ChainDoc } | null;
+    viewNext: ViewJob | null;
     seq: number;
     applied: number;
+    viewSeq: number;
     controller: AbortController;
-  }>({ busy: false, next: null, seq: 0, applied: 0, controller: new AbortController() });
+  }>({
+    busy: false,
+    next: null,
+    viewNext: null,
+    seq: 0,
+    applied: 0,
+    viewSeq: 0,
+    controller: new AbortController(),
+  });
   useEffect(() => {
     // Made on mount (not with the ref) so a remount after StrictMode's cleanup can render.
     const controller = new AbortController();
@@ -592,10 +622,48 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const jobs = renderJobs.current;
     const session = fxRef.current;
     const job = jobs.next;
-    if (jobs.busy || !job || !session || !sourceChannels) {
-      if (!jobs.busy && !job) {
+    if (jobs.busy || !session || !sourceChannels) {
+      return;
+    }
+    if (!job) {
+      const view = jobs.viewNext;
+      if (!view) {
         setRendering(false);
+        return;
       }
+      jobs.viewNext = null;
+      jobs.busy = true;
+      const stale = () => jobs.next !== null || jobs.viewNext !== null || view.seq !== jobs.viewSeq;
+      const slice = () => sourceChannels.map((ch) => ch.slice(view.region[0], view.region[1]));
+      (async () => {
+        const out = await session.render(view.out, jobs.controller.signal);
+        if (stale()) {
+          return;
+        }
+        const input = view.input
+          ? (await session.render(view.input, jobs.controller.signal)).channels
+          : slice();
+        if (stale()) {
+          return;
+        }
+        setModuleView({
+          id: view.id,
+          out: out.channels,
+          input,
+          info: out.info[view.id],
+          region: view.region,
+        });
+      })()
+        .catch((err) => {
+          if (jobs.controller.signal.aborted || err instanceof FxSuperseded) {
+            return;
+          }
+          reportError(`Render failed: ${err instanceof Error ? err.message : String(err)}`);
+        })
+        .finally(() => {
+          jobs.busy = false;
+          pumpRenders();
+        });
       return;
     }
     jobs.next = null;
@@ -647,6 +715,33 @@ export const StudioView: React.FC<StudioViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editKey, sourceChannels, pumpRenders, applyRender]);
 
+  // The module view follows the selection: with a module selected, its output and its input
+  // are rendered after the chain's output (both stages are usually in the backend's cache).
+  useEffect(() => {
+    const jobs = renderJobs.current;
+    const seq = ++jobs.viewSeq;
+    const at = doc.modules.findIndex((m) => m.id === selectedModule);
+    if (!sourceChannels || sourceChannels.length === 0 || !editSpec || at < 0) {
+      jobs.viewNext = null;
+      setModuleView(null);
+      return;
+    }
+    const frames = sourceChannels[0].length;
+    const region: [number, number] = editSpec.region ?? [0, frames];
+    const prev = at > 0 ? doc.modules[at - 1].id : null;
+    jobs.viewNext = {
+      seq,
+      id: selectedModule,
+      out: { ...editSpec, stop_after: selectedModule },
+      input: prev ? { ...editSpec, stop_after: prev } : null,
+      region,
+    };
+    setRendering(true);
+    pumpRenders();
+    // editKey stands for editSpec and doc's modules.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editKey, selectedModule, sourceChannels, pumpRenders]);
+
   const rawTotalSamples = sourceChannels?.[0]?.length ?? 0;
   const [cropStartSamples, cropEndSamples] = useMemo(
     () => trimRegion(doc.trim, sampleRate, rawTotalSamples),
@@ -656,24 +751,51 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // In Trim & Gain the waveform shows the whole source so the IN/OUT handles can be dragged:
   // the edited sound between them and the source, dimmed, outside. Kept while Loop or
   // Variations covers the edit page, which stays visible behind them.
-  const trimViewChannels = useMemo(() => {
-    if (!sourceChannels || !processedChannels || !processedRegion) {
-      return null;
-    }
-    const [r0, r1] = processedRegion;
-    const len = sourceChannels[0]?.length ?? 0;
-    if (r0 === 0 && r1 === len) {
-      return processedChannels;
-    }
-    return sourceChannels.map((ch, c) => {
-      const out = new Float32Array(ch);
-      const edited = processedChannels[c];
-      if (edited) {
-        out.set(edited.subarray(0, Math.max(0, Math.min(edited.length, len - r0))), r0);
+  const placeInSource = useCallback(
+    (edited: Float32Array[] | null, region: [number, number] | null): Float32Array[] | null => {
+      if (!sourceChannels || !edited || !region) {
+        return null;
       }
-      return out;
-    });
-  }, [sourceChannels, processedChannels, processedRegion]);
+      const [r0, r1] = region;
+      const len = sourceChannels[0]?.length ?? 0;
+      if (r0 === 0 && r1 === len) {
+        return edited;
+      }
+      return sourceChannels.map((ch, c) => {
+        const out = new Float32Array(ch);
+        const e = edited[c];
+        if (e) {
+          out.set(e.subarray(0, Math.max(0, Math.min(e.length, len - r0))), r0);
+        }
+        return out;
+      });
+    },
+    [sourceChannels]
+  );
+  const trimViewChannels = useMemo(
+    () => placeInSource(processedChannels, processedRegion),
+    [placeInSource, processedChannels, processedRegion]
+  );
+
+  // The module view (FX4b): with a module selected, the waveform shows its output, with its
+  // input as a faint outline, and its own overlays at its own scale.
+  const viewedModule = doc.modules.find((m) => m.id === selectedModule) ?? null;
+  const moduleViewActive = Boolean(moduleView && viewedModule && moduleView.id === viewedModule.id);
+  const viewChannels = useMemo(
+    () => (moduleViewActive && moduleView ? placeInSource(moduleView.out, moduleView.region) : null),
+    [moduleViewActive, moduleView, placeInSource]
+  );
+  const viewGhost = useMemo(
+    () =>
+      moduleViewActive && moduleView ? placeInSource(moduleView.input, moduleView.region) : null,
+    [moduleViewActive, moduleView, placeInSource]
+  );
+  const viewClipLevel =
+    moduleViewActive && viewedModule?.type === "clipper" && viewedModule.enabled
+      ? moduleView?.info?.threshold ?? null
+      : null;
+  const viewFades =
+    moduleViewActive && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
   // re-registers the handler build on the newest position, not a stale one.
@@ -685,19 +807,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
     loopEnd,
   };
 
-  // Where the playhead is in the source, for an EQ's live input spectrum: `reversed` when an
-  // odd number of Reverse modules before it flip the sound. Null when not playing.
-  const eqInputPosition = useCallback((reversed: boolean): number | null => {
-    const tp = transportRef.current;
-    const p = tp?.playheadSamples() ?? null;
-    if (!tp || p === null) {
-      return null;
-    }
-    const inEdit = tp.mode === "loop" ? markersRef.current.loopStart + p : p;
-    return reversed
-      ? markersRef.current.cropOut - 1 - inEdit
-      : markersRef.current.cropIn + inEdit;
-  }, []);
+  // Where the playhead is in an EQ's input, for its live input spectrum: `reversed` when an
+  // odd number of Reverse modules flip the sound on the way to the output. Null when stopped.
+  const eqInputPosition = useCallback(
+    (reversed: boolean, inRegion: boolean): number | null => {
+      const tp = transportRef.current;
+      const p = tp?.playheadSamples() ?? null;
+      if (!tp || p === null) {
+        return null;
+      }
+      const inEdit = tp.mode === "loop" ? markersRef.current.loopStart + p : p;
+      const { cropIn, cropOut } = markersRef.current;
+      // In the trimmed region's frame (the module view's input) or in the source's.
+      const base = inRegion ? 0 : cropIn;
+      const end = inRegion ? cropOut - cropIn : cropOut;
+      return reversed ? end - 1 - inEdit : base + inEdit;
+    },
+    []
+  );
 
   /** Move the trim markers; drags and nudges in quick succession are one undo step. */
   const updateCropPoints = useCallback(
@@ -2229,12 +2356,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
       fadeAtHead: false,
       startLabel: "IN",
       endLabel: "OUT",
-      fadeInSamples: 0,
-      fadeOutSamples: 0,
+      // Fade curves are drawn for a selected Fades module, on its own output.
+      fadeInSamples: viewFades
+        ? Math.round((Number(viewFades.params.fade_in_ms ?? 0) / 1000) * sampleRate)
+        : 0,
+      fadeOutSamples: viewFades
+        ? Math.round((Number(viewFades.params.fade_out_ms ?? 0) / 1000) * sampleRate)
+        : 0,
+      curve: (viewFades?.params.curve as FadeCurve | undefined) ?? "cosine",
       silenceOutside: true,
       fadesApplied: true,
     };
   }, [
+    viewFades,
     trimViewChannels,
     sampleRate,
     cropStartSamples,
@@ -2564,6 +2698,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
             )}
 
             <div className="sfx-editor-stage-hud-right">
+              {crop && moduleViewActive && viewedModule && (
+                <span className="sfx-hud-pill sfx-view-pill" role="status">
+                  Showing{" "}
+                  <b>
+                    {moduleDefs?.find((d) => d.type === viewedModule.type)?.label ??
+                      viewedModule.type}
+                  </b>
+                  {viewedModule.enabled ? " output" : " (bypassed)"}
+                  <button
+                    type="button"
+                    className="sfx-hud-btn sfx-view-pill-btn"
+                    title="Show the whole chain's result (Escape in the module list)"
+                    onClick={() => setSelectedModule(OUTPUT_ID)}
+                  >
+                    Chain output
+                  </button>
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => waveRef.current?.zoomByFactor(0.6)}
@@ -2632,7 +2784,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
             <EditorWaveform
               ref={live ? waveRef : undefined}
-              channels={crop ? trimViewChannels : processedChannels}
+              channels={crop ? viewChannels ?? trimViewChannels : processedChannels}
+              ghost={crop ? viewGhost : null}
+              clipLevel={crop ? viewClipLevel : null}
               sampleRate={sampleRate}
               loop={crop ? cropMarkers : loopStage ? loopRegionMarkers : null}
               activeMarker={activeMarker}
@@ -2869,8 +3023,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     const spec = eqSpecFromParams(m.params, m.enabled);
     const at = doc.modules.findIndex((x) => x.id === m.id);
-    const reversed =
-      doc.modules.slice(0, at).filter((x) => x.enabled && x.type === "reverse").length % 2 === 1;
+    const flips = (mods: ChainModule[]) =>
+      mods.filter((x) => x.enabled && x.type === "reverse").length % 2 === 1;
+    // Its real input when selected (the module view); otherwise the trimmed source. Playback is
+    // the chain's output, so the playhead maps back through the Reverse modules in between.
+    const viewed = moduleViewActive && moduleView?.id === m.id ? moduleView : null;
+    const reversed = viewed ? flips(doc.modules.slice(at + 1)) : flips(doc.modules);
     const setEq = (next: EqSpec | ((s: EqSpec) => EqSpec)) => {
       const cur = docRef.current.modules.find((x) => x.id === m.id);
       if (!cur) {
@@ -2889,11 +3047,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
         eq={spec}
         setEq={setEq}
         sampleRate={sampleRate}
-        inputChannels={sourceChannels}
-        inputStart={cropStartSamples}
-        inputEnd={cropEndSamples}
+        inputChannels={viewed ? viewed.input : sourceChannels}
+        inputStart={viewed ? 0 : cropStartSamples}
+        inputEnd={viewed ? viewed.input[0]?.length ?? 0 : cropEndSamples}
         isPlaying={isPlaying}
-        getInputPosition={() => eqInputPosition(reversed)}
+        getInputPosition={() => eqInputPosition(reversed, viewed !== null)}
       />
     );
   };

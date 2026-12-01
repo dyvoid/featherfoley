@@ -179,3 +179,20 @@ Decided when the Studio moved onto the backend chain:
    chain's scrolling cards cannot clip them; a pytest requires a description on every
    parameter of the generated-card modules.
 
+## Module view (FX4b)
+
+1. **Stage renders.** `ChainSpec.stop_after` renders through one module (its output; a bypassed
+   module's output is its input) without the output fader. The stages come from the cache the
+   full render filled, so a module view costs transfers, not processing.
+2. **One request at a time per session**: the chain's output first, then the selected module's
+   output and its input (the stage before it, or the trimmed source for the first module). A
+   newer edit or selection drops the remaining view requests, so the server never supersedes
+   one of the Studio's own.
+3. **The waveform shows the selected module's output** with its input as a faint outline where
+   they differ, and the overlays that are only exact there: the Clipper's threshold (at its
+   own scale) and the Fades module's curves. "Showing ... output" with a Chain output button
+   marks it; Output selected (the default) shows the chain's result. Playback is always the
+   result.
+4. **The EQ's input spectrum** is its real input while it is selected, and the playhead maps
+   through the Reverse modules between it and the output.
+

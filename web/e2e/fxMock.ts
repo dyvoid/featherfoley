@@ -219,6 +219,7 @@ export class FxMock {
           region?: [number, number] | null;
           modules?: ModuleSpec[];
           output_gain_db?: number;
+          stop_after?: string | null;
         };
       };
       const src = this.sources.get(body.source_id);
@@ -229,13 +230,18 @@ export class FxMock {
       const [r0, r1] = body.chain.region ?? [0, src.channels[0]?.length ?? 0];
       let chs = src.channels.map((ch) => ch.slice(r0, r1));
       const info: Record<string, Record<string, number>> = {};
+      const stopAfter = body.chain.stop_after ?? null;
       for (const m of body.chain.modules ?? []) {
-        if (m.enabled === false) continue;
+        if (m.enabled === false) {
+          if (m.id === stopAfter) break;
+          continue;
+        }
         const inPeak = peakOf(chs);
         chs = renderModule(chs, src.sampleRate, m, info);
         info[m.id] = { in_peak: inPeak, out_peak: peakOf(chs), ...info[m.id] };
+        if (m.id === stopAfter) break;
       }
-      const out = body.chain.output_gain_db ?? 0;
+      const out = stopAfter === null ? body.chain.output_gain_db ?? 0 : 0;
       if (out !== 0) chs = scaled(chs, Math.pow(10, out / 20));
       const frames = chs[0]?.length ?? 0;
       const planar = new Float32Array(frames * chs.length);
