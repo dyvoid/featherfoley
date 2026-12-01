@@ -87,7 +87,7 @@ so real-time feel exists only for short sounds now. LAN round trips were not mea
 - Normalize and soft clip depend on the whole rendered sound's peak, so a playhead-first partial
   render cannot be exact for them. Not built; the stage cache keeps late-module tweaks fast even
   on long files.
-- Work lands in milestones FX1-FX5 (see [Roadmap](../ROADMAP.md)), each evaluated before the next. Saving and loading chains moved out of the milestones to the roadmap.
+- Work lands in milestones FX1-FX4 (see [Roadmap](../ROADMAP.md)), each evaluated before the next. Saving and loading chains, new effects and batch apply are roadmap items outside the milestones.
 
 ## Engine swap (FX2)
 
