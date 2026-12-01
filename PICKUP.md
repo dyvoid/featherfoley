@@ -5,7 +5,9 @@ instead of archaeology.
 
 ## Current focus
 
-**Studio effects chain** (`claude/studio-edit-create-tabs-alnps2`, [ADR 0011](docs/adr/0011-backend-effects-chain.md)): done and evaluated, FX1-FX4 ([Roadmap](docs/ROADMAP.md)). The edit page is a backend-rendered, free-order effects chain (`backend/fx/`, `/api/fx/*`; web: `web/src/editor/chain/`, `audio/fxClient.ts`) with Edit / Create tabs, designed module cards, undo / redo and the module view; the e2e mock renders in `web/e2e/fxMock.ts`. Roadmap, not scheduled: Save / load chains, New effects (dependency sign-off first), Batch apply chain, Bundle ffmpeg ([ADR 0012](docs/adr/0012-bundled-ffmpeg.md), Proposed: imageio-ffmpeg + tinytag, no dependency changed). Still open: LAN numbers from `web/scripts/fx-bench.js` to confirm the transfer format (float32 locally, scaled int16 from other machines). Memory: superseded renders are released (ADR 0011, "Memory of renders in the browser"); the trim-view composites and the loop bake are still full copies. Known, pre-existing: the 4x-oversampled clipper overshoots its threshold by up to ~2 dB on full-band material; in the cloud container L1 and S5 fail on main as well, and S15, L4, D4, P7 pills and the loop-candidate test are flaky under full-suite load.
+**Next: CLI-first agent interface** ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md), Proposed): the CLI becomes the primary interface for agents and scripts on one shared command layer, with a stable JSON / exit-code contract, server-backed execution, library and audio (`fx`) commands, and an agent skill; MCP stays as a thin generated adapter. Milestones CLI1-CLI6 in the [Roadmap](docs/ROADMAP.md). Documented only; waiting for the user to accept the ADR before CLI1.
+
+**Studio effects chain** (merged into `main` via PR #5, [ADR 0011](docs/adr/0011-backend-effects-chain.md)): done and evaluated, FX1-FX4 ([Roadmap](docs/ROADMAP.md)). The edit page is a backend-rendered, free-order effects chain (`backend/fx/`, `/api/fx/*`; web: `web/src/editor/chain/`, `audio/fxClient.ts`) with Edit / Create tabs, designed module cards, undo / redo and the module view; the e2e mock renders in `web/e2e/fxMock.ts`. Roadmap, not scheduled: Save / load chains, New effects (dependency sign-off first), Batch apply chain, Bundle ffmpeg ([ADR 0012](docs/adr/0012-bundled-ffmpeg.md), Proposed: imageio-ffmpeg + tinytag, no dependency changed). Still open: LAN numbers from `web/scripts/fx-bench.js` to confirm the transfer format (float32 locally, scaled int16 from other machines). Memory: superseded renders are released (ADR 0011, "Memory of renders in the browser"); the trim-view composites and the loop bake are still full copies. Known, pre-existing: the 4x-oversampled clipper overshoots its threshold by up to ~2 dB on full-band material; in the cloud container L1 and S5 fail on main as well, and S15, L4, D4, P7 pills and the loop-candidate test are flaky under full-suite load.
 
 **Split page + zip downloads** (`claude/festive-volta-1ifn9z`, [ADR 0009](docs/adr/0009-split-page-and-zip-downloads.md)): Studio page `5` cuts a long recording into pieces at pauses; multi-file downloads (Split, Variations) default to one zip. Then the **soft clipper** in Trim & Gain ([ADR 0010](docs/adr/0010-soft-clipper-before-level.md)). Open: a Limiter mode behind the same control; moving the clip render to a Worker (sustained clipping of long files is slow).
 
@@ -46,7 +48,9 @@ Earlier: All milestones (**M1, M2, M3, M4**), the integrated **Edit Mode / Audio
 
 ## Open questions
 
-- None.
+- ADR 0013 (CLI-first agent interface): accept or amend before CLI1. Its CLI1 details are open:
+  JSON by default when stdout is not a terminal, and the exact exit-code table.
+- ADR 0012 (bundled ffmpeg): waiting for dependency sign-off; not actionable now.
 
 ---
-*Last updated: 2026-11-30*
+*Last updated: 2026-12-01*
