@@ -62,8 +62,11 @@ interface EditorWaveformProps {
   split?: SplitOverlay | null;
   /** A click on a cut line (Split page), by the cut's `at`. */
   onCutClick?: (at: number) => void;
-  /** Clipper threshold (linear, output scale): dashed lines at plus and minus it. */
+  /** Clipper threshold (linear, at the shown sound's scale): dashed lines at plus and minus it. */
   clipLevel?: number | null;
+  /** The sound before the selected module, same length: drawn as a faint outline where the
+   * shown sound differs from it (the module view). */
+  ghost?: Float32Array[] | null;
 }
 
 const OVERVIEW_BUCKETS = 4096;
@@ -356,6 +359,7 @@ export const EditorWaveform = React.forwardRef<
       split = null,
       onCutClick,
       clipLevel = null,
+      ghost = null,
     },
     ref
   ) => {
@@ -371,6 +375,9 @@ export const EditorWaveform = React.forwardRef<
       loop: LoopMarkers | null;
       split: SplitOverlay | null;
       clipLevel: number | null;
+      ghost: Float32Array[] | null;
+      ghostOverview: { mins: Float32Array[]; maxs: Float32Array[] } | null;
+      ghostCache: PeakCache | null;
       activeMarker: "start" | "end";
       playhead: number | null;
       overview: { mins: Float32Array[]; maxs: Float32Array[] } | null;
@@ -390,6 +397,9 @@ export const EditorWaveform = React.forwardRef<
       loop: null,
       split: null,
       clipLevel: null,
+      ghost: null,
+      ghostOverview: null,
+      ghostCache: null,
       activeMarker: "start",
       playhead: null,
       overview: null,
@@ -508,6 +518,13 @@ export const EditorWaveform = React.forwardRef<
       const visiblePeaks = (): PeakCache => {
         st.peakCache = peaksInView(st.channels, st.overview, st.peakCache);
         return st.peakCache;
+      };
+      const ghostPeaks = (): PeakCache | null => {
+        if (!st.ghost) {
+          return null;
+        }
+        st.ghostCache = peaksInView(st.ghost, st.ghostOverview, st.ghostCache);
+        return st.ghostCache;
       };
 
       // Recomputed only when the view or the markers change, not per playhead frame.
@@ -725,6 +742,41 @@ export const EditorWaveform = React.forwardRef<
             g.lineTo(x + 0.5, Math.max(y0 + 0.5, y1));
           }
           g.stroke();
+
+          // The module view: the selected module's input as a faint outline, where it differs.
+          const gPeaks = ghostPeaks();
+          if (gPeaks && gPeaks.mins[ci]) {
+            const gMins = gPeaks.mins[ci];
+            const gMaxs = gPeaks.maxs[ci];
+            g.save();
+            g.globalAlpha = 0.6;
+            g.strokeStyle = COLORS.wave;
+            g.lineWidth = 1;
+            g.beginPath();
+            for (const [gv, wv] of [
+              [gMaxs, maxs],
+              [gMins, mins],
+            ] as const) {
+              let drawing = false;
+              for (let x = 0; x < gPeaks.buckets; x++) {
+                const gy = midY - Math.max(-1, Math.min(1, gv[x])) * amp;
+                const wy = midY - Math.max(-1, Math.min(1, wv[x])) * amp;
+                if (Math.abs(gy - wy) < 1) {
+                  drawing = false;
+                  continue;
+                }
+                if (drawing) {
+                  g.lineTo(x + 0.5, gy);
+                } else {
+                  g.moveTo(x, gy);
+                  g.lineTo(x + 1, gy);
+                  drawing = true;
+                }
+              }
+            }
+            g.stroke();
+            g.restore();
+          }
 
           if (st.clipLevel !== null && st.clipLevel < 1) {
             g.save();
@@ -1159,8 +1211,21 @@ export const EditorWaveform = React.forwardRef<
     useEffect(() => {
       const st = stateRef.current;
       st.clipLevel = clipLevel;
+      st.ghost = ghost && ghost[0]?.length === st.length ? ghost : null;
+      st.ghostCache = null;
+      st.ghostOverview = null;
+      if (st.ghost) {
+        const mins: Float32Array[] = [];
+        const maxs: Float32Array[] = [];
+        for (const ch of st.ghost.slice(0, 2)) {
+          const p = peaksFor(ch, 0, st.length, OVERVIEW_BUCKETS);
+          mins.push(p.min);
+          maxs.push(p.max);
+        }
+        st.ghostOverview = { mins, maxs };
+      }
       renderRef.current();
-    }, [clipLevel, channels]);
+    }, [clipLevel, ghost, channels]);
 
     useEffect(() => {
       const st = stateRef.current;
@@ -1234,6 +1299,8 @@ export const EditorWaveform = React.forwardRef<
       <canvas
         ref={canvasRef}
         className="sfx-editor-wave-canvas"
+        data-ghost={ghost ? "true" : undefined}
+        data-clip-level={clipLevel ?? undefined}
         role="img"
         aria-label="Audio editor waveform. Click to seek, scroll to zoom, drag to pan, drag green S and red E markers to adjust loop points."
       />

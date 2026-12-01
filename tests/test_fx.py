@@ -639,3 +639,25 @@ def test_every_parameter_has_a_tooltip() -> None:
             continue  # the EQ's bands are a hand-built card
         for key, prop in m.params.model_json_schema()["properties"].items():
             assert prop.get("description"), f"{m.kind}.{key} has no description"
+
+
+def test_stop_after_renders_through_one_module_from_the_cache() -> None:
+    x = _noise()
+    store = FxStore(1 << 30)
+    src = store.add_source(x, SR)
+    mods = [_mod("g", "gain", gain_db=6.0), _mod("r", "reverse"), _mod("n", "normalize")]
+    full = render(store, src, ChainSpec(modules=mods, output_gain_db=-3.0))
+    stage = render(store, src, ChainSpec(modules=mods, output_gain_db=-3.0, stop_after="g"))
+    assert stage.rendered_modules == 0  # its stage was cached by the full render
+    assert np.allclose(stage.audio, x.astype(np.float64) * 10 ** (6 / 20), atol=1e-6)
+    assert set(stage.info) == {"g"}
+    after_reverse = render(store, src, ChainSpec(modules=mods, stop_after="r"))
+    assert np.array_equal(after_reverse.audio, stage.audio[:, ::-1])
+    assert not np.array_equal(full.audio, after_reverse.audio)
+    # A bypassed module's output is its input.
+    mods[1] = _mod("r", "reverse", enabled=False)
+    assert np.array_equal(
+        render(store, src, ChainSpec(modules=mods, stop_after="r")).audio, stage.audio
+    )
+    with pytest.raises(ValidationError):
+        ChainSpec(modules=mods, stop_after="nope")

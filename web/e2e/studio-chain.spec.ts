@@ -292,4 +292,42 @@ test.describe("Studio chain", () => {
     await expect(card.getByRole("switch", { name: "Invert right" })).toBeDisabled();
     await expect(card.getByRole("switch", { name: "Invert left" })).toBeEnabled();
   });
+
+  test("P14 selecting a module shows its output, its input as an outline, and a way back", async ({
+    app,
+  }) => {
+    const wave = studioShell(app).locator(".sfx-editor-wave-canvas:visible");
+    const pill = studioShell(app).locator(".sfx-view-pill");
+    await addModule(app, "Gain");
+    await setKnob(app, "Gain", "Gain", "6");
+    await addModule(app, "Clipper"); // selected: the view shows it
+    await setKnob(app, "Clipper", "Peak reduction", "6");
+    await expect(pill).toContainText("Showing Clipper output");
+    await expect(wave).toHaveAttribute("data-ghost", "true");
+    // The threshold at the Clipper's own scale: the sine after +6 dB peaks at -6.2 dBFS.
+    await expect
+      .poll(async () => Number(await wave.getAttribute("data-clip-level")))
+      .toBeCloseTo(Math.pow(10, -12.2 / 20), 2);
+
+    await rowName(app, "Gain").click();
+    await expect(pill).toContainText("Showing Gain output");
+    await expect(wave).not.toHaveAttribute("data-clip-level", /.+/);
+
+    await pill.getByRole("button", { name: "Chain output" }).click();
+    await expect(pill).toHaveCount(0);
+    await expect(wave).not.toHaveAttribute("data-ghost", /.+/);
+    await expect(outputRow(app)).toHaveAttribute("aria-current", "true");
+  });
+
+  test("P14 a bypassed module shows its input; Escape in the list goes back to Output", async ({
+    app,
+  }) => {
+    const pill = studioShell(app).locator(".sfx-view-pill");
+    await addModule(app, "Gain");
+    await moduleRow(app, "Gain").getByRole("switch", { name: "Gain on" }).click();
+    await expect(pill).toContainText("Showing Gain (bypassed)");
+    await rowName(app, "Gain").focus();
+    await app.keyboard.press("Escape");
+    await expect(pill).toHaveCount(0);
+  });
 });

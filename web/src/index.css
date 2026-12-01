@@ -4200,3 +4200,18 @@ button.ds-check:focus-visible {
   color: var(--text-tertiary);
   font-size: var(--font-size-xs);
 }
+
+/* The module view's label: what the waveform shows, and the way back to the chain's result. */
+.sfx-view-pill {
+  gap: var(--space-2);
+  border-color: var(--primary);
+}
+
+.sfx-view-pill b {
+  font-family: var(--font-body);
+}
+
+.sfx-view-pill-btn {
+  height: 22px;
+  padding: 0 var(--space-2);
+}

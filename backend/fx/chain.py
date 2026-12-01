@@ -51,12 +51,17 @@ class ChainSpec(BaseModel):
     modules: list[ModuleSpec] = Field(default_factory=list, max_length=MAX_MODULES)
     #: Level after every module: the chain's output fader.
     output_gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
+    #: Render only through this module (its output, for the Studio's module view): the modules
+    #: after it and the output fader are left out. A bypassed module's output is its input.
+    stop_after: str | None = None
 
     @model_validator(mode="after")
     def _unique_ids(self) -> ChainSpec:
         ids = [m.id for m in self.modules]
         if len(ids) != len(set(ids)):
             raise ValueError("module ids must be unique")
+        if self.stop_after is not None and self.stop_after not in ids:
+            raise ValueError(f"stop_after: no module {self.stop_after!r}")
         return self
 
 
@@ -74,7 +79,11 @@ class PreparedModule:
 def prepare(chain: ChainSpec) -> list[PreparedModule]:
     """Validate (and migrate) every enabled module's parameters. Raises ValueError."""
     out: list[PreparedModule] = []
-    for m in chain.modules:
+    modules = chain.modules
+    if chain.stop_after is not None:
+        last = next(i for i, m in enumerate(modules) if m.id == chain.stop_after)
+        modules = modules[: last + 1]
+    for m in modules:
         if not m.enabled:
             continue
         d = MODULES[m.type]
@@ -156,7 +165,10 @@ def render(
         audio = result.audio
         store.put_stage(keys[i + 1], audio, dict(info), source.id)
 
-    if dsp.applied_factor(dsp.db_to_factor(chain.output_gain_db)) != 1.0:
+    if (
+        chain.stop_after is None
+        and dsp.applied_factor(dsp.db_to_factor(chain.output_gain_db)) != 1.0
+    ):
         audio = dsp.scale(audio, dsp.db_to_factor(chain.output_gain_db))
 
     return RenderResult(
