@@ -22,6 +22,13 @@ export class StudioTransport {
   /** Fired when 'file' playback reaches the end of the buffer. */
   onEnded: (() => void) | null = null;
 
+  /**
+   * Level meters of what is heard, left and right (a mono sound feeds only the first): a tap
+   * after `analyser`, so takes played straight into it are metered too. They feed a muted gain
+   * into the output, so the graph keeps pulling audio through them.
+   */
+  public readonly meters: readonly AnalyserNode[];
+
   constructor(ctx: AudioContext) {
     this.ctx = ctx;
     this.gain = ctx.createGain();
@@ -30,6 +37,18 @@ export class StudioTransport {
     this.analyser.smoothingTimeConstant = 0.76;
     this.gain.connect(this.analyser);
     this.analyser.connect(ctx.destination);
+    const split = ctx.createChannelSplitter(2);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    mute.connect(ctx.destination);
+    this.analyser.connect(split);
+    this.meters = [0, 1].map((ch) => {
+      const m = ctx.createAnalyser();
+      m.fftSize = 2048; // ~43 ms at 48 kHz: covers a frame, so no peak falls between reads
+      split.connect(m, ch);
+      m.connect(mute);
+      return m;
+    });
   }
 
   get playing(): boolean {

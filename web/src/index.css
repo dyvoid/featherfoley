@@ -3737,34 +3737,67 @@ button.ds-check:focus-visible {
 }
 
 .sfx-output-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Lights after a live sample over 0 dBFS, and holds a moment. */
+.sfx-output-meter-clip {
+  height: 6px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+}
+
+.sfx-output-meter-clip.on {
+  background: var(--danger-500);
+}
+
+.sfx-output-meter-bars {
+  display: flex;
+  gap: 3px;
+  flex: 1;
+}
+
+.sfx-output-meter-bar {
   position: relative;
-  width: 10px;
+  width: 8px;
   border-radius: var(--radius-xs);
   background: var(--surface-sunken);
   overflow: hidden;
 }
 
+/* Live signal: --accent-2. Peak faint, RMS solid, a hold line. */
+.sfx-output-meter-peak,
 .sfx-output-meter-rms {
   position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
+  height: 0;
   background: var(--accent-2-500);
-  opacity: 0.8;
 }
 
 .sfx-output-meter-peak {
+  opacity: 0.45;
+}
+
+.sfx-output-meter-hold {
   position: absolute;
   left: 0;
   right: 0;
   height: 2px;
-  background: var(--accent-2-500);
+  background: var(--accent-2-400);
+  opacity: 0;
 }
 
-.sfx-output-meter.over .sfx-output-meter-peak,
-.sfx-output-readout .over {
-  background: var(--danger-500);
-  color: var(--danger-400);
+/* The rendered output's peak, faint, so a stopped meter still says how loud the result is. */
+.sfx-output-meter-rendered {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--text-tertiary);
 }
 
 .sfx-output-readout {

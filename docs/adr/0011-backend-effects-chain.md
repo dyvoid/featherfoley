@@ -153,8 +153,10 @@ Decided when the Studio moved onto the backend chain:
 3. **Modules.** Trim & Gain is split into Gain, Normalize, Soft clip, Fades and Reverse. DC remove
    moves into a **Utility** module with polarity per channel, swap and stereo width (0% is mono).
    A new EQ has only its Mid band on.
-4. **Output.** The list ends in a pinned Output row; the Output strip (fader, peak / RMS meter)
-   stays at the right end of the chain row. Without a module view (FX4b), the waveform always
+4. **Output.** The list ends in a pinned Output row; the Output strip stays at the right end of
+   the chain row: the fader, and a live meter of what the Studio plays (per channel, from a
+   splitter tap in the transport after its analyser, so takes and pieces are metered too), with
+   the rendered output's peak as a tick and readout while stopped. Without a module view (FX4b), the waveform always
    shows the chain's result, and the clip threshold lines and fade curves are not drawn.
 5. **Edit / Create** are the kit's underline tabs, a level below the Library / Studio folder
    tabs, in the same primary accent (selection is user intent); 1 / 2 pick them.

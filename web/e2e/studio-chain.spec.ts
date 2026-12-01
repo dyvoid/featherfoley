@@ -8,8 +8,10 @@ import {
   moduleCard,
   moduleRow,
   openStudio,
+  renderSettled,
   setKnob,
   setTrimStart,
+  studioPlayButton,
   studioShell,
   test,
   trimStartField,
@@ -188,5 +190,29 @@ test.describe("Studio chain", () => {
     await field.fill("3");
     expect(await keydownPrevented(app, { key: "z", code: "KeyZ", ctrlKey: true })).toBe(false);
     await expect(rowNames(app)).toHaveCount(1);
+  });
+
+  test("P12 the Output meter follows playback live and lights on clipping", async ({ app }) => {
+    const bar = studioShell(app).locator(".sfx-output-meter-rms").first();
+    const height = async () => bar.evaluate((el) => parseFloat((el as HTMLElement).style.height) || 0);
+    const clip = studioShell(app).locator(".sfx-output-meter-clip");
+    // The mocked sine peaks at -12.2 dBFS.
+    await app.keyboard.press("Space");
+    await expect(studioPlayButton(app)).toHaveClass(/playing/);
+    await expect.poll(async () => height(), { timeout: 3000 }).toBeGreaterThan(50);
+    await expect(clip).not.toHaveClass(/\bon\b/);
+
+    await app.keyboard.press("Space"); // stop, then push the level over 0 dBFS
+    await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
+    await addModule(app, "Gain");
+    await setKnob(app, "Gain", "Gain", "18");
+    await renderSettled(app);
+    await studioPlayButton(app).click();
+    await expect(studioPlayButton(app)).toHaveClass(/playing/);
+    await expect(clip).toHaveClass(/\bon\b/, { timeout: 3000 });
+
+    await app.keyboard.press("Space");
+    await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
+    await expect.poll(async () => height(), { timeout: 5000 }).toBeLessThan(1);
   });
 });
