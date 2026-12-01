@@ -199,6 +199,21 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
     scrollIntoViewNearest(listRef.current?.querySelector(`[data-module-row="${id}"]`) ?? null);
   }, [selected, doc.modules.length]);
 
+  // A card that was just expanded scrolls into view whole: it grows from a narrow strip and
+  // would otherwise run off the edge of the chain.
+  const prevCollapsed = useRef(collapsed);
+  useEffect(() => {
+    const prev = prevCollapsed.current;
+    prevCollapsed.current = collapsed;
+    for (const id of prev) {
+      if (!collapsed.has(id)) {
+        scrollIntoViewNearest(
+          rowRef.current?.querySelector(`[data-module-card="${CSS.escape(id)}"]`) ?? null
+        );
+      }
+    }
+  }, [collapsed]);
+
   // A vertical wheel over the chain scrolls it sideways (knobs take the wheel themselves).
   useEffect(() => {
     const row = rowRef.current;
