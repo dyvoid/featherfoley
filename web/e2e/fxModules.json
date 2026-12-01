@@ -1,0 +1,376 @@
+{
+  "modules": [
+    {
+      "type": "gain",
+      "version": 1,
+      "label": "Gain",
+      "description": "Raise or lower the level.",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "gain_db": {
+            "default": 0.0,
+            "maximum": 24.0,
+            "minimum": -24.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Gain",
+            "type": "number",
+            "unit": "dB"
+          }
+        },
+        "title": "GainParams",
+        "type": "object"
+      }
+    },
+    {
+      "type": "normalize",
+      "version": 1,
+      "label": "Normalize",
+      "description": "Scale so the highest peak lands on a target level.",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "peak_dbfs": {
+            "default": -1.0,
+            "maximum": 0.0,
+            "minimum": -24.0,
+            "scale": "linear",
+            "step": 0.1,
+            "title": "Peak",
+            "type": "number",
+            "unit": "dBFS"
+          }
+        },
+        "title": "NormalizeParams",
+        "type": "object"
+      }
+    },
+    {
+      "type": "soft_clip",
+      "version": 1,
+      "label": "Soft clip",
+      "description": "Round off peaks relative to the sound's own peak.",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "reduction_db": {
+            "default": 3.0,
+            "maximum": 12.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Peak reduction",
+            "type": "number",
+            "unit": "dB"
+          },
+          "knee": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.05,
+            "title": "Knee",
+            "type": "number",
+            "unit": ""
+          },
+          "oversample": {
+            "default": true,
+            "title": "4x oversampling",
+            "type": "boolean"
+          }
+        },
+        "title": "SoftClipParams",
+        "type": "object"
+      }
+    },
+    {
+      "type": "fades",
+      "version": 1,
+      "label": "Fades",
+      "description": "Fade in at the start, out at the end.",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "fade_in_ms": {
+            "default": 0.0,
+            "maximum": 60000.0,
+            "minimum": 0.0,
+            "scale": "quad",
+            "step": 5,
+            "title": "Fade in",
+            "type": "number",
+            "unit": "ms"
+          },
+          "fade_out_ms": {
+            "default": 0.0,
+            "maximum": 60000.0,
+            "minimum": 0.0,
+            "scale": "quad",
+            "step": 5,
+            "title": "Fade out",
+            "type": "number",
+            "unit": "ms"
+          },
+          "curve": {
+            "default": "cosine",
+            "enum": [
+              "linear",
+              "equal-power",
+              "cosine"
+            ],
+            "title": "Curve",
+            "type": "string"
+          }
+        },
+        "title": "FadesParams",
+        "type": "object"
+      }
+    },
+    {
+      "type": "reverse",
+      "version": 1,
+      "label": "Reverse",
+      "description": "Play the sound backwards.",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "NoParams",
+        "type": "object"
+      }
+    },
+    {
+      "type": "utility",
+      "version": 1,
+      "label": "Utility",
+      "description": "DC offset, polarity, channel swap and stereo width (0% is mono).",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "dc_remove": {
+            "default": false,
+            "title": "Remove DC offset",
+            "type": "boolean"
+          },
+          "invert_left": {
+            "default": false,
+            "title": "Invert left (mono: the channel)",
+            "type": "boolean"
+          },
+          "invert_right": {
+            "default": false,
+            "title": "Invert right",
+            "type": "boolean"
+          },
+          "swap": {
+            "default": false,
+            "title": "Swap left and right",
+            "type": "boolean"
+          },
+          "width_pct": {
+            "default": 100.0,
+            "maximum": 200.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 5,
+            "title": "Width",
+            "type": "number",
+            "unit": "%"
+          }
+        },
+        "title": "UtilityParams",
+        "type": "object"
+      }
+    },
+    {
+      "type": "eq",
+      "version": 1,
+      "label": "EQ",
+      "description": "Five-band equalizer: cuts, shelves and bells.",
+      "changes_length": false,
+      "params": {
+        "$defs": {
+          "BellBand": {
+            "additionalProperties": false,
+            "properties": {
+              "on": {
+                "default": true,
+                "title": "On",
+                "type": "boolean"
+              },
+              "freq_hz": {
+                "default": 1200.0,
+                "maximum": 20000.0,
+                "minimum": 20.0,
+                "scale": "log",
+                "title": "Frequency",
+                "type": "number",
+                "unit": "Hz"
+              },
+              "gain_db": {
+                "default": 0.0,
+                "maximum": 18.0,
+                "minimum": -18.0,
+                "scale": "linear",
+                "step": 0.5,
+                "title": "Gain",
+                "type": "number",
+                "unit": "dB"
+              },
+              "q": {
+                "default": 1.0,
+                "maximum": 10.0,
+                "minimum": 0.3,
+                "scale": "log",
+                "title": "Q",
+                "type": "number",
+                "unit": ""
+              }
+            },
+            "title": "BellBand",
+            "type": "object"
+          },
+          "CutBand": {
+            "additionalProperties": false,
+            "properties": {
+              "on": {
+                "default": false,
+                "title": "On",
+                "type": "boolean"
+              },
+              "freq_hz": {
+                "default": 80.0,
+                "maximum": 20000.0,
+                "minimum": 20.0,
+                "scale": "log",
+                "title": "Frequency",
+                "type": "number",
+                "unit": "Hz"
+              },
+              "slope": {
+                "default": 24,
+                "enum": [
+                  12,
+                  24,
+                  36,
+                  48
+                ],
+                "title": "Slope (dB/oct)",
+                "type": "integer"
+              }
+            },
+            "title": "CutBand",
+            "type": "object"
+          },
+          "ToneBand": {
+            "additionalProperties": false,
+            "description": "Low or high band: a shelf or a bell. Off by default: only the Mid band starts on.",
+            "properties": {
+              "on": {
+                "default": false,
+                "title": "On",
+                "type": "boolean"
+              },
+              "freq_hz": {
+                "default": 1200.0,
+                "maximum": 20000.0,
+                "minimum": 20.0,
+                "scale": "log",
+                "title": "Frequency",
+                "type": "number",
+                "unit": "Hz"
+              },
+              "gain_db": {
+                "default": 0.0,
+                "maximum": 18.0,
+                "minimum": -18.0,
+                "scale": "linear",
+                "step": 0.5,
+                "title": "Gain",
+                "type": "number",
+                "unit": "dB"
+              },
+              "q": {
+                "default": 1.0,
+                "maximum": 10.0,
+                "minimum": 0.3,
+                "scale": "log",
+                "title": "Q",
+                "type": "number",
+                "unit": ""
+              },
+              "type": {
+                "default": "shelf",
+                "enum": [
+                  "shelf",
+                  "bell"
+                ],
+                "title": "Type",
+                "type": "string"
+              }
+            },
+            "title": "ToneBand",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Five bands in series: HP, low, mid, high, LP.",
+        "properties": {
+          "hp": {
+            "$ref": "#/$defs/CutBand",
+            "default": {
+              "on": false,
+              "freq_hz": 80.0,
+              "slope": 24
+            }
+          },
+          "low": {
+            "$ref": "#/$defs/ToneBand",
+            "default": {
+              "on": false,
+              "freq_hz": 120.0,
+              "gain_db": 0.0,
+              "q": 0.7071067811865476,
+              "type": "shelf"
+            }
+          },
+          "mid": {
+            "$ref": "#/$defs/BellBand",
+            "default": {
+              "on": true,
+              "freq_hz": 1200.0,
+              "gain_db": 0.0,
+              "q": 1.0
+            }
+          },
+          "high": {
+            "$ref": "#/$defs/ToneBand",
+            "default": {
+              "on": false,
+              "freq_hz": 4500.0,
+              "gain_db": 0.0,
+              "q": 0.7071067811865476,
+              "type": "shelf"
+            }
+          },
+          "lp": {
+            "$ref": "#/$defs/CutBand",
+            "default": {
+              "on": false,
+              "freq_hz": 16000.0,
+              "slope": 24
+            }
+          }
+        },
+        "title": "EqParams",
+        "type": "object"
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// Studio Tone & EQ: keyboard rules S14-S17 and mouse rule P7.
+// The EQ module's card: keyboard rules S14-S17 and mouse rule P7.
 // Spec: docs/testing/keyboard-contract.md
 import type { Page } from "@playwright/test";
 import {
@@ -9,6 +9,8 @@ import {
   studioFront,
   studioPlayButton,
   test,
+  addModule,
+  moduleCard,
 } from "./fixtures";
 
 const node = (page: Page, band: string) => page.locator(`[data-band="${band}"]`);
@@ -16,7 +18,7 @@ const powerSwitch = (page: Page, name: string) =>
   page.getByRole("switch", { name: `${name} band on` });
 const editorTitle = (page: Page) => page.locator(".sfx-eq-editor .ds-panel-title");
 const peak = (page: Page) => studioFront(page).locator(".sfx-signal-meters strong").first();
-const tab = (page: Page, name: string) => page.getByRole("tab", { name });
+const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 
 async function freqOf(page: Page, band: string): Promise<number> {
   return Number(await node(page, band).getAttribute("aria-valuenow"));
@@ -33,7 +35,7 @@ async function typeValue(page: Page, label: string, value: string): Promise<void
 test.describe("Studio, Tone & EQ", () => {
   test.beforeEach(async ({ app }) => {
     await openStudio(app);
-    await app.keyboard.press("Digit2");
+    await addModule(app, "EQ");
     await app.locator(".sfx-eq-module").waitFor();
   });
 
@@ -94,8 +96,8 @@ test.describe("Studio, Tone & EQ", () => {
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await node(app, "mid").focus();
-    await app.keyboard.press("Digit1");
-    await expect(tab(app, "Trim & Gain")).toHaveAttribute("aria-selected", "true");
+    await app.keyboard.press("Digit2");
+    await expect(tab(app, "Create")).toHaveAttribute("aria-selected", "true");
   });
 
   test("S17 presets menu: arrows move, Escape closes only the menu, Tab closes it", async ({
@@ -115,7 +117,7 @@ test.describe("Studio, Tone & EQ", () => {
     await app.keyboard.press("Escape");
     await expect(app.getByRole("menu")).toHaveCount(0);
     await expect(trigger).toBeFocused();
-    await expect(tab(app, "Tone & EQ")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
 
     await app.keyboard.press("Enter");
     await expect(items.first()).toBeFocused();
@@ -143,7 +145,8 @@ test.describe("Studio, Tone & EQ", () => {
     await powerSwitch(app, "Mid").click();
     await expect(node(app, "mid")).toHaveClass(/\boff\b/);
 
-    const eqSwitch = app.getByRole("switch", { name: "EQ on" });
+    // The card's on/off switch is the module's: it bypasses all bands.
+    const eqSwitch = moduleCard(app, "EQ").getByRole("switch", { name: "EQ on" });
     await eqSwitch.click();
     await expect(eqSwitch).toHaveAttribute("aria-checked", "false");
   });

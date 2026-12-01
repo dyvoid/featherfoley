@@ -1576,7 +1576,7 @@ body.sfx-resizing-x {
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
   background: oklch(from var(--surface-app) l c h / 0.85);
-  color: var(--accent-1);
+  color: var(--accent-1-400);
   font-size: var(--font-size-xs);
   pointer-events: none;
   opacity: 0;
@@ -1586,7 +1586,7 @@ body.sfx-resizing-x {
 .sfx-render-badge .ds-spinner {
   width: 12px;
   height: 12px;
-  border-top-color: var(--accent-1);
+  border-top-color: var(--accent-1-400);
 }
 
 @keyframes sfx-render-badge-in {
@@ -3365,4 +3365,555 @@ button.ds-check:focus-visible {
 .sfx-eq-pill.active:disabled {
   background: var(--surface-raised);
   border-color: var(--border-strong);
+}
+
+/* ===== Studio chain (ADR 0011, FX4a) ===== */
+
+/* Edit / Create: the kit's underline tabs, a level below the Library / Studio folder tabs. */
+.sfx-panel-tabs {
+  flex: 1;
+  border-bottom: var(--border-width) solid var(--border-subtle);
+}
+
+.sfx-panel-tabs .ds-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: var(--space-5);
+}
+
+.sfx-panel-tabs .ds-tab.active::after {
+  opacity: 1;
+}
+
+.sfx-panel-tabs .ds-tab .sfx-module-dot {
+  position: static;
+}
+
+.sfx-panel-tabs .ds-tab:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.sfx-editor-rack.sfx-chain-panel {
+  display: flex;
+  overflow: hidden;
+}
+
+.sfx-chain {
+  display: flex;
+  gap: var(--sfx-gutter);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Left: the module list, "Add module" on top, the pinned Output row at the bottom. */
+.sfx-chain-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 0 0 200px;
+  min-height: 0;
+}
+
+.sfx-chain-add-wrap {
+  position: relative;
+}
+
+.sfx-chain-add {
+  width: 100%;
+  justify-content: center;
+}
+
+.sfx-chain-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 280px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.sfx-chain-menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+}
+
+.sfx-chain-menu-label {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.sfx-chain-menu-desc {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.sfx-chain-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.sfx-chain-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+}
+
+.sfx-chain-row.selected,
+.sfx-chain-output-row.selected {
+  border-color: var(--primary);
+  background: var(--surface-raised);
+}
+
+.sfx-chain-row.bypassed .sfx-chain-row-name {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+.sfx-chain-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--primary);
+}
+
+.sfx-chain-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+.sfx-chain-grip {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  cursor: grab;
+}
+
+.sfx-chain-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sfx-chain-row-name:focus-visible,
+.sfx-chain-row-remove:focus-visible,
+.sfx-chain-output-row:focus-visible,
+.sfx-module-card-collapse:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+.sfx-chain-row-remove {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.sfx-chain-row-remove:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.sfx-chain-empty-hint {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.sfx-chain-output-row {
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sfx-chain-switch {
+  flex-shrink: 0;
+}
+
+/* Middle: the cards, side by side, scrolling sideways. */
+/* The kit's thin scrollbar runs along the bottom when the cards overflow. */
+.sfx-chain-cards {
+  display: flex;
+  gap: var(--sfx-gutter);
+  flex: 1;
+  min-width: 0;
+  padding-bottom: var(--space-1);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.sfx-chain-cards-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.sfx-module-card,
+.sfx-output-card {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-height: 0;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+}
+
+.sfx-module-card {
+  width: 260px;
+}
+
+.sfx-module-card.custom {
+  width: 900px;
+}
+
+.sfx-module-card.selected,
+.sfx-output-card.selected {
+  border-color: var(--primary);
+}
+
+.sfx-module-card.bypassed .sfx-module-card-body {
+  opacity: 0.5;
+}
+
+.sfx-module-card.collapsed {
+  width: 44px;
+}
+
+.sfx-module-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-width) solid var(--border-subtle);
+}
+
+.sfx-module-card.collapsed .sfx-module-card-head {
+  flex-direction: column;
+  flex: 1;
+  padding: var(--space-2) 0;
+  border-bottom: 0;
+}
+
+.sfx-module-card-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sfx-module-card.collapsed .sfx-module-card-title {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  flex: 1;
+}
+
+.sfx-module-card-collapse {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.sfx-module-card-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-3);
+  overflow-y: auto;
+}
+
+.sfx-module-card.custom .sfx-module-card-body {
+  padding: var(--space-2);
+}
+
+.sfx-module-card-empty {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.sfx-module-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sfx-module-knobs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-2);
+}
+
+.sfx-module-switch {
+  justify-content: flex-start;
+}
+
+.sfx-module-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sfx-module-choice-label {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+/* Right: the Output strip, always in view. */
+.sfx-output-card {
+  width: 112px;
+}
+
+.sfx-output-body {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: var(--space-3);
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-3) var(--space-2);
+}
+
+/* A vertical fader: the kit's slider turned upright inside a box of its height. */
+.sfx-output-fader {
+  position: relative;
+  width: 24px;
+}
+
+/* The panel has a fixed height, so the fader has a fixed length that fills the card. */
+.sfx-output-fader .ds-slider-track {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 236px;
+  max-width: none;
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+
+.sfx-output-meter {
+  position: relative;
+  width: 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.sfx-output-meter-rms {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--accent-2-500);
+  opacity: 0.8;
+}
+
+.sfx-output-meter-peak {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent-2-500);
+}
+
+.sfx-output-meter.over .sfx-output-meter-peak,
+.sfx-output-readout .over {
+  background: var(--danger-500);
+  color: var(--danger-400);
+}
+
+.sfx-output-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--space-2) var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.sfx-output-readout .over {
+  background: none;
+}
+
+/* DsKnob: a rotary control built from kit tokens. */
+.ds-knob {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ds-knob-dial {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.ds-knob-dial:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ds-knob.disabled {
+  opacity: 0.5;
+}
+
+.ds-knob.disabled .ds-knob-dial {
+  cursor: default;
+}
+
+.ds-knob svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ds-knob-track,
+.ds-knob-value {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.ds-knob-track {
+  stroke: var(--border-strong);
+}
+
+.ds-knob-value {
+  stroke: var(--primary);
+}
+
+.ds-knob-cap {
+  fill: var(--surface-raised);
+  stroke: var(--border-subtle);
+}
+
+.ds-knob-pointer {
+  stroke: var(--text-primary);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.ds-knob-label {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-knob-value-text,
+.ds-knob-input {
+  max-width: 100%;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-align: center;
+  cursor: text;
+}
+
+.ds-knob-value-text:hover {
+  border-color: var(--border-subtle);
+}
+
+.ds-knob-input {
+  width: 8ch;
+  border-color: var(--primary);
+  background: var(--surface-sunken);
+  outline: none;
+}
+
+/* Chain switches: just the kit's track, no button chrome. */
+.sfx-chain-switch,
+.sfx-module-switch {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+}
+
+.sfx-chain-switch:focus-visible,
+.sfx-module-switch:focus-visible {
+  outline: none;
+}
+
+.sfx-chain-switch:focus-visible .ds-switch-track,
+.sfx-module-switch:focus-visible .ds-switch-track {
+  box-shadow: var(--focus-ring);
+}
+
+/* Knob labels may take two lines rather than being cut. */
+.ds-knob-label {
+  white-space: normal;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* The EQ in a chain card: a shorter graph so the band pills fit under the card header. */
+.sfx-module-card.custom .sfx-eq-graph {
+  height: 168px;
+}
+
+.sfx-module-card.custom .sfx-rack-card {
+  gap: var(--space-2);
+  padding: var(--space-2);
 }

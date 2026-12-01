@@ -14,6 +14,8 @@ import {
   selectedIndex,
   studioPlayButton,
   studioShell,
+  addModule,
+  moduleCard,
   openFromCreate,
   setTrimStart,
   studioTab,
@@ -195,10 +197,12 @@ test.describe("Studio pages", () => {
 
   test("S1 after a mouse click on a Studio button, Space plays", async ({ app }) => {
     await openStudio(app);
-    await app.getByRole("button", { name: "Reverse Audio" }).click();
+    await addModule(app, "Utility");
+    const dc = moduleCard(app, "Utility").getByRole("switch", { name: "Remove DC offset" });
+    await dc.click();
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await expect(app.getByRole("button", { name: "Reverse Audio" })).toHaveClass(/active/);
+    await expect(dc).toHaveAttribute("aria-checked", "true");
   });
 
   test("P2 the edit page saves the edit, not tagged as a loop", async ({ app, api }) => {

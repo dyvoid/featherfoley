@@ -66,6 +66,34 @@ def remove_dc(x: Audio) -> Audio:
     return out
 
 
+def utility(
+    x: Audio,
+    dc_remove: bool,
+    invert_left: bool,
+    invert_right: bool,
+    swap: bool,
+    width: float,
+) -> Audio:
+    """DC remove, polarity per channel, swap L/R, then stereo width (1 = as is, 0 = mono,
+    2 = double the side). Channel 0 is "left" on a mono file; the rest needs two channels."""
+    out = remove_dc(x) if dc_remove else x.copy()
+    if invert_left and out.shape[0] >= 1:
+        out[0] = -out[0]
+    if out.shape[0] >= 2:
+        if invert_right:
+            out[1] = -out[1]
+        if swap:
+            out[[0, 1]] = out[[1, 0]]
+        if abs(width - 1.0) > 1e-6:
+            left = out[0].astype(np.float64)
+            right = out[1].astype(np.float64)
+            mid = (left + right) / 2
+            side = (left - right) / 2 * width
+            out[0] = (mid + side).astype(np.float32)
+            out[1] = (mid - side).astype(np.float32)
+    return out
+
+
 def reverse(x: Audio) -> Audio:
     return np.ascontiguousarray(x[:, ::-1])
 

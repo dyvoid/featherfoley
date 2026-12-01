@@ -53,9 +53,10 @@ export const EQ_SLOPES: readonly EqSlope[] = [12, 24, 36, 48];
 export const DEFAULT_EQ_SPEC: EqSpec = {
   on: true,
   hp: { on: false, freqHz: 80, slope: 24 },
-  low: { on: true, freqHz: 120, gainDb: 0, q: Math.SQRT1_2, type: "shelf" },
+  // Only the Mid band starts on; the others are switched on when needed.
+  low: { on: false, freqHz: 120, gainDb: 0, q: Math.SQRT1_2, type: "shelf" },
   mid: { on: true, freqHz: 1200, gainDb: 0, q: 1.0, type: "bell" },
-  high: { on: true, freqHz: 4500, gainDb: 0, q: Math.SQRT1_2, type: "shelf" },
+  high: { on: false, freqHz: 4500, gainDb: 0, q: Math.SQRT1_2, type: "shelf" },
   lp: { on: false, freqHz: 16000, slope: 24 },
 };
 

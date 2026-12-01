@@ -1,0 +1,192 @@
+// The Studio's effects chain on the Edit tab: module list keys (S22), undo / redo (S23) and
+// the chain's behavior (P12). Spec: docs/testing/keyboard-contract.md
+import type { Page } from "@playwright/test";
+import {
+  addModule,
+  expect,
+  keydownPrevented,
+  moduleCard,
+  moduleRow,
+  openStudio,
+  setKnob,
+  setTrimStart,
+  studioShell,
+  test,
+  trimStartField,
+} from "./fixtures";
+
+const rowNames = (page: Page) => studioShell(page).locator(".sfx-chain-row-name");
+const names = async (page: Page) => (await rowNames(page).allTextContents()).map((t) => t.trim());
+const rowName = (page: Page, label: string) =>
+  studioShell(page).locator(".sfx-chain-row-name", { hasText: new RegExp(`^${label}$`) });
+const outputRow = (page: Page) => studioShell(page).locator(".sfx-chain-output-row");
+const selectedCard = (page: Page) => studioShell(page).locator(".sfx-module-card.selected");
+
+test.describe("Studio chain", () => {
+  test.beforeEach(async ({ app }) => {
+    await openStudio(app);
+  });
+
+  test("P12 the chain starts empty; Add module inserts after the selected one and selects it", async ({
+    app,
+  }) => {
+    await expect(rowNames(app)).toHaveCount(0);
+    await expect(studioShell(app).getByText(/No modules yet/)).toBeVisible();
+    await expect(outputRow(app)).toHaveAttribute("aria-current", "true");
+    await addModule(app, "Gain");
+    await addModule(app, "Fades");
+    expect(await names(app)).toEqual(["Gain", "Fades"]);
+    await rowName(app, "Gain").click();
+    await addModule(app, "Reverse");
+    expect(await names(app)).toEqual(["Gain", "Reverse", "Fades"]);
+    await expect(selectedCard(app)).toHaveAttribute("aria-label", "Reverse");
+    // Two of the same type are fine: each is its own module.
+    await addModule(app, "Gain").catch(() => undefined);
+    expect((await names(app)).filter((n) => n === "Gain")).toHaveLength(2);
+  });
+
+  test("P12 the menu takes the arrows and Escape; the new card scrolls into view", async ({
+    app,
+  }) => {
+    for (const l of ["EQ", "Soft clip", "Gain", "Utility"]) await addModule(app, l);
+    const cards = studioShell(app).locator(".sfx-chain-cards");
+    await expect.poll(() => cards.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    // Selecting the first module in the list scrolls its card back into view.
+    await rowName(app, "EQ").click();
+    await expect.poll(() => cards.evaluate((el) => el.scrollLeft)).toBe(0);
+
+    const add = studioShell(app).getByRole("button", { name: "Add module" });
+    await add.click();
+    const items = studioShell(app).getByRole("menuitem");
+    await expect(items.first()).toBeFocused();
+    await app.keyboard.press("ArrowDown");
+    await expect(items.nth(1)).toBeFocused();
+    await app.keyboard.press("Escape");
+    await expect(studioShell(app).getByRole("menu")).toHaveCount(0);
+    await expect(add).toBeFocused();
+  });
+
+  test("S22 list keys: arrows select, Alt+arrows reorder, Delete removes, Escape selects Output", async ({
+    app,
+  }) => {
+    for (const l of ["Gain", "Fades", "Reverse"]) await addModule(app, l);
+    await rowName(app, "Gain").focus();
+    await app.keyboard.press("ArrowDown");
+    await expect(rowName(app, "Fades")).toBeFocused();
+    await expect(selectedCard(app)).toHaveAttribute("aria-label", "Fades");
+    // Up/Down are the list's, not a marker nudge or anything else.
+    await expect(trimStartField(app)).toHaveValue("0.000s");
+
+    await app.keyboard.press("Alt+ArrowUp");
+    expect(await names(app)).toEqual(["Fades", "Gain", "Reverse"]);
+    await expect(rowName(app, "Fades")).toBeFocused();
+    await app.keyboard.press("Alt+ArrowDown");
+    await app.keyboard.press("Alt+ArrowDown");
+    expect(await names(app)).toEqual(["Gain", "Reverse", "Fades"]);
+
+    await app.keyboard.press("Delete");
+    expect(await names(app)).toEqual(["Gain", "Reverse"]);
+    await expect(rowName(app, "Reverse")).toBeFocused(); // the neighbour takes focus
+
+    await app.keyboard.press("ArrowDown"); // past the last module: the Output row
+    await expect(outputRow(app)).toBeFocused();
+    await expect(outputRow(app)).toHaveAttribute("aria-current", "true");
+    await app.keyboard.press("ArrowUp");
+    await expect(rowName(app, "Reverse")).toBeFocused();
+    await app.keyboard.press("Escape");
+    await expect(outputRow(app)).toHaveAttribute("aria-current", "true");
+    await expect(selectedCard(app)).toHaveCount(0);
+  });
+
+  test("P12 a module's switch in the list and on its card is one setting", async ({ app }) => {
+    await addModule(app, "Gain");
+    const inList = moduleRow(app, "Gain").getByRole("switch", { name: "Gain on" });
+    const onCard = moduleCard(app, "Gain").getByRole("switch", { name: "Gain on" });
+    await inList.click();
+    await expect(onCard).toHaveAttribute("aria-checked", "false");
+    await expect(moduleRow(app, "Gain")).toHaveClass(/bypassed/);
+    await onCard.click();
+    await expect(inList).toHaveAttribute("aria-checked", "true");
+  });
+
+  test("P12 cards collapse to a strip and expand again", async ({ app }) => {
+    await addModule(app, "Fades");
+    const card = moduleCard(app, "Fades");
+    await card.getByRole("button", { name: "Collapse Fades" }).click();
+    await expect(card).toHaveClass(/collapsed/);
+    await expect(card.getByRole("slider")).toHaveCount(0);
+    await card.getByRole("button", { name: "Expand Fades" }).click();
+    await expect(card.getByRole("slider", { name: "Fade in" })).toBeVisible();
+  });
+
+  test("P12 drag a row to reorder the chain", async ({ app }) => {
+    for (const l of ["Gain", "Fades", "Reverse"]) await addModule(app, l);
+    await moduleRow(app, "Reverse").dragTo(moduleRow(app, "Gain"), {
+      targetPosition: { x: 20, y: 2 },
+    });
+    expect(await names(app)).toEqual(["Reverse", "Gain", "Fades"]);
+  });
+
+  test("P12 a new EQ has only its Mid band on", async ({ app }) => {
+    await addModule(app, "EQ");
+    const card = moduleCard(app, "EQ");
+    for (const [band, on] of [
+      ["High-Pass", "false"],
+      ["Low", "false"],
+      ["Mid", "true"],
+      ["High", "false"],
+      ["Low-Pass", "false"],
+    ]) {
+      await expect(card.getByRole("switch", { name: `${band} band on` })).toHaveAttribute(
+        "aria-checked",
+        on
+      );
+    }
+  });
+
+  test("S23 Ctrl+Z undoes and Ctrl+Shift+Z / Ctrl+Y redo chain edits, trim included", async ({
+    app,
+  }) => {
+    await addModule(app, "Gain");
+    await setKnob(app, "Gain", "Gain", "6");
+    await setTrimStart(app, 500);
+    const knob = moduleCard(app, "Gain").getByRole("slider", { name: "Gain" });
+    await expect(knob).toHaveAttribute("aria-valuenow", "6");
+
+    expect(await keydownPrevented(app, { key: "z", code: "KeyZ", ctrlKey: true })).toBe(true);
+    await expect(trimStartField(app)).toHaveValue("0.000s");
+    await app.keyboard.press("Control+z");
+    await expect(knob).toHaveAttribute("aria-valuenow", "0");
+    await app.keyboard.press("Control+z");
+    await expect(rowNames(app)).toHaveCount(0);
+
+    await app.keyboard.press("Control+Shift+z");
+    await expect(rowNames(app)).toHaveCount(1);
+    await app.keyboard.press("Control+y");
+    await expect(moduleCard(app, "Gain").getByRole("slider", { name: "Gain" })).toHaveAttribute(
+      "aria-valuenow",
+      "6"
+    );
+    await app.keyboard.press("Meta+y");
+    await expect(trimStartField(app)).toHaveValue("0.500s");
+  });
+
+  test("S23 a burst of nudges is one undo step; a text field keeps its own Ctrl+Z", async ({
+    app,
+  }) => {
+    await addModule(app, "Gain");
+    const knob = moduleCard(app, "Gain").getByRole("slider", { name: "Gain" });
+    await knob.focus();
+    for (let i = 0; i < 4; i++) await app.keyboard.press("ArrowUp");
+    await expect(knob).toHaveAttribute("aria-valuenow", "2");
+    await app.keyboard.press("Control+z");
+    await expect(knob).toHaveAttribute("aria-valuenow", "0");
+    await expect(rowNames(app)).toHaveCount(1); // the add is its own step
+
+    await moduleCard(app, "Gain").getByRole("button", { name: "Gain value, type to set" }).click();
+    const field = moduleCard(app, "Gain").getByRole("textbox", { name: "Gain value" });
+    await field.fill("3");
+    expect(await keydownPrevented(app, { key: "z", code: "KeyZ", ctrlKey: true })).toBe(false);
+    await expect(rowNames(app)).toHaveCount(1);
+  });
+});

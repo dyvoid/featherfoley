@@ -32,10 +32,12 @@ test.describe("Studio edit page, Loop toggle", () => {
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/, { timeout: 3000 });
   });
 
-  test("P8 each edit module keeps its own Loop setting", async ({ app }) => {
+  test("P8 the edit page has one Loop setting, kept across the Edit and Create tabs", async ({
+    app,
+  }) => {
     await loopToggle(app).click();
     await app.keyboard.press("Digit2");
-    await expect(loopToggle(app)).toHaveAttribute("aria-pressed", "false");
+    await expect(loopToggle(app)).toHaveAttribute("aria-pressed", "true");
     await app.keyboard.press("Digit1");
     await expect(loopToggle(app)).toHaveAttribute("aria-pressed", "true");
   });

@@ -419,12 +419,41 @@ export async function setTrimStart(page: Page, ms: number): Promise<void> {
   await field.click();
   await field.fill(`${ms}ms`);
   await field.press("Enter");
+  await expect(field).toHaveValue(`${(ms / 1000).toFixed(3)}s`);
+  await expect(field).not.toBeFocused();
 }
 
 /** Open the Create tab and click one of its page buttons ("Create loop", ...). */
 export async function openFromCreate(page: Page, button: string): Promise<void> {
   await studioShell(page).getByRole("tab", { name: "Create" }).click();
   await studioShell(page).getByRole("button", { name: button }).click();
+}
+
+/** Add a module to the Studio's chain by its menu label ("Soft clip", "EQ", ...). */
+export async function addModule(page: Page, label: string): Promise<void> {
+  await studioShell(page).getByRole("button", { name: "Add module" }).click();
+  await studioShell(page).getByRole("menuitem", { name: new RegExp(`^${label}`) }).click();
+  await expect(moduleCard(page, label)).toBeVisible();
+}
+
+/** A module's card in the chain row, by its label. */
+export function moduleCard(page: Page, label: string): Locator {
+  return studioShell(page).getByRole("region", { name: label, exact: true });
+}
+
+/** A module's row in the chain list, by its label. */
+export function moduleRow(page: Page, label: string): Locator {
+  return studioShell(page).locator(".sfx-chain-row").filter({
+    has: page.getByRole("button", { name: label, exact: true }),
+  });
+}
+
+/** Type a value into a knob of a module card via its readout. */
+export async function setKnob(page: Page, card: string, knob: string, value: string): Promise<void> {
+  await moduleCard(page, card).getByRole("button", { name: `${knob} value, type to set` }).click();
+  const input = moduleCard(page, card).getByRole("textbox", { name: `${knob} value` });
+  await input.fill(value);
+  await input.press("Enter");
 }
 
 /** Wait until the Studio has no backend render pending (its stage is not aria-busy). */

@@ -36,7 +36,7 @@ def _num(
     le: float,
     title: str,
     unit: str = "",
-    scale: Literal["linear", "log"] = "linear",
+    scale: Literal["linear", "log", "quad"] = "linear",
     step: float | None = None,
 ) -> Any:
     extra: dict[str, Any] = {"unit": unit, "scale": scale}
@@ -120,8 +120,9 @@ def _soft_clip(x: dsp.Audio, sr: int, p: SoftClipParams) -> Processed:
 
 
 class FadesParams(Params):
-    fade_in_ms: float = _num(0.0, 0.0, 3_600_000.0, "Fade in", "ms", step=5)
-    fade_out_ms: float = _num(0.0, 0.0, 3_600_000.0, "Fade out", "ms", step=5)
+    # "quad": a knob turns finely near zero, where most fades are.
+    fade_in_ms: float = _num(0.0, 0.0, 60_000.0, "Fade in", "ms", "quad", step=5)
+    fade_out_ms: float = _num(0.0, 0.0, 60_000.0, "Fade out", "ms", "quad", step=5)
     curve: Literal["linear", "equal-power", "cosine"] = Field(default="cosine", title="Curve")
 
 
@@ -137,8 +138,18 @@ def _reverse(x: dsp.Audio, sr: int, p: NoParams) -> Processed:
     return Processed(dsp.reverse(x))
 
 
-def _dc_remove(x: dsp.Audio, sr: int, p: NoParams) -> Processed:
-    return Processed(dsp.remove_dc(x))
+class UtilityParams(Params):
+    dc_remove: bool = Field(default=False, title="Remove DC offset")
+    invert_left: bool = Field(default=False, title="Invert left (mono: the channel)")
+    invert_right: bool = Field(default=False, title="Invert right")
+    swap: bool = Field(default=False, title="Swap left and right")
+    width_pct: float = _num(100.0, 0.0, 200.0, "Width", "%", step=5)
+
+
+def _utility(x: dsp.Audio, sr: int, p: UtilityParams) -> Processed:
+    return Processed(
+        dsp.utility(x, p.dc_remove, p.invert_left, p.invert_right, p.swap, p.width_pct / 100)
+    )
 
 
 # ----- EQ -----
@@ -166,8 +177,9 @@ class BellBand(Params):
 
 
 class ToneBand(BellBand):
-    """Low or high band: a shelf or a bell."""
+    """Low or high band: a shelf or a bell. Off by default: only the Mid band starts on."""
 
+    on: bool = False
     type: Literal["shelf", "bell"] = "shelf"
 
     @model_validator(mode="after")
@@ -237,13 +249,18 @@ MODULES: dict[str, ModuleDef] = {
         ),
         ModuleDef("reverse", 1, "Reverse", "Play the sound backwards.", NoParams, _reverse),
         ModuleDef(
-            "dc_remove",
+            "utility",
             1,
-            "DC remove",
-            "Center the waveform on zero (removes a constant offset).",
-            NoParams,
-            _dc_remove,
+            "Utility",
+            "DC offset, polarity, channel swap and stereo width (0% is mono).",
+            UtilityParams,
+            _utility,
         ),
         ModuleDef("eq", 1, "EQ", "Five-band equalizer: cuts, shelves and bells.", EqParams, _eq),
     ]
 }
+
+
+def describe_registry() -> dict[str, Any]:
+    """Every module's type, version and parameter schema, as GET /api/fx/modules returns it."""
+    return {"modules": [m.describe() for m in MODULES.values()]}

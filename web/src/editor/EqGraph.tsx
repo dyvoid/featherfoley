@@ -353,6 +353,10 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     }
     e.preventDefault();
     e.currentTarget.focus();
+    if (e.ctrlKey || e.metaKey) {
+      setEq((s) => zeroEqBand(s, id)); // Ctrl+click (Cmd+click) resets, as a double-click does
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     onSelect(id);
     const plot = e.currentTarget.parentElement?.getBoundingClientRect();

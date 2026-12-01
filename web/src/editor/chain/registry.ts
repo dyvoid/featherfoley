@@ -1,0 +1,72 @@
+/**
+ * The backend's module registry (GET /api/fx/modules, ADR 0011): each module's type, version,
+ * label and a JSON schema of its parameters. Generated cards build their controls from it.
+ */
+
+export interface ParamSchema {
+  type?: "number" | "integer" | "boolean" | "string" | "object";
+  title?: string;
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  /** Extras the backend adds: display unit, knob scale and step ("quad": fine near the minimum). */
+  unit?: string;
+  scale?: "linear" | "log" | "quad";
+  step?: number;
+  enum?: (string | number)[];
+  $ref?: string;
+  properties?: Record<string, ParamSchema>;
+}
+
+export interface ModuleDef {
+  type: string;
+  version: number;
+  label: string;
+  description: string;
+  changes_length: boolean;
+  params: {
+    title?: string;
+    properties: Record<string, ParamSchema>;
+    $defs?: Record<string, ParamSchema>;
+  };
+}
+
+let pending: Promise<ModuleDef[]> | null = null;
+
+/** The registry, fetched once per page load (a failed fetch is retried on the next call). */
+export function fetchRegistry(): Promise<ModuleDef[]> {
+  if (!pending) {
+    pending = fetch("/api/fx/modules")
+      .then(async (r) => {
+        if (!r.ok) {
+          throw new Error(`Could not load the effects list (${r.status})`);
+        }
+        return ((await r.json()) as { modules: ModuleDef[] }).modules;
+      })
+      .catch((err: unknown) => {
+        pending = null;
+        throw err;
+      });
+  }
+  return pending;
+}
+
+/** A $ref'd sub-schema resolved against the module's $defs. */
+export function resolveSchema(def: ModuleDef, s: ParamSchema): ParamSchema {
+  if (s.$ref) {
+    const name = s.$ref.replace("#/$defs/", "");
+    return { ...(def.params.$defs?.[name] ?? {}), ...s, $ref: undefined };
+  }
+  return s;
+}
+
+/** Default parameters of a new module, from the schema's defaults. */
+export function defaultParams(def: ModuleDef): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, s] of Object.entries(def.params.properties)) {
+    if (s.default !== undefined) {
+      out[key] = structuredClone(s.default);
+    }
+  }
+  return out;
+}

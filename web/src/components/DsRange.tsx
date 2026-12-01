@@ -1,9 +1,9 @@
 import React from "react";
 
-type DsRangeProps = Omit<
-  React.InputHTMLAttributes<HTMLInputElement>,
-  "type"
->;
+type DsRangeProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & {
+  /** Ctrl+click (Cmd+click on macOS) resets the value, as in a DAW. */
+  onReset?: () => void;
+};
 
 /**
  * dyvoided slider: the real ds-slider-track/fill/knob structure with the
@@ -14,8 +14,18 @@ type DsRangeProps = Omit<
 export const DsRange: React.FC<DsRangeProps> = ({
   className,
   style,
+  onReset,
   ...props
 }) => {
+  const resetClick = (e: React.PointerEvent | React.MouseEvent) => {
+    if (onReset && (e.ctrlKey || e.metaKey) && e.button === 0) {
+      e.preventDefault(); // the thumb must not jump to the click
+      e.stopPropagation();
+      if (e.type === "pointerdown") {
+        onReset();
+      }
+    }
+  };
   const min = Number(props.min ?? 0);
   const max = Number(props.max ?? 100);
   const raw = Number(props.value ?? props.defaultValue ?? min);
@@ -33,6 +43,8 @@ export const DsRange: React.FC<DsRangeProps> = ({
           : "ds-slider-track sfx-range-input"
       }
       style={{ display: "block", ...style }}
+      onPointerDownCapture={resetClick}
+      onMouseDownCapture={resetClick}
     >
       <span className="ds-slider-fill" style={{ width: `${pct}%` }} />
       <span

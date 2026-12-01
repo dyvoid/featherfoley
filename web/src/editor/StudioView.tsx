@@ -3,11 +3,11 @@ import React, {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
 import {
-  Activity,
   ArrowLeft,
   Dices,
   Download,
@@ -17,11 +17,9 @@ import {
   Play,
   Repeat,
   Replace,
-  RotateCcw,
   Scissors,
   SkipBack,
   Save,
-  Sliders,
   Sparkles,
   Square,
   Upload,
@@ -39,17 +37,24 @@ import {
   editorAudioContext,
   formatDuration,
 } from "./audio/decoder";
-import { DEFAULT_EQ_SPEC, EqSpec, isEqActive } from "./audio/eq";
-import { FxChainSpec, FxModuleInfo, FxSession, FxSourceRef, FxSuperseded } from "./audio/fxClient";
-import { measureSignalStats, SignalStats } from "./audio/levels";
+import { EqSpec } from "./audio/eq";
+import { FxChainSpec, FxSession, FxSourceRef, FxSuperseded } from "./audio/fxClient";
+import { detectSilenceTrimMs, measureSignalStats, SignalStats } from "./audio/levels";
+import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
+import { summarizeChain } from "./chain/describe";
+import { eqParamsFromSpec, eqSpecFromParams } from "./chain/eqParams";
 import {
-  DEFAULT_SHAPER_SPEC,
-  detectSilenceTrimMs,
-  isShaperActive,
-  isTrimmed,
-  ShaperSpec,
-} from "./audio/shaper";
-import { clipLevelOf, editChain } from "./fxChain";
+  ChainAction,
+  ChainDoc,
+  ChainModule,
+  EMPTY_CHAIN,
+  historyReducer,
+  initialHistory,
+  rendersNothing,
+  toFxChain,
+  trimRegion,
+} from "./chain/model";
+import { fetchRegistry, ModuleDef } from "./chain/registry";
 import { TimeField } from "./TimeField";
 import {
   bakeLoop,
@@ -101,7 +106,6 @@ import { LoopPanels, LoopSearchMode } from "./panels/LoopPanels";
 import { SplitPanels } from "./panels/SplitPanels";
 import { TakesPanel } from "./panels/TakesPanel";
 import { ToneEqPanels } from "./panels/ToneEqPanels";
-import { TrimGainPanels } from "./panels/TrimGainPanels";
 import { VariationControls } from "./panels/VariationControls";
 import {
   DerivedSource,
@@ -122,7 +126,6 @@ interface MultiOutput {
   channels: Float32Array[];
   sampleRate: number;
 }
-export type EditModule = "shaper" | "eq";
 
 const DEFAULT_LOOP_FADE_MS = 350;
 /** Renders the source as it is: what the Studio shows and plays before any edit. */
@@ -191,7 +194,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [decodeError, setDecodeError] = useState<string>("");
 
   const [page, setPage] = useState<StudioPage>("edit");
-  const [editModule, setEditModule] = useState<EditModule>("shaper");
   /** The panel under the waveform: the edit modules, or what to make from the edit. */
   const [panelTab, setPanelTab] = useState<"edit" | "create">("edit");
 
@@ -214,8 +216,48 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [candIndex, setCandIndex] = useState<number>(-1);
 
   // Edit page state
-  const [shaper, setShaper] = useState<ShaperSpec>(DEFAULT_SHAPER_SPEC);
-  const [eq, setEq] = useState<EqSpec>(DEFAULT_EQ_SPEC);
+  // The edit page's chain (trim, modules, output fader) with its undo history (ADR 0011).
+  const [history, dispatchHistory] = useReducer(historyReducer, undefined, () => initialHistory());
+  const doc = history.present;
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  /** Apply a chain edit; edits with the same `key` in quick succession are one undo step. */
+  const dispatchChain = useCallback(
+    (action: ChainAction, key?: string) =>
+      dispatchHistory({ kind: "do", action, key, now: performance.now() }),
+    []
+  );
+  const undoChain = useCallback(() => dispatchHistory({ kind: "undo" }), []);
+  const redoChain = useCallback(() => dispatchHistory({ kind: "redo" }), []);
+  // View state, not undone: which module is selected and which cards are collapsed.
+  const [selectedModule, setSelectedModule] = useState<string>(OUTPUT_ID);
+  const [collapsedModules, setCollapsedModules] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleCollapsed = useCallback(
+    (id: string) =>
+      setCollapsedModules((s) => {
+        const next = new Set(s);
+        if (!next.delete(id)) {
+          next.add(id);
+        }
+        return next;
+      }),
+    []
+  );
+  const [moduleDefs, setModuleDefs] = useState<ModuleDef[] | null>(null);
+  const [registryError, setRegistryError] = useState<string>("");
+  useEffect(() => {
+    let live = true;
+    fetchRegistry()
+      .then((defs) => live && setModuleDefs(defs))
+      .catch((err: unknown) => {
+        if (live) {
+          setRegistryError(err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // Variations page state
   const [varSpec, setVarSpec] = useState<VariationSpec>(DEFAULT_VARIATION_SPEC);
@@ -254,7 +296,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   >(null);
   /** The source region `processedChannels` was rendered from, and what its modules reported. */
   const [processedRegion, setProcessedRegion] = useState<[number, number] | null>(null);
-  const [renderInfo, setRenderInfo] = useState<Record<string, FxModuleInfo>>({});
   /** A backend render of the edit is queued or running. */
   const [rendering, setRendering] = useState<boolean>(false);
   const [bakedChannels, setBakedChannels] = useState<Float32Array[] | null>(
@@ -277,10 +318,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Transport state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   // The edit page's Loop toggle, kept per module: repeat the whole edited sound.
-  const [editLoop, setEditLoop] = useState<Record<EditModule, boolean>>({
-    shaper: false,
-    eq: false,
-  });
+  const [editLoop, setEditLoop] = useState<boolean>(false);
   const [timePosText, setTimePosText] = useState<string>("0:00.00");
   const cursorRef = useRef<number>(0);
   const cursorVisibleRef = useRef<boolean>(false);
@@ -340,7 +378,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const showCrop = page === "edit";
   // The Loop page always previews the loop region on repeat.
   const loopAudition = onLoopPage;
-  const fileLoopOn = page === "edit" && editLoop[editModule];
+  const fileLoopOn = page === "edit" && editLoop;
   const fileLoopRef = useRef(fileLoopOn);
   fileLoopRef.current = fileLoopOn;
 
@@ -473,19 +511,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
     len: number;
     trimStartMs: number;
     trimEndMs: number;
-    reverse: boolean;
+    reversed: boolean;
   } | null>(null);
   const editSpec = useMemo(
     () =>
       sourceChannels && sourceChannels.length > 0
-        ? editChain(shaper, eq, sampleRate, sourceChannels[0].length)
+        ? toFxChain(doc, sampleRate, sourceChannels[0].length)
         : null,
-    [sourceChannels, shaper, eq, sampleRate]
+    [sourceChannels, doc, sampleRate]
   );
   const editKey = editSpec ? JSON.stringify(editSpec) : "";
   const renderJobs = useRef<{
     busy: boolean;
-    next: { seq: number; chain: FxChainSpec; shaper: ShaperSpec } | null;
+    next: { seq: number; chain: FxChainSpec; doc: ChainDoc } | null;
     seq: number;
     applied: number;
     controller: AbortController;
@@ -501,9 +539,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     (
       seq: number,
       channels: Float32Array[],
-      info: Record<string, FxModuleInfo>,
       region: [number, number],
-      done: ShaperSpec
+      done: ChainDoc
     ) => {
       const jobs = renderJobs.current;
       if (seq <= jobs.applied) {
@@ -512,21 +549,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
       jobs.applied = seq;
       const newLen = channels[0]?.length ?? 0;
       const prev = prevProcRef.current;
+      // An odd number of enabled Reverse modules plays the sound backwards.
+      const reversed =
+        done.modules.filter((m) => m.enabled && m.type === "reverse").length % 2 === 1;
       prevProcRef.current = {
         len: newLen,
-        trimStartMs: done.trimStartMs,
-        trimEndMs: done.trimEndMs,
-        reverse: done.reverse,
+        trimStartMs: done.trim.startMs,
+        trimEndMs: done.trim.endMs,
+        reversed,
       };
       setProcessedChannels(channels);
       setProcessedRegion(region);
-      setRenderInfo(info);
       if (
         prev &&
         (prev.len !== newLen ||
-          prev.trimStartMs !== done.trimStartMs ||
-          prev.trimEndMs !== done.trimEndMs ||
-          prev.reverse !== done.reverse)
+          prev.trimStartMs !== done.trim.startMs ||
+          prev.trimEndMs !== done.trim.endMs ||
+          prev.reversed !== reversed)
       ) {
         // The markers pointed into the old audio, even when the length stayed
         // the same (a shifted trim): loop the whole edited sound again.
@@ -555,7 +594,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const region = job.chain.region ?? [0, frames];
     session
       .render(job.chain, jobs.controller.signal)
-      .then((r) => applyRender(job.seq, r.channels, r.info, region, job.shaper))
+      .then((r) => applyRender(job.seq, r.channels, region, job.doc))
       .catch((err) => {
         if (jobs.controller.signal.aborted || err instanceof FxSuperseded) {
           return;
@@ -581,40 +620,27 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const seq = ++jobs.seq;
     const frames = sourceChannels[0].length;
     const region = editSpec.region ?? [0, frames];
-    if (editSpec.modules.length === 0) {
+    if (rendersNothing(doc)) {
       // Nothing to process: the trimmed source, without a round trip.
       jobs.next = null;
       const chs =
         editSpec.region === null
           ? sourceChannels.slice()
           : sourceChannels.map((ch) => ch.slice(region[0], region[1]));
-      applyRender(seq, chs, {}, region, shaper);
+      applyRender(seq, chs, region, doc);
       return;
     }
-    jobs.next = { seq, chain: editSpec, shaper };
+    jobs.next = { seq, chain: editSpec, doc };
     setRendering(true);
     pumpRenders();
-    // editKey stands for editSpec (and the shaper fields it uses).
+    // editKey stands for editSpec (and the chain fields it uses).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editKey, sourceChannels, pumpRenders, applyRender]);
 
   const rawTotalSamples = sourceChannels?.[0]?.length ?? 0;
-  const cropStartSamples = useMemo(
-    () =>
-      Math.min(
-        Math.max(0, Math.round((shaper.trimStartMs / 1000) * sampleRate)),
-        Math.max(0, rawTotalSamples - 4)
-      ),
-    [shaper.trimStartMs, sampleRate, rawTotalSamples]
-  );
-  const cropEndSamples = useMemo(
-    () =>
-      Math.max(
-        cropStartSamples + 4,
-        rawTotalSamples -
-          Math.max(0, Math.round((shaper.trimEndMs / 1000) * sampleRate))
-      ),
-    [shaper.trimEndMs, sampleRate, rawTotalSamples, cropStartSamples]
+  const [cropStartSamples, cropEndSamples] = useMemo(
+    () => trimRegion(doc.trim, sampleRate, rawTotalSamples),
+    [doc.trim, sampleRate, rawTotalSamples]
   );
 
   // In Trim & Gain the waveform shows the whole source so the IN/OUT handles can be dragged:
@@ -649,22 +675,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
     loopEnd,
   };
 
-  // Where the playhead is in the source, i.e. in the EQ's input, for the live
-  // spectrum. Null when the main transport is not playing.
-  const getEqInputPosition = useCallback((): number | null => {
+  // Where the playhead is in the source, for an EQ's live input spectrum: `reversed` when an
+  // odd number of Reverse modules before it flip the sound. Null when not playing.
+  const eqInputPosition = useCallback((reversed: boolean): number | null => {
     const tp = transportRef.current;
     const p = tp?.playheadSamples() ?? null;
     if (!tp || p === null) {
       return null;
     }
     const inEdit = tp.mode === "loop" ? markersRef.current.loopStart + p : p;
-    return shaper.reverse
+    return reversed
       ? markersRef.current.cropOut - 1 - inEdit
       : markersRef.current.cropIn + inEdit;
-  }, [shaper.reverse]);
+  }, []);
 
+  /** Move the trim markers; drags and nudges in quick succession are one undo step. */
   const updateCropPoints = useCallback(
-    (nextInSample: number, nextOutSample: number): [number, number] | null => {
+    (nextInSample: number, nextOutSample: number, coalesce = true): [number, number] | null => {
       if (rawTotalSamples < 4) {
         return null;
       }
@@ -680,11 +707,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const nextTrimEndMs = Math.round(
         ((rawTotalSamples - clampedOut) / sampleRate) * 1000
       );
-      setShaper((s) => ({
-        ...s,
-        trimStartMs: nextTrimStartMs,
-        trimEndMs: nextTrimEndMs,
-      }));
+      dispatchChain(
+        { kind: "trim", startMs: nextTrimStartMs, endMs: nextTrimEndMs },
+        coalesce ? "trim" : undefined
+      );
       // The positions the new state will derive (ms-rounded, as cropStart/EndSamples do).
       const inSamples = Math.round((nextTrimStartMs / 1000) * sampleRate);
       return [
@@ -695,7 +721,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         ),
       ];
     },
-    [rawTotalSamples, sampleRate]
+    [rawTotalSamples, sampleRate, dispatchChain]
   );
 
   const handleAutoTrimSilence = useCallback(() => {
@@ -703,15 +729,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
       return;
     }
     const detected = detectSilenceTrimMs(sourceChannels, sampleRate, -50);
-    setShaper((s) => ({
-      ...s,
-      trimStartMs: detected.trimStartMs,
-      trimEndMs: detected.trimEndMs,
-    }));
+    dispatchChain({ kind: "trim", startMs: detected.trimStartMs, endMs: detected.trimEndMs });
     setStatusMsg(
       `Auto-trimmed silence: ${detected.trimStartMs}ms from start, ${detected.trimEndMs}ms from end`
     );
-  }, [sourceChannels, sampleRate]);
+  }, [sourceChannels, sampleRate, dispatchChain]);
 
   // Bake the loop & update the transport whenever the edit or loop params change
   const performBake = useCallback(
@@ -1826,23 +1848,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
     fadeMs !== DEFAULT_LOOP_FADE_MS ||
     fadeCurve !== DEFAULT_LOOP_CURVE ||
     bakeMode !== "auto";
-  const shaperActive = isShaperActive(shaper);
-  const eqActive = isEqActive(eq);
+  const chainActive = doc.modules.some((m) => m.enabled) || Math.abs(doc.outputGainDb) > 0.01;
   const dirty =
     source.kind === "derived" ||
-    isTrimmed(shaper) ||
-    shaperActive ||
-    eqActive ||
+    doc !== EMPTY_CHAIN ||
     loopTouched ||
     variations.length > 0;
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
-  useEffect(() => {
+  // A layout effect: the app knows about the edit before the next key or click is handled,
+  // so an immediate Edit in Studio still treats it as work to keep (T4).
+  useLayoutEffect(() => {
     onStatusRef.current({ name: sourceName, dirty });
   }, [sourceName, dirty]);
 
-  // Keyboard shortcuts inside StudioView
-  useEffect(() => {
+  // Keyboard shortcuts inside StudioView. Attached in a layout effect: a key pressed right
+  // after a render (e.g. as soon as the audio is in) meets the handler of that render.
+  useLayoutEffect(() => {
     if (!active) {
       return;
     }
@@ -1944,6 +1966,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return;
       }
 
+      // Undo / redo the chain (text fields keep their own: they returned above).
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const k = e.key.toLowerCase();
+      if (mod && page === "edit" && (k === "z" || k === "y")) {
+        e.preventDefault();
+        if (k === "y" || e.shiftKey) {
+          redoChain();
+        } else {
+          undoChain();
+        }
+        return;
+      }
       if ((e.ctrlKey || e.metaKey || e.altKey) && !isSaveChord) {
         return;
       }
@@ -2118,12 +2152,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
         case "Digit1":
           goToPage("edit");
           setPanelTab("edit");
-          setEditModule("shaper");
           break;
         case "Digit2":
           goToPage("edit");
-          setPanelTab("edit");
-          setEditModule("eq");
+          setPanelTab("create");
           break;
         case "KeyC":
           e.preventDefault();
@@ -2187,17 +2219,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
       fadeAtHead: false,
       startLabel: "IN",
       endLabel: "OUT",
-      fadeInSamples: Math.round((shaper.fadeInMs / 1000) * sampleRate),
-      fadeOutSamples: Math.round((shaper.fadeOutMs / 1000) * sampleRate),
-      curve: shaper.fadeCurve,
+      fadeInSamples: 0,
+      fadeOutSamples: 0,
       silenceOutside: true,
       fadesApplied: true,
     };
   }, [
     trimViewChannels,
-    shaper.fadeInMs,
-    shaper.fadeOutMs,
-    shaper.fadeCurve,
     sampleRate,
     cropStartSamples,
     cropEndSamples,
@@ -2236,44 +2264,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
       : "Loop head (internal)";
 
   /** What the edit page changes, one line each, for the output dialog. */
-  const editIncluded = useMemo(() => {
-    const lines: string[] = [];
-    if (shaper.trimStartMs > 0 || shaper.trimEndMs > 0) {
-      lines.push(
-        `Trim ${(cropStartSamples / sampleRate).toFixed(2)}–${(
-          cropEndSamples / sampleRate
-        ).toFixed(2)} s`
-      );
-    }
-    if (shaper.fadeInMs > 0 || shaper.fadeOutMs > 0) {
-      lines.push(`Fades ${shaper.fadeInMs} / ${shaper.fadeOutMs} ms`);
-    }
-    if (shaper.clipReductionDb > 0.01) {
-      lines.push(
-        `Soft clip: peaks ${shaper.clipReductionDb.toFixed(1)} dB down (${
-          shaper.clipKnee < 0.05 ? "hard" : `knee ${Math.round(shaper.clipKnee * 100)}%`
-        }, ${shaper.clipOversample ? "4x oversampled" : "NOT oversampled: draft, may alias"})`
-      );
-    }
-    if (Math.abs(shaper.gainDb) > 0.01 && shaper.normalizePeakDbfs === null) {
-      lines.push(
-        `Gain ${shaper.gainDb > 0 ? "+" : ""}${shaper.gainDb.toFixed(1)} dB`
-      );
-    }
-    if (shaper.normalizePeakDbfs !== null) {
-      lines.push(`Peak normalized to ${shaper.normalizePeakDbfs.toFixed(1)} dB`);
-    }
-    if (shaper.reverse) {
-      lines.push("Reversed");
-    }
-    if (shaper.dcOffsetRemove) {
-      lines.push("DC offset removed");
-    }
-    if (eqActive) {
-      lines.push("Tone & EQ");
-    }
-    return lines;
-  }, [shaper, cropStartSamples, cropEndSamples, sampleRate, eqActive]);
+  const editIncluded = useMemo(
+    () =>
+      summarizeChain(
+        doc,
+        moduleDefs ?? [],
+        doc.trim.startMs > 0 || doc.trim.endMs > 0
+          ? `Trim ${(cropStartSamples / sampleRate).toFixed(2)}–${(
+              cropEndSamples / sampleRate
+            ).toFixed(2)} s`
+          : null
+      ),
+    [doc, moduleDefs, cropStartSamples, cropEndSamples, sampleRate]
+  );
 
   const fromEdit = editIncluded.length > 0 ? "Edits from the edit page" : "The sound as loaded";
   const dialogIncluded =
@@ -2467,7 +2470,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   tone="start"
                   seconds={cropStartSamples / sampleRate}
                   onCommit={(sec) =>
-                    updateCropPoints(Math.min(sec * sampleRate, cropEndSamples - 4), cropEndSamples)
+                    updateCropPoints(
+                      Math.min(sec * sampleRate, cropEndSamples - 4),
+                      cropEndSamples,
+                      false
+                    )
                   }
                 />
                 <TimeField
@@ -2476,7 +2483,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   tone="end"
                   seconds={cropEndSamples / sampleRate}
                   onCommit={(sec) =>
-                    updateCropPoints(cropStartSamples, Math.max(sec * sampleRate, cropStartSamples + 4))
+                    updateCropPoints(
+                      cropStartSamples,
+                      Math.max(sec * sampleRate, cropStartSamples + 4),
+                      false
+                    )
                   }
                 />
                 {cropEndSamples - cropStartSamples < rawTotalSamples && (
@@ -2499,7 +2510,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      setShaper((s) => ({ ...s, trimStartMs: 0, trimEndMs: 0 }))
+                      dispatchChain({ kind: "trim", startMs: 0, endMs: 0 })
                     }
                     className="sfx-hud-btn"
                     title="Use the whole file again"
@@ -2612,7 +2623,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
             <EditorWaveform
               ref={live ? waveRef : undefined}
               channels={crop ? trimViewChannels : processedChannels}
-              clipLevel={crop ? clipLevelOf(renderInfo) : null}
               sampleRate={sampleRate}
               loop={crop ? cropMarkers : loopStage ? loopRegionMarkers : null}
               activeMarker={activeMarker}
@@ -2715,13 +2725,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
             {stagePage === "edit" && (
               <button
                 type="button"
-                aria-pressed={editLoop[editModule]}
+                aria-pressed={editLoop}
                 aria-label="Loop"
                 disabled={!processedChannels}
                 onClick={() =>
-                  setEditLoop((s) => ({ ...s, [editModule]: !s[editModule] }))
+                  setEditLoop((on) => !on)
                 }
-                className={`sfx-tp-icon-btn ${editLoop[editModule] ? "active" : ""}`}
+                className={`sfx-tp-icon-btn ${editLoop ? "active" : ""}`}
                 title="Loop: repeat the whole edited sound while previewing"
               >
                 <Repeat size={15} />
@@ -2807,8 +2817,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 { keys: "← →", label: "Nudge (Shift: 10 ms)" },
               ]
             : []),
-          { keys: "1 2", label: "Edit modules" },
-          { keys: "C", label: "Edit / Create" },
+          { keys: "1 2 C", label: "Edit / Create" },
+          { keys: "Ctrl+Z", label: "Undo" },
           { keys: "3 4 5", label: "Loop / Variations / Split" },
           { keys: "Ctrl+S", label: "Save" },
           { keys: "Alt+1", label: "Library" },
@@ -2842,6 +2852,42 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "Ctrl+S", label: "Save" },
         ];
 
+  /** The EQ module's card body: the graph and band editor, on that module's parameters. */
+  const eqCardBody = (m: ChainModule): React.ReactNode | null => {
+    if (m.type !== "eq") {
+      return null;
+    }
+    const spec = eqSpecFromParams(m.params, m.enabled);
+    const at = doc.modules.findIndex((x) => x.id === m.id);
+    const reversed =
+      doc.modules.slice(0, at).filter((x) => x.enabled && x.type === "reverse").length % 2 === 1;
+    const setEq = (next: EqSpec | ((s: EqSpec) => EqSpec)) => {
+      const cur = docRef.current.modules.find((x) => x.id === m.id);
+      if (!cur) {
+        return;
+      }
+      const before = eqSpecFromParams(cur.params, cur.enabled);
+      const after = typeof next === "function" ? next(before) : next;
+      if (after.on !== before.on) {
+        dispatchChain({ kind: "enable", id: m.id, enabled: after.on });
+      }
+      dispatchChain({ kind: "params", id: m.id, params: eqParamsFromSpec(after) }, `params:${m.id}:eq`);
+    };
+    return (
+      <ToneEqPanels
+        embedded
+        eq={spec}
+        setEq={setEq}
+        sampleRate={sampleRate}
+        inputChannels={sourceChannels}
+        inputStart={cropStartSamples}
+        inputEnd={cropEndSamples}
+        isPlaying={isPlaying}
+        getInputPosition={() => eqInputPosition(reversed)}
+      />
+    );
+  };
+
   return (
     <div
       className="sfx-editor-shell"
@@ -2869,20 +2915,21 @@ export const StudioView: React.FC<StudioViewProps> = ({
           {editHeader}
           {renderStage("edit")}
           <div className="sfx-editor-module-row">
-            <div className="sfx-editor-module-tabs" role="tablist" aria-label="Studio panel">
+            <div className="ds-tabs sfx-panel-tabs" role="tablist" aria-label="Studio panel">
               <button
                 type="button"
                 role="tab"
                 id="sfx-panel-tab-edit"
                 aria-controls="sfx-panel-edit"
                 aria-selected={panelTab === "edit"}
-                title="Edit the sound (C switches)"
+                aria-label="Edit"
+                title="Edit the sound (1; C switches)"
                 onClick={() => setPanelTab("edit")}
-                className={`sfx-module-tab ${panelTab === "edit" ? "active" : ""}`}
+                className={`ds-tab ${panelTab === "edit" ? "active" : ""}`}
               >
-                <Sliders size={14} />
-                <span>Edit</span>
-                {(shaperActive || eqActive) && <span className="sfx-module-dot on" />}
+                <kbd className="sfx-kbd">1</kbd>
+                Edit
+                {chainActive && <span className="sfx-module-dot on" />}
               </button>
               <button
                 type="button"
@@ -2890,96 +2937,36 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 id="sfx-panel-tab-create"
                 aria-controls="sfx-panel-create"
                 aria-selected={panelTab === "create"}
-                title="Make a loop, variations or pieces from the edited sound (C switches)"
+                aria-label="Create"
+                title="Make a loop, variations or pieces from the edited sound (2; C switches)"
                 onClick={() => setPanelTab("create")}
-                className={`sfx-module-tab ${panelTab === "create" ? "active" : ""}`}
+                className={`ds-tab ${panelTab === "create" ? "active" : ""}`}
               >
-                <Sparkles size={14} />
-                <span>Create</span>
+                <kbd className="sfx-kbd">2</kbd>
+                Create
               </button>
             </div>
-            {panelTab === "edit" && (
-              <>
-                <div className="sfx-divider-v" />
-                <div className="sfx-module-section">
-                  <div className="sfx-editor-module-tabs" role="tablist" aria-label="Edit modules">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={editModule === "shaper"}
-                      aria-label="Trim & Gain"
-                      title="Trim & Gain (1)"
-                      onClick={() => setEditModule("shaper")}
-                      className={`sfx-module-tab ${editModule === "shaper" ? "active" : ""}`}
-                    >
-                      <kbd className="sfx-kbd">1</kbd>
-                      <Sliders size={14} />
-                      <span>Trim &amp; Gain</span>
-                      {shaperActive && <span className="sfx-module-dot on" />}
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={editModule === "eq"}
-                      aria-label="Tone & EQ"
-                      title="Tone & EQ (2)"
-                      onClick={() => setEditModule("eq")}
-                      className={`sfx-module-tab ${editModule === "eq" ? "active" : ""}`}
-                    >
-                      <kbd className="sfx-kbd">2</kbd>
-                      <Activity size={14} />
-                      <span>Tone &amp; EQ</span>
-                      {eqActive && <span className="sfx-module-dot on" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={editModule === "shaper" ? !shaperActive : !eqActive}
-                    onClick={() =>
-                      editModule === "shaper"
-                        ? setShaper((s) => ({
-                            ...DEFAULT_SHAPER_SPEC,
-                            trimStartMs: s.trimStartMs, // the trim is the waveform's, not the module's
-                            trimEndMs: s.trimEndMs,
-                          }))
-                        : setEq(DEFAULT_EQ_SPEC)
-                    }
-                    className="ds-btn ds-btn-ghost ds-btn-sm"
-                  >
-                    <RotateCcw size={12} />
-                    {editModule === "shaper" ? "Reset Trim & Gain" : "Reset Tone & EQ"}
-                  </button>
-                </div>
-              </>
-            )}
           </div>
           {panelTab === "edit" ? (
             <div
-              className="sfx-editor-rack sfx-studio-panel"
+              className="sfx-editor-rack sfx-studio-panel sfx-chain-panel"
               role="tabpanel"
               id="sfx-panel-edit"
               aria-labelledby="sfx-panel-tab-edit"
             >
-            {editModule === "shaper" && (
-              <TrimGainPanels
-                shaper={shaper}
-                setShaper={setShaper}
-                totalDurationS={totalDurationS}
+              <ChainPanel
+                doc={doc}
+                defs={moduleDefs}
+                registryError={registryError}
+                dispatch={dispatchChain}
+                selected={selectedModule}
+                onSelect={setSelectedModule}
+                collapsed={collapsedModules}
+                onToggleCollapsed={toggleCollapsed}
+                customBody={eqCardBody}
+                peakDbfs={signalStats.peakDbfs}
+                rmsDbfs={signalStats.rmsDbfs}
               />
-            )}
-
-            {editModule === "eq" && (
-              <ToneEqPanels
-                eq={eq}
-                setEq={setEq}
-                sampleRate={sampleRate}
-                inputChannels={sourceChannels}
-                inputStart={cropStartSamples}
-                inputEnd={cropEndSamples}
-                isPlaying={isPlaying}
-                getInputPosition={getEqInputPosition}
-              />
-            )}
             </div>
           ) : (
             <div
