@@ -313,7 +313,7 @@ test.describe("Studio chain", () => {
     await expect(pill).toContainText("Showing Gain output");
     await expect(wave).not.toHaveAttribute("data-clip-level", /.+/);
 
-    await pill.getByRole("button", { name: "Chain output" }).click();
+    await pill.getByRole("button", { name: "Show final output" }).click();
     await expect(pill).toHaveCount(0);
     await expect(wave).not.toHaveAttribute("data-ghost", /.+/);
     await expect(outputRow(app)).toHaveAttribute("aria-current", "true");

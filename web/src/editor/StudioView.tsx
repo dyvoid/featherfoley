@@ -2739,10 +2739,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <button
                     type="button"
                     className="sfx-hud-btn sfx-view-pill-btn"
-                    title="Show the whole chain's result (Escape in the module list)"
+                    title="Back to the final output, after every module (Escape in the module list)"
                     onClick={() => setSelectedModule(OUTPUT_ID)}
                   >
-                    Chain output
+                    Show final output
                   </button>
                 </span>
               )}
