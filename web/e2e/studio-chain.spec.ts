@@ -374,3 +374,37 @@ test.describe("Studio chain memory", () => {
     expect(await audioBytes()).toBeLessThan(before * 1.3);
   });
 });
+
+test.describe("Studio chain card sizes", () => {
+  test("P12 cards keep their width as values change, and values fit", async ({ app }) => {
+    await app.setViewportSize({ width: 2400, height: 900 });
+    await openStudio(app);
+    const types = ["Gain", "Normalize", "Clipper", "Fades", "Utility"];
+    for (const t of types) await addModule(app, t);
+    await renderSettled(app);
+    for (const t of types) {
+      const card = moduleCard(app, t);
+      const width = async () => Math.round((await card.boundingBox())?.width ?? 0);
+      const first = await width();
+      const knobs = card.getByRole("slider");
+      for (let i = 0; i < (await knobs.count()); i++) {
+        const k = knobs.nth(i);
+        const name = (await k.getAttribute("aria-label")) ?? "";
+        for (const v of [k.getAttribute("aria-valuemin"), k.getAttribute("aria-valuemax")]) {
+          await card.getByRole("button", { name: `${name} value, type to set` }).click();
+          expect(await width(), `${t} while typing ${name}`).toBe(first);
+          const input = card.getByRole("textbox", { name: `${name} value` });
+          await input.fill(String(Number(await v) - 0.123));
+          await input.press("Enter");
+          await renderSettled(app);
+          expect(await width(), `${t} ${name}`).toBe(first);
+          const value = card.getByRole("button", { name: `${name} value, type to set` });
+          expect(
+            await value.evaluate((e) => e.scrollWidth <= e.clientWidth),
+            `${t} ${name} value fits`
+          ).toBe(true);
+        }
+      }
+    }
+  });
+});
