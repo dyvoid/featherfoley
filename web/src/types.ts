@@ -37,6 +37,8 @@ export interface SearchHit {
   clap_score: number | null;
   bm25_score: number | null;
   rrf_score: number;
+  /** The best window matched audio; false when it is only the default first window. */
+  has_match: boolean;
   favorite: boolean;
   user_tags: string[];
   note: string;

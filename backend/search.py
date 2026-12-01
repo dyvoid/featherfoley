@@ -76,6 +76,9 @@ class SearchHit:
     clap_score: float | None
     bm25_score: float | None
     rrf_score: float
+    #: The best window came from matching audio (a CLAP chunk). False when it is only the
+    #: default first window: browsing, keyword-only hits, file-level similarity.
+    has_match: bool = False
     favorite: bool = False
     user_tags: list[str] = field(default_factory=list)
     note: str = ""
@@ -104,6 +107,7 @@ class SearchHit:
             "clap_score": round(self.clap_score, 4) if self.clap_score is not None else None,
             "bm25_score": round(self.bm25_score, 4) if self.bm25_score is not None else None,
             "rrf_score": round(self.rrf_score, 6),
+            "has_match": self.has_match,
             "favorite": self.favorite,
             "user_tags": self.user_tags,
             "note": self.note,
@@ -309,6 +313,7 @@ class SearchEngine:
                         clap_score=None,
                         bm25_score=None,
                         rrf_score=1.0,
+                        has_match=False,
                     )
                 )
             return browse_hits, total_matched
@@ -416,6 +421,7 @@ class SearchEngine:
                     clap_score=clap_score,
                     bm25_score=bm25_score,
                     rrf_score=final_score,
+                    has_match=chunk_info is not None,
                 )
             )
 
@@ -546,6 +552,7 @@ class SearchEngine:
                     clap_score=sim,
                     bm25_score=None,
                     rrf_score=sim,
+                    has_match=False,
                 )
             )
         return hits
@@ -600,6 +607,7 @@ class SearchEngine:
                     clap_score=sim,
                     bm25_score=None,
                     rrf_score=sim,
+                    has_match=True,
                 )
             )
         return hits
@@ -614,6 +622,7 @@ class SearchEngine:
         clap_score: float | None,
         bm25_score: float | None,
         rrf_score: float,
+        has_match: bool,
     ) -> SearchHit:
         path_str = str(f_row["path"])
         p = Path(path_str)
@@ -650,6 +659,7 @@ class SearchEngine:
             clap_score=clap_score,
             bm25_score=bm25_score,
             rrf_score=rrf_score,
+            has_match=has_match,
             favorite=u_rec.favorite,
             user_tags=u_rec.user_tags,
             note=u_rec.note,

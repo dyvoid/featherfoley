@@ -155,7 +155,7 @@ sfxsearch stats
 1. Embed the query text (`embed_text`), producing a unit vector.
 2. **Vector leg:** KNN over `chunks` (default top 300 chunks), then group by `file_id`, keeping the maximum similarity per file and remembering the `start_s` of the best chunk.
 3. **Keyword leg:** BM25 full-text search over `files.search_text` (default top 100 files).
-4. **Fusion:** Reciprocal Rank Fusion over the two ranked file lists with `k = 60`. Each result carries its component scores (`clap_score`, `bm25_score`, `rrf_score`) for display and debugging.
+4. **Fusion:** Reciprocal Rank Fusion over the two ranked file lists with `k = 60`. Each result carries its component scores (`clap_score`, `bm25_score`, `rrf_score`) for display and debugging, and `has_match`: whether its best window came from matching audio (false for browsing, keyword-only hits and file-level similarity, where `best_offset_s` is just the first window).
 5. **Filters** (duration range, LUFS range, sample rate, channels, formats, root folder, favorites only, minimum loop score) are pushed down into both legs.
 6. Return the top N with file metadata, best-chunk offset, and user data.
 
