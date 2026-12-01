@@ -1,0 +1,123 @@
+# ADR 0013: CLI-First Agent Interface; MCP as a Thin Adapter
+
+- **Status:** Proposed (documented only; no code changed)
+- **Date:** 2026-12-01
+- **Amends:** [Build Spec](../../build_spec.md) §4.6 (CLI) and §8 (MCP Server)
+
+## Context
+
+sfx-search has three ways in: the web UI, the `sfxsearch` CLI and an MCP server. AI agents are
+an important user of the library (search it, pull sounds, process them), and the agent world has
+moved since the MCP server was built (M4):
+
+- **Coding agents run shell commands well.** Claude Code, Codex, Cursor and similar agents work in
+  a terminal on the user's machine. Models know shell conventions, CLI output composes (pipes,
+  `jq`, files), and `--help` plus a skill means nothing is loaded into the context up front.
+- **Agent Skills became a cross-vendor standard.** A skill is a folder with a `SKILL.md` (name,
+  description, instructions); agents read the name and description at startup and the rest when a
+  task needs it. Anthropic donated the standard to the Agentic AI Foundation (Linux Foundation)
+  and reports more than 70 platforms adopting it since December 2025 (self-reported figure).
+- **The reference case: Unity.** Unity shipped a standalone `unity` CLI that turns the running
+  Editor into a local command server (JSON output, a predictable exit-code contract), installs
+  agent skills with `unity skill install <agent>`, and deprecated its in-Editor MCP server in
+  favor of it. Unity kept `unity mcp`, the CLI's MCP mode, as fully supported for agents that
+  cannot run shell commands.
+- **MCP is not going away.** It moved to the Agentic AI Foundation in December 2025, and its
+  largest revision (2026-07-28) made the protocol stateless. Chat clients without a shell
+  (desktop and web chat apps) and agents on another machine still reach tools through MCP.
+- **The "CLI beats MCP" numbers are contested.** A widely quoted benchmark (100% vs 72%
+  reliability, 4-32x tokens for MCP) is not independently verified; another analysis found the
+  two close once tool design was controlled for. The defensible conclusion is the common one:
+  a CLI where the agent works as the user on their machine, MCP where the client has no shell or
+  needs structured remote access.
+
+Research done 2026-12-01; sources at the end. Most sources are vendor posts and essays, marked as
+such where they carry numbers.
+
+### Where sfx-search stands
+
+| | CLI (`backend/cli.py`) | MCP (`backend/mcp_server.py`, `sfxsearch serve --mcp`) |
+|---|---|---|
+| Search, similar | yes, `--json` on both | `search_sounds`, `find_similar` |
+| Several queries at once | no | `batch_search` |
+| One file's full metadata | no | `get_sound` |
+| Library stats | `stats` (table only) | `library_stats` |
+| Index, serve, eval | yes | no |
+| Tags, favorites, notes, roots | no | no |
+| Studio / effects chain | no | no |
+| Execution | in-process: each search call opens the store and, for text queries, loads the CLAP model (cold start per call; not measured) | in-process, model stays loaded while the server runs |
+
+The two surfaces were written separately and already differ. Neither covers library
+management or the effects chain, which is where an agent would add the most (processing sounds,
+not only finding them).
+
+## Decision
+
+1. **The CLI is the primary interface for agents and scripts.** Every capability the app has is
+   a CLI command, and a capability is not done until its command exists.
+2. **One command layer.** Each capability is defined once (name, typed parameters, typed result,
+   errors) in a shared module. The CLI, the MCP adapter and, where it fits, the HTTP API call that
+   layer; none of them carries its own logic. This is what keeps the surfaces from drifting.
+3. **A stable output contract.**
+   - `--json` on every command (to be decided in CLI1: also by default when stdout is not a terminal);
+   - data on stdout, logs and progress on stderr;
+   - documented exit codes (0 ok, 2 usage, 3 not found, 4 model or index mismatch, 5 backend
+     unavailable, 1 other);
+   - errors as JSON (`{"error": {"code", "message"}}`) under `--json`;
+   - result schemas documented, and versioned when they change incompatibly.
+4. **The CLI uses the running server when there is one.** If `sfxsearch serve` runs locally,
+   commands go to it (model already loaded, instant answers); otherwise they run in-process.
+   Commands report which one they used (stderr, and a field in `--json` output).
+5. **An agent skill ships with the app.** A `SKILL.md` in the Agent Skills format (what the tool
+   is, when to use it, the common workflows, the output contract), installed with
+   `sfxsearch skill install <agent>`, plus agent-oriented CLI reference docs generated from the
+   command layer.
+6. **MCP stays, as a thin adapter.** `sfxsearch mcp` (replacing `serve --mcp`) exposes the
+   command layer as MCP tools, generated, not hand-written. It is kept for clients without a shell
+   and for remote agents (LAN, [ADR 0008](0008-lan-access-from-other-machines.md)). Dropping it
+   entirely was considered and rejected: it would cut off chat clients and remote agents to save
+   a small, generated layer.
+7. **Effects chains are JSON files.** Chains (the [ADR 0011](0011-backend-effects-chain.md)
+   format) are saved and loaded as files, so `sfxsearch fx render` / `fx apply` can take them as
+   arguments. This settles the open storage question of the "Save / load chains" roadmap item:
+   files, not the `user_data` table.
+
+## Milestones
+
+Each milestone is evaluated before the next, like the FX milestones. Batch processing through the
+CLI (CLI4) delivers the CLI half of the "Batch apply chain" roadmap item; the UI half stays on the
+roadmap.
+
+| Milestone | Scope | Evaluate |
+|---|---|---|
+| **CLI0: Decisions on paper** | This ADR; amend Build Spec §4.6 and §8 when CLI1 lands | The user accepts the ADR |
+| **CLI1: Command layer and output contract** | Shared command module; today's commands moved onto it; `--json`, stdout / stderr split, exit codes and JSON errors everywhere; parity with MCP today (`detail` for `get_sound`, several queries per `search`, `stats --json`). Tests per command (exit codes, schemas) | pytest; a script run of each command with `--json` piped into `jq` |
+| **CLI2: Server-backed execution** | Discover a running local server (config host/port), call it, fall back to in-process; report the mode. Measure cold vs warm latency per command on the Windows box | The latency numbers; behavior with the server stopped, starting and busy |
+| **CLI3: Library commands** | Roots (list, add, remove), index status and start, tags, favorites, notes, file paths for reveal, multi-file export (also serves the "Library: Multi-select download" item from scripts) | pytest; round trips against a test library |
+| **CLI4: Audio commands** | `fx modules` (registry with parameter schemas), `fx render <chain.json> <in> -o <out>`, `fx apply <chain.json>` over files, a folder or search results, output format options, save into the library (indexed); chains as JSON files with schema and module versions, migrated on load | pytest per command; a batch run on a real folder |
+| **CLI5: Agent skill and docs** | `SKILL.md` (Agent Skills format), `sfxsearch skill install <agent>`, generated command reference, `--help` text reviewed for agents | An agent completes scripted tasks (find, audition-free selection by metadata, process, save) from the skill alone |
+| **CLI6: MCP adapter** | `sfxsearch mcp` generated from the command layer (stdio and streamable HTTP); the hand-written `mcp_server.py` removed; the MCP SDK brought to the 2026-07-28 spec if it is not already (dependency change: sign-off first) | The same tasks as CLI5 from an MCP-only chat client |
+
+## Consequences
+
+- One place to add a capability; the CLI, MCP and API cannot disagree about it.
+- Breaking change: `serve --mcp` becomes `mcp`, and MCP tool names and result shapes may change
+  to match the commands. MCP client configs need updating once (CLI6 notes it in the changelog).
+- The CLI's output becomes a public contract: schema changes need versioning and tests.
+- Server-backed execution adds a discovery and fallback path to test, and a local-only rule (a
+  CLI must not silently drive a remote server unless asked).
+- Not decided here: whether the web UI also moves onto the command layer (only where it fits),
+  packaging the CLI as a standalone install, and auth for remote agents beyond
+  [ADR 0008](0008-lan-access-from-other-machines.md).
+
+## Sources (2026-12-01)
+
+- Unity: [Unity CLI as the replacement for the in-Editor MCP server](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli.md),
+  [Meet the Unity CLI](https://unity.com/blog/meet-the-unity-cli)
+- MCP governance and spec: [AAIF: MCP 2026-07-28](https://aaif.io/blog/mcp-2026-07-28-whats-changing-and-how-to-migrate),
+  [Model Context Protocol (Wikipedia)](https://en.wikipedia.org/wiki/Model_Context_Protocol)
+- Agent Skills: [Anthropic: donating Agent Skills to the AAIF](https://www.anthropic.com/news/donating-agent-skills-to-the-agentic-ai-foundation),
+  [agentskills.io](https://agentskills.io/)
+- CLI vs MCP (opinion and vendor posts): [Firecrawl](https://www.firecrawl.dev/blog/mcp-vs-cli),
+  [manveerc on Substack](https://manveerc.substack.com/p/mcp-vs-cli-ai-agents),
+  [CircleCI](https://circleci.com/blog/mcp-vs-cli)
