@@ -16,12 +16,16 @@ CLI1 starts once the user accepts it.
 
 ## Open work
 
+- FX batch 1 on the shared filter runner ([ADR 0016](docs/adr/0016-ffmpeg-filter-modules.md)):
+  De-esser (sweep its unitless frequency value first, to label it in Hz), Gate, De-noise, Limiter
+  (a module of its own, apart from the Clipper), Bitcrusher.
+- Compressor card on long files: its gain-reduction trace runs on the main thread once the
+  settings settle (about 1 s per 10 min of stereo); move it to a Web Worker.
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
   locally and scaled int16 from other machines ([ADR 0011](docs/adr/0011-backend-effects-chain.md)).
 - Browser memory: superseded renders are released, but the trim-view composites and the loop bake
   are still full copies.
 - The 4x-oversampled clipper overshoots its threshold by up to ~2 dB on full-band material.
-- A Limiter mode behind the Clipper's control.
 - e2e in the cloud container: L1 and S5 fail on `main` too; S15, L4, D4, the P7 pills and the
   loop-candidate test are flaky under full-suite load.
 
