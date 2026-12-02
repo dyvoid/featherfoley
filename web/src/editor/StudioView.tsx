@@ -61,6 +61,7 @@ import {
   trimRegion,
 } from "./chain/model";
 import { fetchRegistry, ModuleDef } from "./chain/registry";
+import { clipThreshold, peakOf, useSettled } from "./liveParams";
 import { TimeField } from "./TimeField";
 import {
   bakeLoop,
@@ -566,7 +567,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
         : null,
     [sourceChannels, doc, sampleRate]
   );
-  const editKey = editSpec ? JSON.stringify(editSpec) : "";
+  // Renders follow the settled chain: a changed parameter waits until it holds still (live
+  // parameter feedback, liveParams.ts); a changed structure or source is rendered at once.
+  const liveChain = useMemo(() => ({ spec: editSpec, doc }), [editSpec, doc]);
+  const chainStructure = useMemo(
+    () =>
+      JSON.stringify([
+        doc.modules.map((m) => [m.id, m.type, m.version, m.enabled]),
+        sampleRate,
+        sourceChannels?.[0]?.length ?? 0,
+      ]),
+    [doc.modules, sampleRate, sourceChannels]
+  );
+  const { settled: renderChain, pending: paramsPending } = useSettled(liveChain, chainStructure);
+  const renderSpec = renderChain.spec;
+  const renderDoc = renderChain.doc;
+  const editKey = renderSpec ? JSON.stringify(renderSpec) : "";
   /** One request at a time: the chain's output first, then the module view's two stages. */
   type ViewJob = {
     seq: number;
@@ -714,7 +730,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   useEffect(() => {
     const jobs = renderJobs.current;
-    if (!sourceChannels || sourceChannels.length === 0 || !editSpec) {
+    if (!sourceChannels || sourceChannels.length === 0 || !renderSpec) {
       jobs.next = null;
       jobs.applied = ++jobs.seq;
       setProcessedChannels(null);
@@ -724,21 +740,21 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     const seq = ++jobs.seq;
     const frames = sourceChannels[0].length;
-    const region = editSpec.region ?? [0, frames];
-    if (rendersNothing(doc)) {
+    const region = renderSpec.region ?? [0, frames];
+    if (rendersNothing(renderDoc)) {
       // Nothing to process: the trimmed source, without a round trip.
       jobs.next = null;
       const chs =
-        editSpec.region === null
+        renderSpec.region === null
           ? sourceChannels.slice()
           : sourceChannels.map((ch) => ch.slice(region[0], region[1]));
-      applyRender(seq, chs, region, doc, {});
+      applyRender(seq, chs, region, renderDoc, {});
       return;
     }
-    jobs.next = { seq, chain: editSpec, doc };
+    jobs.next = { seq, chain: renderSpec, doc: renderDoc };
     setRendering(true);
     pumpRenders();
-    // editKey stands for editSpec (and the chain fields it uses).
+    // editKey stands for renderSpec (and the chain fields it uses).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editKey, sourceChannels, pumpRenders, applyRender]);
 
@@ -747,25 +763,25 @@ export const StudioView: React.FC<StudioViewProps> = ({
   useEffect(() => {
     const jobs = renderJobs.current;
     const seq = ++jobs.viewSeq;
-    const at = doc.modules.findIndex((m) => m.id === selectedModule);
-    if (!sourceChannels || sourceChannels.length === 0 || !editSpec || at < 0) {
+    const at = renderDoc.modules.findIndex((m) => m.id === selectedModule);
+    if (!sourceChannels || sourceChannels.length === 0 || !renderSpec || at < 0) {
       jobs.viewNext = null;
       setModuleView(null);
       return;
     }
     const frames = sourceChannels[0].length;
-    const region: [number, number] = editSpec.region ?? [0, frames];
-    const prev = at > 0 ? doc.modules[at - 1].id : null;
+    const region: [number, number] = renderSpec.region ?? [0, frames];
+    const prev = at > 0 ? renderDoc.modules[at - 1].id : null;
     jobs.viewNext = {
       seq,
       id: selectedModule,
-      out: { ...editSpec, stop_after: selectedModule },
-      input: prev ? { ...editSpec, stop_after: prev } : null,
+      out: { ...renderSpec, stop_after: selectedModule },
+      input: prev ? { ...renderSpec, stop_after: prev } : null,
       region,
     };
     setRendering(true);
     pumpRenders();
-    // editKey stands for editSpec and doc's modules.
+    // editKey stands for renderSpec and renderDoc's modules.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editKey, selectedModule, sourceChannels, pumpRenders]);
 
@@ -848,9 +864,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
     shownAudio.current = now;
   });
 
+  // The Clipper's threshold lines follow its knobs at once (from the peak reaching it); the
+  // value the backend reported takes over when its render of the settled knobs is showing.
+  const clipperInputPeak = useMemo(
+    () => (moduleView?.input ? peakOf(moduleView.input) : 0),
+    [moduleView?.input]
+  );
+  const clipperMaxReduction = Number(
+    moduleDefs?.find((d) => d.type === "clipper")?.params.properties.reduction_db?.maximum ?? 12
+  );
   const viewClipLevel =
     moduleOnWave && viewedModule?.type === "clipper" && viewedModule.enabled
-      ? moduleView?.info?.threshold ?? null
+      ? paramsPending || rendering
+        ? clipThreshold(
+            clipperInputPeak,
+            Number(viewedModule.params.reduction_db ?? 0),
+            clipperMaxReduction
+          )
+        : moduleView?.info?.threshold ?? null
       : null;
   const viewFades =
     moduleOnWave && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
