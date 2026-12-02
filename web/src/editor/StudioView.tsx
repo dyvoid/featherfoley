@@ -100,8 +100,11 @@ import {
 import {
   DEFAULT_SPLIT_SPEC,
   findPauses,
+  applyManualCuts,
   levelEnvelope,
   planSegments,
+  type ManualCut,
+  type SplitCut,
   segmentStems,
   SplitSpec,
 } from "./audio/split";
@@ -285,6 +288,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [splitSpec, setSplitSpec] = useState<SplitSpec>(DEFAULT_SPLIT_SPEC);
   /** Pause midpoints joined by hand; a join holds while its pause contains the sample. */
   const [joinedCuts, setJoinedCuts] = useState<ReadonlySet<number>>(() => new Set());
+  /** Cuts placed or moved by hand on the Split page. */
+  const [manualCuts, setManualCuts] = useState<readonly ManualCut[]>([]);
+  const nextCutId = useRef(1);
+  /** While an automatic cut is dragged: the manual cut that replaced it. */
+  const draggedAutoCut = useRef<{ at: number; id: number } | null>(null);
   const [splitActive, setSplitActive] = useState<number>(0);
   const [playingSegIdx, setPlayingSegIdx] = useState<number | null>(null);
   /** While a piece plays, the sample where playback stops. */
@@ -1482,25 +1490,91 @@ export const StudioView: React.FC<StudioViewProps> = ({
       return { segments: [], cuts: [] };
     }
     const pauses = findPauses(splitEnvelope, splitSpec.thresholdDb, splitSpec.minPauseMs);
-    return planSegments(pauses, splitEnvelope.length, sampleRate, splitSpec, joinedCuts);
-  }, [splitEnvelope, splitSpec, sampleRate, joinedCuts]);
-  // Joins belong to the sound they were made on.
+    const plan = planSegments(pauses, splitEnvelope.length, sampleRate, splitSpec, joinedCuts);
+    return applyManualCuts(plan, manualCuts);
+  }, [splitEnvelope, splitSpec, sampleRate, joinedCuts, manualCuts]);
+  // Joins and hand-placed cuts belong to the sound they were made on.
   useEffect(() => {
     setJoinedCuts(new Set());
+    setManualCuts([]);
   }, [processedChannels]);
   const pieceCount = splitPlan.segments.length;
   useEffect(() => {
     setSplitActive((i) => Math.max(0, Math.min(i, pieceCount - 1)));
   }, [pieceCount]);
 
-  /** Click on a cut line: join there, or cut again where it was joined. */
-  const toggleCut = useCallback(
-    (at: number) => {
-      const cut = splitPlan.cuts.find((c) => c.at === at);
-      if (!cut || cut.state === "merged") {
+  /** A hand-placed cut lands on the nearest zero crossing (within 5 ms), so it doesn't click. */
+  const snapCut = useCallback(
+    (sample: number): number => {
+      const ch = processedChannels?.[0];
+      return ch
+        ? snapToZeroCrossing(ch, sample, Math.round(sampleRate * 0.005), "any")
+        : Math.round(sample);
+    },
+    [processedChannels, sampleRate]
+  );
+
+  const addCut = useCallback(
+    (sample: number) => {
+      const len = processedChannels?.[0]?.length ?? 0;
+      const at = snapCut(sample);
+      if (at <= 0 || at >= len) {
         return;
       }
       clearPiecePlayback();
+      setManualCuts((prev) =>
+        prev.some((m) => m.at === at) ? prev : [...prev, { id: nextCutId.current++, at }]
+      );
+      setStatusMsg("Added a cut");
+    },
+    [processedChannels, snapCut, clearPiecePlayback]
+  );
+
+  /** A cut line dragged: a manual cut moves; an automatic one is joined and replaced by a
+   * manual cut that follows the pointer. Snapped to a zero crossing on release. */
+  const moveCut = useCallback(
+    (cut: SplitCut, sample: number, done: boolean) => {
+      const at = done ? snapCut(sample) : sample;
+      let id = cut.state === "manual" ? cut.id : undefined;
+      if (id === undefined) {
+        const d = draggedAutoCut.current;
+        if (d && d.at === cut.at) {
+          id = d.id;
+        } else {
+          id = nextCutId.current++;
+          draggedAutoCut.current = { at: cut.at, id };
+          clearPiecePlayback();
+          if (cut.state === "cut") {
+            setJoinedCuts((prev) => new Set(prev).add(cut.at));
+          }
+        }
+      }
+      const moving = id;
+      setManualCuts((prev) =>
+        prev.some((m) => m.id === moving)
+          ? prev.map((m) => (m.id === moving ? { id: moving, at } : m))
+          : [...prev, { id: moving, at }]
+      );
+      if (done) {
+        draggedAutoCut.current = null;
+        setStatusMsg("Moved a cut");
+      }
+    },
+    [snapCut, clearPiecePlayback]
+  );
+
+  /** Click on a cut line: join there, cut again where it was joined, or remove a manual cut. */
+  const toggleCut = useCallback(
+    (cut: SplitCut) => {
+      if (cut.state === "merged") {
+        return;
+      }
+      clearPiecePlayback();
+      if (cut.state === "manual") {
+        setManualCuts((prev) => prev.filter((m) => m.id !== cut.id));
+        setStatusMsg("Removed a cut");
+        return;
+      }
       setJoinedCuts((prev) => {
         const next = new Set<number>();
         for (const a of prev) {
@@ -1516,7 +1590,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       });
       setStatusMsg(cut.state === "cut" ? "Joined two pieces" : "Cut again at this pause");
     },
-    [splitPlan.cuts, clearPiecePlayback]
+    [clearPiecePlayback]
   );
 
   /** Join piece `idx` with the next one (the first cut after it). */
@@ -1526,9 +1600,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (!seg || idx + 1 >= splitPlan.segments.length) {
         return;
       }
-      const cut = splitPlan.cuts.find((c) => c.state === "cut" && c.at >= seg.end - 1);
+      const cut = splitPlan.cuts.find(
+        (c) => (c.state === "cut" || c.state === "manual") && c.at >= seg.end - 1
+      );
       if (cut) {
-        toggleCut(cut.at);
+        toggleCut(cut);
       }
     },
     [splitPlan, toggleCut]
@@ -2853,6 +2929,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
               onSelectMarker={setActiveMarker}
               split={splitStage ? splitOverlay : null}
               onCutClick={splitStage ? toggleCut : undefined}
+              onCutMove={splitStage ? moveCut : undefined}
+              onAddCut={splitStage ? addCut : undefined}
             />
 
             {searching && (
@@ -3268,7 +3346,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     segments={splitPlan.segments}
                     stems={splitStems}
                     joinedCount={joinedCount}
-                    onClearJoins={() => setJoinedCuts(new Set())}
+                    addedCount={manualCuts.length}
+                    onResetCuts={() => {
+                      setJoinedCuts(new Set());
+                      setManualCuts([]);
+                    }}
+                    onAddCut={() => addCut(cursorRef.current)}
                     sampleRate={sampleRate}
                     activeSegment={splitActive}
                     playingSegment={playingSegIdx}

@@ -9,6 +9,7 @@ import {
   openPage,
   openStudio,
   saveCalls,
+  studioFront,
   studioShell,
   test,
 } from "./fixtures";
@@ -63,7 +64,7 @@ test.describe("split page", () => {
     await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
   });
 
-  test("S18 arrows pick a piece, J joins it with the next, Undo joins cuts again", async ({
+  test("S18 arrows pick a piece, J joins it with the next, Reset cuts cuts again", async ({
     app,
   }) => {
     await openSplit(app);
@@ -78,12 +79,60 @@ test.describe("split page", () => {
 
     expect(await keydownPrevented(app, { key: "j", code: "KeyJ" })).toBe(true);
     await expect(pieces(app)).toHaveCount(3);
-    await expect(app.getByText("1 joined by hand")).toBeVisible();
+    await expect(app.getByText("· 1 joined")).toBeVisible();
     await app.getByRole("button", { name: "Join piece 2 with the next" }).click();
     await expect(pieces(app)).toHaveCount(2);
 
-    await app.getByRole("button", { name: "Undo joins" }).click();
+    await app.getByRole("button", { name: "Reset cuts" }).click();
     await expect(pieces(app)).toHaveCount(4);
+  });
+
+  test("P9 cuts by hand: double-click adds one, drag moves it, click removes it; an automatic cut can be moved too", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    const wave = studioFront(app).locator(".sfx-editor-wave-canvas");
+    const box = await wave.boundingBox();
+    if (!box) throw new Error("no waveform");
+    // The 10 s test file, fitted: the view runs from -2% to 102% of its length.
+    const xAt = (s: number) => box.x + ((s / 10 + 0.02) / 1.04) * box.width;
+    const y = box.y + box.height / 2;
+    const seconds = async (i: number) =>
+      Number(((await pieces(app).nth(i).locator(".sfx-split-time").nth(1).textContent()) ?? "").replace(" s", ""));
+
+    // Tone 1 runs 0.5-2.0 s; piece 1 is it with 0.15 s padding each side (0.35-2.15 s).
+    await app.mouse.dblclick(xAt(1.25), y);
+    await expect(pieces(app)).toHaveCount(5);
+    await expect(app.getByText("· 1 placed by hand")).toBeVisible();
+    expect(await seconds(0)).toBeCloseTo(0.9, 1);
+
+    // Drag the new cut 0.5 s later: piece 1 grows to ~1.4 s.
+    await app.mouse.move(xAt(1.25), y);
+    await app.mouse.down();
+    await app.mouse.move(xAt(1.5), y, { steps: 4 });
+    await app.mouse.move(xAt(1.75), y, { steps: 4 });
+    await app.mouse.up();
+    await expect(pieces(app)).toHaveCount(5);
+    expect(await seconds(0)).toBeCloseTo(1.4, 1);
+
+    // A click on it removes it.
+    await app.mouse.click(xAt(1.75), y);
+    await expect(pieces(app)).toHaveCount(4);
+
+    // The automatic cut between tones 1 and 2 sits mid-pause (2.5 s): dragged into tone 2
+    // (3.5 s), piece 1 now runs from 0.35 s to the cut.
+    await app.mouse.move(xAt(2.5), y);
+    await app.mouse.down();
+    await app.mouse.move(xAt(3.0), y, { steps: 4 });
+    await app.mouse.move(xAt(3.5), y, { steps: 4 });
+    await app.mouse.up();
+    await expect(pieces(app)).toHaveCount(4);
+    expect(await seconds(0)).toBeCloseTo(3.15, 1);
+
+    await app.getByRole("button", { name: "Reset cuts" }).click();
+    await expect(pieces(app)).toHaveCount(4);
+    expect(await seconds(0)).toBeCloseTo(1.8, 1);
   });
 
   test("S19 P plays the selected piece and stops at its end", async ({ app }) => {

@@ -60,8 +60,12 @@ interface EditorWaveformProps {
   onSeek: (sample: number) => void;
   onSelectMarker?: (marker: "start" | "end") => void;
   split?: SplitOverlay | null;
-  /** A click on a cut line (Split page), by the cut's `at`. */
-  onCutClick?: (at: number) => void;
+  /** A click on a cut line (Split page): join it, cut again, or remove a manual cut. */
+  onCutClick?: (cut: SplitCut) => void;
+  /** A cut line dragged to `sample` (Split page); `done` on release. */
+  onCutMove?: (cut: SplitCut, sample: number, done: boolean) => void;
+  /** A double-click on the Split waveform, off the cut lines: add a cut there. */
+  onAddCut?: (sample: number) => void;
   /** Clipper threshold (linear, at the shown sound's scale): dashed lines at plus and minus it. */
   clipLevel?: number | null;
   /** The sound before the selected module, same length: drawn faintly behind the wave where
@@ -97,6 +101,8 @@ const COLOR_VARS = {
   hover: "--border-strong",
   pillBg: "oklch(from var(--gray-950) l c h / 0.85)",
   cut: "--accent-3-400",
+  /** Cuts placed by hand: user intent. */
+  userCut: "--primary",
 } as const;
 // The clip threshold is processing: drawn in the fades' accent (fadeLabel).
 
@@ -120,6 +126,7 @@ const FALLBACKS: Palette = {
   hover: "rgba(255, 255, 255, 0.22)",
   pillBg: "rgba(12, 14, 20, 0.85)",
   cut: "#e27ab8",
+  userCut: "#7b8cff",
 };
 
 let resolvedPalette: Palette | null = null;
@@ -358,6 +365,8 @@ export const EditorWaveform = React.forwardRef<
       onSelectMarker,
       split = null,
       onCutClick,
+      onCutMove,
+      onAddCut,
       clipLevel = null,
       ghost = null,
     },
@@ -383,6 +392,8 @@ export const EditorWaveform = React.forwardRef<
       overview: { mins: Float32Array[]; maxs: Float32Array[] } | null;
       peakCache: PeakCache | null;
       dragging: "start" | "end" | null;
+      /** A cut line held down (Split page); `moved` once it is dragged, not clicked. */
+      cutDrag: { cut: SplitCut; downX: number; moved: boolean } | null;
       panning: boolean;
       lastX: number;
       downX: number;
@@ -405,6 +416,7 @@ export const EditorWaveform = React.forwardRef<
       overview: null,
       peakCache: null,
       dragging: null,
+      cutDrag: null,
       panning: false,
       lastX: 0,
       downX: 0,
@@ -416,12 +428,16 @@ export const EditorWaveform = React.forwardRef<
       onSeek,
       onSelectMarker,
       onCutClick,
+      onCutMove,
+      onAddCut,
     });
     callbacksRef.current = {
       onLoopChange,
       onSeek,
       onSelectMarker,
       onCutClick,
+      onCutMove,
+      onAddCut,
     };
 
     const renderRef = useRef<() => void>(() => {});
@@ -809,8 +825,9 @@ export const EditorWaveform = React.forwardRef<
               continue;
             }
             g.save();
-            g.strokeStyle = COLORS.cut;
-            if (c.state === "cut") {
+            const color = c.state === "manual" ? COLORS.userCut : COLORS.cut;
+            g.strokeStyle = color;
+            if (c.state === "cut" || c.state === "manual") {
               g.lineWidth = 1.5;
             } else {
               g.globalAlpha = 0.45;
@@ -820,8 +837,8 @@ export const EditorWaveform = React.forwardRef<
             g.moveTo(x, 0);
             g.lineTo(x, wh);
             g.stroke();
-            if (c.state === "cut") {
-              g.fillStyle = COLORS.cut;
+            if (c.state === "cut" || c.state === "manual") {
+              g.fillStyle = color;
               g.beginPath();
               g.moveTo(x - 5, 0);
               g.lineTo(x + 5, 0);
@@ -1036,15 +1053,16 @@ export const EditorWaveform = React.forwardRef<
         if (st.length === 0) {
           return;
         }
-        const cut = cutAt(e.offsetX);
-        if (cut) {
-          callbacksRef.current.onCutClick?.(cut.at);
-          return;
-        }
         try {
           cv.setPointerCapture(e.pointerId);
         } catch {
           // ignore
+        }
+        const cut = cutAt(e.offsetX);
+        if (cut) {
+          // A click joins or removes it; a drag moves it (decided on release).
+          st.cutDrag = { cut, downX: e.offsetX, moved: false };
+          return;
         }
         const hit = markerAt(e.offsetX);
         if (hit) {
@@ -1062,6 +1080,19 @@ export const EditorWaveform = React.forwardRef<
       const onPointerMove = (e: PointerEvent) => {
         const s = pxToSample(e.offsetX);
         st.hoverSample = s;
+        const cd = st.cutDrag;
+        if (cd) {
+          if (!cd.moved && Math.abs(e.offsetX - cd.downX) >= 4) {
+            cd.moved = true;
+          }
+          if (cd.moved) {
+            cv.style.cursor = "ew-resize";
+            const at = Math.max(1, Math.min(st.length - 1, Math.round(s)));
+            callbacksRef.current.onCutMove?.(cd.cut, at, false);
+          }
+          render();
+          return;
+        }
         if (st.dragging && st.loop) {
           cv.style.cursor = "ew-resize";
           const samp = Math.round(s);
@@ -1085,7 +1116,7 @@ export const EditorWaveform = React.forwardRef<
           render();
         } else {
           if (cutAt(e.offsetX)) {
-            cv.style.cursor = "pointer";
+            cv.style.cursor = "ew-resize";
           } else if (markerAt(e.offsetX)) {
             cv.style.cursor = "ew-resize";
           } else {
@@ -1098,9 +1129,22 @@ export const EditorWaveform = React.forwardRef<
       const endDrag = () => {
         st.dragging = null;
         st.panning = false;
+        st.cutDrag = null;
       };
 
       const onPointerUp = (e: PointerEvent) => {
+        const cd = st.cutDrag;
+        if (cd) {
+          if (cd.moved) {
+            const at = Math.max(1, Math.min(st.length - 1, Math.round(pxToSample(e.offsetX))));
+            callbacksRef.current.onCutMove?.(cd.cut, at, true);
+          } else {
+            callbacksRef.current.onCutClick?.(cd.cut);
+          }
+          endDrag();
+          render();
+          return;
+        }
         if (st.panning && Math.abs(e.offsetX - st.downX) < 4) {
           callbacksRef.current.onSeek(pxToSample(st.downX));
         }
@@ -1140,7 +1184,17 @@ export const EditorWaveform = React.forwardRef<
         render();
       };
 
-      const onDblClick = () => {
+      const onDblClick = (e: MouseEvent) => {
+        // On the Split page a double-click adds a cut (Fit resets the zoom there).
+        if (st.split && callbacksRef.current.onAddCut) {
+          if (!cutAt(e.offsetX)) {
+            const at = Math.round(pxToSample(e.offsetX));
+            if (at > 0 && at < st.length) {
+              callbacksRef.current.onAddCut(at);
+            }
+          }
+          return;
+        }
         st.viewStart = -st.pad;
         st.viewEnd = st.length + st.pad;
         render();

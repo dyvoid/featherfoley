@@ -42,3 +42,15 @@ Variations already outputs several files, and downloading them one by one trigge
   sessions (hours) are bounded by that, not by the split.
 - A zip over 4 GB is refused with a message; such downloads can be made without the zip.
 - Keyboard contract: S2 and S12 extended, S18/S19 and P9/P10 added.
+
+## Amendment (2026-12-02): cuts by hand
+
+Pause detection is not always where a cut belongs (a line with no pause before the next, a
+breath mid-word). Cuts can now be placed and moved by hand: double-click the waveform or Add cut
+(at the playhead) adds one, dragging a cut line moves it, and a click on one removes it.
+Dragging an automatic cut joins it and leaves a cut by hand where it lands. Cuts by hand split
+the pieces exactly where they are, after the pause-based plan (`applyManualCuts` in
+`web/src/editor/audio/split.ts`), so Min Piece never merges them away, and they get no padding.
+They snap to the nearest zero crossing (within 5 ms) to avoid clicks at a cut inside sound; a
+crossfade or a short fade at such cuts is not done. Drawn in `--primary` (user intent), the
+automatic cuts stay in `--accent-3` (machine-proposed).
