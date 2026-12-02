@@ -7,7 +7,7 @@
 ![LanceDB](https://img.shields.io/badge/LanceDB-Hybrid%20RRF-6E56CF)
 ![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-000000)
 
-A local, offline search engine for large personal sound-effects libraries (30–100 GB+) using natural-language descriptions (`laion/larger_clap_general` audio-text embeddings), hybrid keyword ranking (BM25 + Reciprocal Rank Fusion), and audio similarity — plus an in-browser sound-design studio for trimming, EQ, seamless looping, and round-robin variation generation, with an MCP server.
+A local, offline search engine for large personal sound-effects libraries (30–100 GB+) using natural-language descriptions (`laion/larger_clap_general` audio-text embeddings), hybrid keyword ranking (BM25 + Reciprocal Rank Fusion), and audio similarity — plus a sound-design studio in the browser for trimming, an effects chain, seamless looping, and round-robin variation generation, with an MCP server.
 
 ## Features
 
@@ -18,11 +18,11 @@ A local, offline search engine for large personal sound-effects libraries (30–
   - Continuous anti-aliased mirror-envelope mini-waveforms with pointer-drag scrubbing, best-window highlights on long files, and a real-time 16-band Web Audio FFT spectrum & peak-hold meter.
   - Instant HTTP `Range` (`206 Partial Content`) playback starting at the best-matching 10s window offset, with on-the-fly `ffmpeg` WAV transcoding and disk caching for non-browser-native formats (AIFF, multichannel, 32-bit float).
   - Keyboard-first workflow (<kbd>↑</kbd>/<kbd>↓</kbd> navigate, <kbd>Space</kbd> play/pause, <kbd>R</kbd> reveal in Explorer, <kbd>F</kbd> toggle favorite, <kbd>Enter</kbd> toggle inspector, <kbd>/</kbd> focus search, <kbd>E</kbd> edit in Studio) and drag-and-drop reference audio matching.
-- **Studio (non-destructive, in-browser DSP):** Library and Studio are tabs (<kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd>) that each keep their state. Send a result to the Studio with **Edit in Studio** (<kbd>E</kbd>), or open or drop any audio file there, to work on a decoded copy through a real-time processing chain:
-  - **Edit page** — **Trim & Gain** (draggable IN/OUT crop handles, boundary fades, a soft clipper that shaves stray peaks before normalizing (4x oversampled, or a fast draft mode for quick edits), with the clipped part shown on the waveform, gain, normalize) and **Tone & EQ** (biquad EQ chain with a live frequency-response graph). Edits apply live; each module has a Reset.
-  - **Loop** (<kbd>3</kbd>, opens over the edit page) — loop-point editor on the edited sound with zoom-to-seam, zero-crossing snapping, adjustable crossfade, an automatic loop-candidate finder in a Web Worker, and a seam oscilloscope with continuity metrics.
-  - **Variations** (<kbd>4</kbd>, opens over the edit page) — round-robin takes from the edited sound with pitch/volume modulation curves in Foley or Melodic mode; audition, re-roll and select takes.
-  - **Split** (<kbd>5</kbd>, opens over the edit page) — cut a long recording (e.g. a dialogue session) into pieces at its pauses: threshold, minimum pause, padding and minimum piece length, with every cut shown on the waveform; click a cut (or <kbd>J</kbd>) to join pieces where a pause was inside a line, <kbd>P</kbd> plays one piece. Several files (pieces or takes) download as one zip by default.
+- **Studio (non-destructive):** Library and Studio are tabs (<kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd>) that each keep their state. Send a result to the Studio with **Edit in Studio** (<kbd>E</kbd>), or open or drop any audio file there, to work on a copy through an effects chain rendered by the backend:
+  - **Edit page** — IN/OUT trim markers and a free-order chain of modules (Gain, Normalize, Clipper, Fades, Reverse, Utility, EQ) with knob cards, bypass, drag-to-reorder, undo/redo and an Output fader. Selecting a module shows its output on the waveform over its input. The **Create** tab (<kbd>C</kbd>) opens the pages below.
+  - **Loop** (opens over the edit page) — loop-point editor on the edited sound with zoom-to-seam, zero-crossing snapping, adjustable crossfade, an automatic loop-candidate finder in a Web Worker, and a seam oscilloscope with continuity metrics.
+  - **Variations** (opens over the edit page) — round-robin takes from the edited sound with pitch/volume modulation curves in Foley or Melodic mode; audition, re-roll and select takes.
+  - **Split** (opens over the edit page) — cut a long recording (e.g. a dialogue session) into pieces at its pauses: threshold, minimum pause, padding and minimum piece length, with every cut shown on the waveform; click a cut (or <kbd>J</kbd>) to join pieces where a pause was inside a line, <kbd>P</kbd> plays one piece. Several files (pieces or takes) download as one zip by default.
   - Each page **saves to a library folder** (`/api/library/save`, indexed like any other file) or **downloads** its own output: the edit, the loop with its crossfade baked in, or the selected takes. **Replace source** turns a loop or take into the file being edited, with Undo.
 - **First-Run Folder Setup & Live Background Indexing:** Add or remove library folders directly from the UI (with native Windows folder picker support); files are decoded and embedded in the background and search unlocks automatically as soon as the first batch commits.
 - **MCP Server:** Exposes `search_sounds`, `batch_search`, `find_similar`, `get_sound`, and `library_stats` over `stdio` and `streamable-http`.
@@ -148,8 +148,8 @@ backend/            Python package `sfxsearch`
   eval/harness.py   Evaluation harness (Recall@10/50, MRR, nDCG@20, variant comparison)
 web/                React + TypeScript + Vite + dyvoided.2 design system SPA
   src/components/   MiniWaveform, SpectrumMeter, DetailPanel, FolderTree, DsSelect/DsRange
-  src/editor/       Studio: StudioView, EditorWaveform, SeamScope, in-browser DSP
-                    (decode/dspChain/loopdsp/variations) + search Web Worker
+  src/editor/       Studio: StudioView, EditorWaveform, SeamScope, effects chain UI (chain/),
+                    page DSP (loop, variations, split) + loop-candidate Web Worker
 tests/              Unit and integration test suite
 docs/               Architecture, ADRs, roadmap, and git workflow
 start.bat           Windows one-step install, build, and launch script
