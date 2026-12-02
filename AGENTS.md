@@ -66,7 +66,7 @@ ai-assisted: <model>
 ```
 
 ### Python (`backend/`) specifics
-- **Runtime & dependency manager:** Python 3.11+ managed with `uv`. Commit `uv.lock`; never commit `.venv/`. Agents must not switch package managers or Python versions without being asked.
+- **Runtime & dependency manager:** Python managed with `uv`: 3.12 pinned in `.python-version` (what CI tests; uv installs it), `requires-python >= 3.11` (`tomllib`). Commit `uv.lock`; never commit `.venv/`. Agents must not switch package managers or Python versions without being asked.
 - **Core stack:** FastAPI, Uvicorn, PyTorch (CUDA build), `transformers`, LanceDB, `numpy`, `soundfile` / `ffmpeg` pipes, `pydantic`, `typer`, `pyyaml`, official Python MCP SDK.
 - **Lint/format/type-check:** `ruff` + `black` + `mypy`. Run these before considering Python changes done.
 - **Type hints:** Required on every function, public and private.
