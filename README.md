@@ -1,7 +1,7 @@
 # sfx-search
 
 [![CI](https://github.com/dyvoid/sfx-search/actions/workflows/ci.yml/badge.svg)](https://github.com/dyvoid/sfx-search/actions/workflows/ci.yml)
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)
 ![CUDA](https://img.shields.io/badge/CUDA-fp16%20CLAP-76B900?logo=nvidia&logoColor=white)
 ![LanceDB](https://img.shields.io/badge/LanceDB-Hybrid%20RRF-6E56CF)
@@ -29,11 +29,22 @@ A local, offline search engine for large personal sound-effects libraries (30–
 
 ## Requirements
 
-- Windows 10/11 (or Linux)
-- Python 3.11+ and [`uv`](https://docs.astral.sh/uv/)
-- NVIDIA GPU with 8 GB+ VRAM (CUDA-enabled PyTorch configured via `pyproject.toml`; falls back to CPU `fp32` when CUDA is unavailable)
-- `ffmpeg` and `ffprobe` on `PATH` (or configured in `config.toml`)
-- Node.js 20+ and `npm`
+Three things to install. The launcher sets up everything else: Python, the Python and web
+packages, and PyTorch with its own CUDA libraries.
+
+| Install | What it is for | On Windows |
+|---|---|---|
+| [**uv**](https://docs.astral.sh/uv/getting-started/installation/) | Installs Python (3.12, pinned in `.python-version`) and the backend's packages | `winget install --id=astral-sh.uv -e` |
+| [**Node.js**](https://nodejs.org/en/download) 20 or newer (LTS) | Builds the web UI; `npm` comes with it | The installer from the link |
+| [**ffmpeg**](https://ffmpeg.org/download.html) | Decodes and encodes audio; `ffprobe` comes with it | `winget install --id Gyan.FFmpeg -e`, or a build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) |
+
+ffmpeg has to be on `PATH`, or set `[paths] ffmpeg` and `ffprobe` in `config.toml`. Open a new
+terminal after installing, so the new commands are found.
+
+**Computer:** Windows 10/11 or Linux. An NVIDIA GPU with 8 GB+ VRAM makes indexing fast; it only
+needs a current [NVIDIA driver](https://www.nvidia.com/en-us/drivers/) (the 580 series or newer
+for the CUDA 13 build of PyTorch used here), no separate CUDA install. Without a GPU everything
+runs on the CPU, slower.
 
 ## Quick Start
 
