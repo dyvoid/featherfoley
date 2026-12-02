@@ -13,7 +13,7 @@ async function loadFirstRun(page: Page): Promise<void> {
 test.describe("first run: no folders", () => {
   test.use({ apiOptions: { total: 0, roots: [] } });
 
-  test("shows only the app name and Folders; the setup is the whole screen", async ({
+  test("the setup is the whole tab, in the empty Studio's look: no toolbar at all", async ({
     page,
     api,
     pageErrors,
@@ -32,7 +32,11 @@ test.describe("first run: no folders", () => {
     await expect(page.getByRole("switch")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /density/ })).toHaveCount(0);
     await expect(page.locator(".sfx-transport-strip")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^Folders/ })).toBeVisible();
+    // Adding a folder is the one action; the toolbar (and its Folders button) waits for sounds.
+    await expect(page.locator(".sfx-toolbar")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Folders/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Manage folders" })).toHaveCount(0);
+    await expect(page.locator(".sfx-main-setup .sfx-empty-frame")).toBeVisible();
 
     // No key-hint footer, no eyebrow label, no stray status text.
     await expect(page.locator(".sfx-statusbar")).toHaveCount(0);
@@ -70,6 +74,9 @@ test.describe("first run: scanning", () => {
       /ds-btn-secondary/
     );
     await expect(page.getByText("/lib", { exact: true })).toBeVisible();
+    // With folders, the Folders dialog is reached from the setup itself.
+    await page.getByRole("button", { name: "Manage folders" }).click();
+    await expect(page.getByRole("dialog", { name: "Library folders" })).toBeVisible();
   });
 });
 

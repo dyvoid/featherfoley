@@ -46,6 +46,7 @@ import { useHostAccess } from "./hostAccess";
 import { DsSelect } from "./components/DsSelect";
 import { FolderTree } from "./components/FolderTree";
 import { LibraryModal } from "./components/LibraryModal";
+import { EmptyState } from "./components/EmptyState";
 import { SetupPanel } from "./components/SetupPanel";
 import { MiniWaveform } from "./components/MiniWaveform";
 import { SpectrumMeter } from "./components/SpectrumMeter";
@@ -1940,20 +1941,10 @@ export const App: React.FC = () => {
       />
 
           {/* Top bar: brand, playback options, folders. Search row only once there is something to search. */}
+          {/* Nothing to search yet (first run, startup): the setup is the whole tab, as the
+              Studio's empty state is; the folder actions live in it. */}
+          {hasIndexedFiles && (
           <header className="sfx-toolbar">
-            {!hasIndexedFiles && (
-              <div className="sfx-topbar sfx-topbar-setup">
-                <button
-                  type="button"
-                  onClick={() => setLibraryModalOpen(true)}
-                  className="ds-btn ds-btn-secondary sfx-btn-lg"
-                  title="Manage your library folders"
-                >
-                  <FolderOpen size={14} />
-                  {roots.length > 0 ? `Folders (${roots.length})` : "Folders"}
-                </button>
-              </div>
-            )}
 
             {hasIndexedFiles && (
               <form
@@ -2288,6 +2279,7 @@ export const App: React.FC = () => {
               </div>
             )}
           </header>
+          )}
 
           {/* Background scan progress (once the library has sounds; the first scan is shown by the setup screen) */}
           {isIndexing && indexing && hasIndexedFiles && (
@@ -2555,23 +2547,18 @@ export const App: React.FC = () => {
           >
             {!hasIndexedFiles ? (
               stats === null ? (
-                <div className="sfx-setup" aria-busy="true" role="status">
-                  <div className="sfx-setup-head">
-                    <span className="ds-spinner" />
-                    <h2 className="ds-empty-title">
-                      {libraryFailures >= 5
-                        ? "Waiting for the search backend"
-                        : "Starting up"}
-                    </h2>
-                  </div>
+                <EmptyState
+                  icon={<span className="ds-spinner" />}
+                  title={libraryFailures >= 5 ? "Waiting for the search backend" : "Starting up"}
+                  frameProps={{ role: "status", "aria-busy": true }}
+                >
                   {libraryFailures >= 5 && (
-                    <p className="sfx-setup-text">
-                      The backend isn't answering yet. It loads the audio
-                      model on startup, which can take a moment. If this
-                      stays, check that it's running.
+                    <p className="ds-empty-desc">
+                      The backend isn't answering yet. It loads the audio model on startup,
+                      which can take a moment. If this stays, check that it's running.
                     </p>
                   )}
-                </div>
+                </EmptyState>
               ) : (
                 <SetupPanel
                   roots={roots}
@@ -2579,6 +2566,7 @@ export const App: React.FC = () => {
                   onBrowse={handleBrowseAndAddRoot}
                   onAddPath={handleAddRoot}
                   onRetry={() => void handleRescan(false)}
+                  onManageFolders={() => setLibraryModalOpen(true)}
                 />
               )
             ) : results.length === 0 && !loading ? (
