@@ -851,6 +851,13 @@ export const EditorWaveform = React.forwardRef<
           if (ePx < w) {
             g.fillRect(Math.max(0, ePx), 0, Math.max(0, w - Math.max(0, ePx)), wh);
           }
+          // An Internal loop's head is fade-in material for its tail, not part of the loop.
+          if (st.loop.mode === "head" && st.loop.fade > 0) {
+            const hx = Math.min(w, sampleToPx(st.loop.start + st.loop.fade));
+            if (hx > Math.max(0, sPx)) {
+              g.fillRect(Math.max(0, sPx), 0, hx - Math.max(0, sPx), wh);
+            }
+          }
 
           // Crossfade zone + diagonal envelope lines
           if (st.loop.fade > 0 && fx1 > fx0) {

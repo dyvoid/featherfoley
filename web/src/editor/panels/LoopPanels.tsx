@@ -105,7 +105,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
         <div className="sfx-rack-row">
           <LabelWithTip
             label="Blend placement"
-            tip="Where the join material is taken from. Auto picks per candidate; Pre-roll borrows audio just before loop end, Post-roll just after loop start, Internal crossfades inside the region."
+            tip="Where the crossfade's material comes from. Pre-roll: the loop's end fades into the audio just before S. Post-roll: the loop's start fades in from the audio just after E. Internal: only the loop itself; its first part fades into its end, so the loop comes out one crossfade shorter. Auto uses Pre-roll, else Post-roll, else Internal, whichever the file has room for."
           />
           <div className="ds-segmented" role="group" aria-label="Blend placement">
             {(

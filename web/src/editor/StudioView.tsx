@@ -64,6 +64,7 @@ import { fetchRegistry, ModuleDef } from "./chain/registry";
 import { TimeField } from "./TimeField";
 import {
   bakeLoop,
+  loopLayout,
   BakeMode,
   evaluateBakedSeam,
   FadeCurve,
@@ -327,6 +328,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
   const [resolvedMode, setResolvedMode] = useState<ResolvedMode>("head");
   const [fadeAtHead, setFadeAtHead] = useState<boolean>(false);
+  /** Source samples between S and the baked loop's first sample (an Internal loop's fade). */
+  const [loopHeadSkip, setLoopHeadSkip] = useState<number>(0);
   const [seamMetrics, setSeamMetrics] = useState<SeamMetrics>({
     stepDelta: 0,
     slopeContinuity: 1,
@@ -835,12 +838,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
   // re-registers the handler build on the newest position, not a stale one.
-  const markersRef = useRef({ cropIn: 0, cropOut: 0, loopStart: 0, loopEnd: 0 });
+  const markersRef = useRef({ cropIn: 0, cropOut: 0, loopStart: 0, loopEnd: 0, loopHeadSkip: 0 });
   markersRef.current = {
     cropIn: cropStartSamples,
     cropOut: cropEndSamples,
     loopStart,
     loopEnd,
+    loopHeadSkip,
   };
 
   // Where the playhead is in an EQ's input, for its live input spectrum: `reversed` when an
@@ -852,7 +856,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (!tp || p === null) {
         return null;
       }
-      const inEdit = tp.mode === "loop" ? markersRef.current.loopStart + p : p;
+      const m = markersRef.current;
+      const inEdit = tp.mode === "loop" ? m.loopStart + m.loopHeadSkip + p : p;
       const { cropIn, cropOut } = markersRef.current;
       // In the trimmed region's frame (the module view's input) or in the source's.
       const base = inRegion ? 0 : cropIn;
@@ -940,6 +945,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setBakedChannels(res.buffers);
         setResolvedMode(res.mode);
         setFadeAtHead(res.fadeAtHead);
+        setLoopHeadSkip(res.headSkip);
         setSeamMetrics(evaluateBakedSeam(res.buffers, sr));
 
         const tp = ensureTransport();
@@ -1045,7 +1051,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             p === null
               ? null
               : tp.mode === "loop"
-              ? offsetInRaw + loopStart + p
+              ? offsetInRaw + loopStart + loopHeadSkip + p
               : offsetInRaw + p;
           if (shown !== null) {
             cursorRef.current = shown - offsetInRaw;
@@ -1091,7 +1097,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [active, processedChannels, loopStart, sampleRate, showCrop, cropStartSamples]);
+  }, [active, processedChannels, loopStart, loopHeadSkip, sampleRate, showCrop, cropStartSamples]);
 
   // Transport actions
   /** Plain playback takes over from a piece: no stop at its end any more. */
@@ -1111,7 +1117,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       tp.pause();
       const p = tp.positionSamples();
       if (p !== null) {
-        cursorRef.current = tp.mode === "loop" ? loopStart + p : p;
+        cursorRef.current = tp.mode === "loop" ? loopStart + loopHeadSkip + p : p;
       }
       setIsPlaying(false);
     } else {
@@ -1133,6 +1139,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     ensureTransport,
     loopStart,
     loopEnd,
+    loopHeadSkip,
     loopAudition,
     bakeCurrent,
     stopVariationPlayback,
@@ -1172,14 +1179,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     const tp = ensureTransport();
     bakeCurrent();
-    const loopLen = Math.max(2, loopEnd - loopStart);
+    // The baked loop: an Internal one starts a fade after S and is that much shorter.
+    const layout = loopLayout(
+      loopStart,
+      loopEnd,
+      fadeSamples,
+      bakeMode,
+      processedChannels[0]?.length ?? 0
+    );
+    const loopLen = Math.max(2, layout.length);
     // Start 1.2 seconds before the seam wrap so the listener immediately hears the wrap
     const preRollSamples = Math.min(
       Math.floor(loopLen * 0.75),
       Math.round(sampleRate * 1.2)
     );
     const startOffset = Math.max(0, loopLen - preRollSamples);
-    cursorRef.current = loopStart + startOffset;
+    cursorRef.current = loopStart + layout.headSkip + startOffset;
     cursorVisibleRef.current = true;
     tp.playLoop(startOffset);
     setIsPlaying(true);
@@ -1191,6 +1206,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     sampleRate,
     loopStart,
     loopEnd,
+    fadeSamples,
+    bakeMode,
   ]);
 
   const seekToSample = useCallback(
@@ -1281,7 +1298,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
       tp.pause();
       if (p !== null) {
         cursorRef.current =
-          tp.mode === "loop" ? markersRef.current.loopStart + p : p;
+          tp.mode === "loop"
+            ? markersRef.current.loopStart + markersRef.current.loopHeadSkip + p
+            : p;
       }
       setIsPlaying(false);
     }
@@ -2361,7 +2380,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   ]);
 
   const totalSamples = procLen;
-  const loopDurationS = Math.max(0, (loopEnd - loopStart) / sampleRate);
+  // What loops: an Internal loop is a fade shorter than its region (see bakeLoop).
+  const loopDurationS = Math.max(0, (loopEnd - loopStart - loopHeadSkip) / sampleRate);
   const totalDurationS = Math.max(0, totalSamples / sampleRate);
 
   const cropMarkers = useMemo(() => {
@@ -2401,7 +2421,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
     return {
       start: loopStart,
       end: loopEnd,
-      fade: fadeSamples,
+      // An Internal crossfade is at most half the region (see loopLayout).
+      fade:
+        resolvedMode === "head"
+          ? Math.min(fadeSamples, Math.floor((loopEnd - loopStart) / 2))
+          : fadeSamples,
       fadeAtHead,
       startLabel: "S",
       endLabel: "E",
