@@ -254,11 +254,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
     []
   );
   const [moduleDefs, setModuleDefs] = useState<ModuleDef[] | null>(null);
+  const [moduleCategories, setModuleCategories] = useState<string[]>([]);
   const [registryError, setRegistryError] = useState<string>("");
   useEffect(() => {
     let live = true;
     fetchRegistry()
-      .then((defs) => live && setModuleDefs(defs))
+      .then((reg) => {
+        if (live) {
+          setModuleDefs(reg.modules);
+          setModuleCategories(reg.categories);
+        }
+      })
       .catch((err: unknown) => {
         if (live) {
           setRegistryError(err instanceof Error ? err.message : String(err));
@@ -3302,6 +3308,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               <ChainPanel
                 doc={doc}
                 defs={moduleDefs}
+                categories={moduleCategories}
                 registryError={registryError}
                 dispatch={dispatchChain}
                 selected={selectedModule}

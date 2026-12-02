@@ -462,10 +462,15 @@ export async function openFromCreate(page: Page, button: string): Promise<void> 
   await studioShell(page).getByRole("button", { name: button }).click();
 }
 
-/** Add a module to the Studio's chain by its menu label ("Clipper", "EQ", ...). */
+/** The module picker (Add module), shown in place of the chain's cards. */
+export function modulePicker(page: Page): Locator {
+  return studioShell(page).getByRole("region", { name: "Add module" });
+}
+
+/** Add a module to the Studio's chain by its name in the picker ("Clipper", "EQ", ...). */
 export async function addModule(page: Page, label: string): Promise<void> {
   await studioShell(page).getByRole("button", { name: "Add module" }).click();
-  await studioShell(page).getByRole("menuitem", { name: new RegExp(`^${label}`) }).click();
+  await modulePicker(page).getByRole("option", { name: label, exact: true }).click();
   await expect(moduleCard(page, label)).toBeVisible();
 }
 

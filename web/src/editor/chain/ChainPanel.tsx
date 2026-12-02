@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from "lucide-react";
 import type { FxModuleInfo } from "../audio/fxClient";
 import { CARDS } from "./cards";
 import { ModuleControls } from "./ModuleControls";
+import { ModulePicker } from "./ModulePicker";
 import { OutputStrip } from "./OutputStrip";
 import {
   newModuleId,
@@ -18,6 +19,8 @@ export const OUTPUT_ID = "output";
 export interface ChainPanelProps {
   doc: ChainDoc;
   defs: readonly ModuleDef[] | null;
+  /** The module picker's categories in display order. */
+  categories: readonly string[];
   registryError: string;
   /** Apply an edit; edits with the same `key` in quick succession are one undo step. */
   dispatch: (action: ChainAction, key?: string) => void;
@@ -75,99 +78,10 @@ const Switch: React.FC<{ on: boolean; label: string; onToggle: () => void }> = (
   </button>
 );
 
-/** "+ Add module" and its menu of the registry's modules. */
-const AddModule: React.FC<{
-  defs: readonly ModuleDef[] | null;
-  error: string;
-  onAdd: (def: ModuleDef) => void;
-}> = ({ defs, error, onAdd }) => {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const items = useRef<(HTMLButtonElement | null)[]>([]);
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    items.current[0]?.focus();
-    const away = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("pointerdown", away);
-    return () => window.removeEventListener("pointerdown", away);
-  }, [open]);
-  const close = () => {
-    setOpen(false);
-    wrap.current?.querySelector<HTMLButtonElement>(".sfx-chain-add")?.focus();
-  };
-  return (
-    <div className="sfx-chain-add-wrap" ref={wrap}>
-      <button
-        type="button"
-        className="ds-btn ds-btn-secondary ds-btn-sm sfx-chain-add"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={!defs}
-        title={error || "Add a module after the selected one"}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Plus size={14} />
-        Add module
-      </button>
-      {open && defs && (
-        <div
-          className="ds-menu sfx-chain-menu"
-          role="menu"
-          aria-label="Modules"
-          onKeyDown={(e) => {
-            const list = items.current.filter(Boolean) as HTMLButtonElement[];
-            const i = list.indexOf(document.activeElement as HTMLButtonElement);
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              e.stopPropagation();
-              const d = e.key === "ArrowDown" ? 1 : -1;
-              list[(i + d + list.length) % list.length]?.focus();
-            } else if (e.key === "Home" || e.key === "End") {
-              e.preventDefault();
-              e.stopPropagation();
-              list[e.key === "Home" ? 0 : list.length - 1]?.focus();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              close();
-            } else if (e.key === "Tab") {
-              setOpen(false);
-            }
-          }}
-        >
-          {defs.map((d, i) => (
-            <button
-              key={d.type}
-              ref={(el) => {
-                items.current[i] = el;
-              }}
-              type="button"
-              role="menuitem"
-              className="ds-menu-item sfx-chain-menu-item"
-              onClick={() => {
-                onAdd(d);
-                setOpen(false);
-              }}
-            >
-              <span className="sfx-chain-menu-label">{d.label}</span>
-              <span className="sfx-chain-menu-desc">{d.description}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
 export const ChainPanel: React.FC<ChainPanelProps> = ({
   doc,
   defs,
+  categories,
   registryError,
   dispatch,
   selected,
@@ -186,6 +100,10 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   const rowRef = useRef<HTMLDivElement>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
+  /** The module picker shows in place of the cards (which stay mounted, hidden). */
+  const [picking, setPicking] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const pickerId = useId();
   const defOf = (type: string) => defs?.find((d) => d.type === type);
   const labelOf = (m: ChainModule) => defOf(m.type)?.label ?? m.type;
 
@@ -227,12 +145,17 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
     return () => row.removeEventListener("wheel", onWheel);
   }, []);
 
-  const add = (def: ModuleDef) => {
+  const add = (def: ModuleDef): string => {
     const id = newModuleId(doc, def.type);
     const after = selected === OUTPUT_ID ? null : selected;
     dispatch({ kind: "add", def, after, id });
     onSelect(id);
+    return id;
   };
+  const cancelPicking = useCallback(() => {
+    setPicking(false);
+    addButton.current?.focus();
+  }, []);
   const remove = (id: string) => {
     const i = doc.modules.findIndex((m) => m.id === id);
     const next = doc.modules[i + 1] ?? doc.modules[i - 1];
@@ -289,11 +212,24 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   };
 
   const outputSelected = selected === OUTPUT_ID;
+  const selectedModule = doc.modules.find((m) => m.id === selected);
 
   return (
     <div className="sfx-chain">
       <aside className="sfx-chain-list" aria-label="Chain">
-        <AddModule defs={defs} error={registryError} onAdd={add} />
+        <button
+          ref={addButton}
+          type="button"
+          className="ds-btn ds-btn-secondary ds-btn-sm sfx-chain-add"
+          aria-expanded={picking}
+          aria-controls={picking ? pickerId : undefined}
+          disabled={!defs}
+          title={registryError || "Add a module after the selected one"}
+          onClick={() => setPicking((p) => !p)}
+        >
+          <Plus size={14} />
+          Add module
+        </button>
         <ul
           ref={listRef}
           className="sfx-chain-rows"
@@ -397,7 +333,28 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
         </button>
       </aside>
 
-      <div className="sfx-chain-cards" ref={rowRef} aria-label="Module settings">
+      {picking && defs && (
+        <ModulePicker
+          id={pickerId}
+          defs={defs}
+          categories={categories}
+          landing={selectedModule ? `after ${labelOf(selectedModule)}` : "at the end of the chain"}
+          onPick={(def, byKeyboard) => {
+            setPicking(false);
+            const id = add(def);
+            if (byKeyboard) {
+              focusRow(id);
+            }
+          }}
+          onCancel={cancelPicking}
+        />
+      )}
+      <div
+        className="sfx-chain-cards"
+        ref={rowRef}
+        aria-label="Module settings"
+        hidden={picking}
+      >
         {doc.modules.length === 0 && (
           <div className="sfx-chain-cards-empty">
             No modules yet: the sound plays as loaded (trimmed). Use Add module.

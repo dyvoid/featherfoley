@@ -5,7 +5,9 @@ import {
   addModule,
   expect,
   keydownPrevented,
+  libraryTab,
   moduleCard,
+  modulePicker,
   moduleRow,
   openStudio,
   renderSettled,
@@ -13,6 +15,7 @@ import {
   setTrimStart,
   studioPlayButton,
   studioShell,
+  studioTab,
   test,
   trimStartField,
 } from "./fixtures";
@@ -47,25 +50,219 @@ test.describe("Studio chain", () => {
     expect((await names(app)).filter((n) => n === "Gain")).toHaveLength(2);
   });
 
-  test("P12 the menu takes the arrows and Escape; the new card scrolls into view", async ({
+  test("P12 a new card scrolls into view; selecting a row scrolls its card back", async ({
     app,
   }) => {
     for (const l of ["EQ", "Clipper", "Gain", "Utility"]) await addModule(app, l);
     const cards = studioShell(app).locator(".sfx-chain-cards");
     await expect.poll(() => cards.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-    // Selecting the first module in the list scrolls its card back into view.
     await rowName(app, "EQ").click();
     await expect.poll(() => cards.evaluate((el) => el.scrollLeft)).toBe(0);
+  });
 
+  test("P15 the picker replaces the cards; the list and Output stay; Add module toggles it", async ({
+    app,
+  }) => {
+    await addModule(app, "Gain");
     const add = studioShell(app).getByRole("button", { name: "Add module" });
     await add.click();
-    const items = studioShell(app).getByRole("menuitem");
-    await expect(items.first()).toBeFocused();
+    const picker = modulePicker(app);
+    await expect(picker).toBeVisible();
+    await expect(picker.getByText("Adds after Gain")).toBeVisible();
+    // The cards stay mounted, hidden.
+    const card = studioShell(app).locator("[data-module-card]");
+    await expect(card).toHaveCount(1);
+    await expect(card).toBeHidden();
+    await expect(studioShell(app).getByRole("region", { name: "Output" })).toBeVisible();
+    await expect(rowName(app, "Gain")).toBeVisible();
+    // Its bottom edge lines up with the Output strip (polled: the palette scales in).
+    const bottom = async (l: typeof picker) => {
+      const b = (await l.boundingBox())!;
+      return b.y + b.height;
+    };
+    const output = studioShell(app).getByRole("region", { name: "Output" });
+    await expect
+      .poll(async () => Math.abs((await bottom(picker)) - (await bottom(output))))
+      .toBeLessThanOrEqual(1);
+    // Empty categories drop out; every shown column has a module.
+    const headers = await picker.locator(".ds-cmd-header").allTextContents();
+    expect(headers.length).toBeGreaterThan(1);
+    expect(headers).not.toContain("Cleanup");
+    await add.click();
+    await expect(picker).toHaveCount(0);
+    await expect(moduleCard(app, "Gain")).toBeVisible();
+  });
+
+  test("P15 mouse only: hover is the kit's grey and leaves nothing behind; a click adds", async ({
+    app,
+  }) => {
+    await studioShell(app).getByRole("button", { name: "Add module" }).click();
+    const picker = modulePicker(app);
+    const gain = picker.getByRole("option", { name: "Gain", exact: true });
+    const clipper = picker.getByRole("option", { name: "Clipper", exact: true });
+    const bg = (l: typeof gain) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const idle = await bg(clipper);
+    // Nothing is highlighted until a key is used.
+    await expect(picker.locator(".ds-cmd-item.active")).toHaveCount(0);
+    await gain.hover();
+    await expect.poll(() => bg(gain)).not.toBe(idle);
+    await expect(gain).toHaveAttribute("aria-selected", "false");
+    await expect(app.getByRole("tooltip")).toHaveCount(0);
+    // Leaving the row puts it back exactly as it was.
+    await app.mouse.move(0, 0);
+    await expect.poll(() => bg(gain)).toBe(idle);
+    await expect(picker.locator(".ds-cmd-item.active")).toHaveCount(0);
+    await expect(app.getByRole("tooltip")).toHaveCount(0);
+    await clipper.click();
+    await expect(picker).toHaveCount(0);
+    expect(await names(app)).toEqual(["Clipper"]);
+    await expect(selectedCard(app)).toHaveAttribute("aria-label", "Clipper");
+  });
+
+  test("P15 the description is a Tip at the row's end, shown on hovering or focusing it", async ({
+    app,
+  }) => {
+    await studioShell(app).getByRole("button", { name: "Add module" }).click();
+    const picker = modulePicker(app);
+    const row = picker.getByRole("option", { name: "Normalize", exact: true });
+    const tip = row.locator(".sfx-tip-wrap");
+    await row.hover();
+    await app.waitForTimeout(150); // a bubble would be up by now
+    await expect(app.getByRole("tooltip")).toHaveCount(0);
+    await tip.hover();
+    await expect(app.getByRole("tooltip")).toHaveText(
+      "Scale so the highest peak lands on a target level."
+    );
+    await app.mouse.move(0, 0);
+    await expect(app.getByRole("tooltip")).toHaveCount(0);
+    // A click on the help icon explains; it does not add.
+    await tip.click();
+    await expect(picker).toBeVisible();
+    await expect(rowNames(app)).toHaveCount(0);
+    // Keyboard focus shows it too.
+    await tip.blur();
+    await tip.focus();
+    await expect(app.getByRole("tooltip")).toBeVisible();
+    await tip.blur();
+    await expect(app.getByRole("tooltip")).toHaveCount(0);
+  });
+
+  test("S24 keyboard only: typing highlights the first match, arrows move it, Enter adds", async ({
+    app,
+  }) => {
+    const add = studioShell(app).getByRole("button", { name: "Add module" });
+    await add.focus();
+    await app.keyboard.press("Enter");
+    const picker = modulePicker(app);
+    const search = picker.getByRole("combobox", { name: "Search modules" });
+    await expect(search).toBeFocused();
+    await expect(picker.getByText("Adds at the end of the chain")).toBeVisible();
+    const options = picker.getByRole("option");
+    await expect(picker.locator(".ds-cmd-item.active")).toHaveCount(0);
     await app.keyboard.press("ArrowDown");
-    await expect(items.nth(1)).toBeFocused();
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    await app.keyboard.press("ArrowDown");
+    await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+    await app.keyboard.press("ArrowUp");
+    await app.keyboard.press("ArrowUp"); // wraps to the last
+    await expect(options.last()).toHaveAttribute("aria-selected", "true");
+    await expect(search).toBeFocused();
+    // Space types: the Studio's play shortcut does not fire.
+    await app.keyboard.press("Space");
+    await expect(search).toHaveValue(" ");
+    await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
+    await search.fill("");
+    await app.keyboard.type("fad");
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toHaveText("Fades");
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    await expect(picker.locator(".ds-cmd-header")).toHaveText(["Shape"]);
+    await search.fill("");
+    await app.keyboard.press("ArrowDown");
+    const second = options.nth(1);
+    await expect(second).toHaveAttribute("aria-selected", "true");
+    // A hover elsewhere does not move the keyboard highlight.
+    await options.nth(3).hover();
+    await expect(second).toHaveAttribute("aria-selected", "true");
+    await expect(picker.locator(".ds-cmd-item.active")).toHaveCount(1);
+    const label = (await second.getAttribute("aria-label"))!;
+    await app.keyboard.press("Enter");
+    await expect(picker).toHaveCount(0);
+    expect(await names(app)).toEqual([label]);
+    // Focus lands on the new module's row, so the list keys (S22) work at once.
+    await expect(rowName(app, label)).toBeFocused();
+  });
+
+  test("S24 typing with no match shows an empty note; Enter adds nothing", async ({ app }) => {
+    await studioShell(app).getByRole("button", { name: "Add module" }).click();
+    const picker = modulePicker(app);
+    await app.keyboard.type("zzz");
+    await expect(picker.getByText("No module matches.")).toBeVisible();
+    await app.keyboard.press("Enter");
+    await expect(picker).toBeVisible();
+    await expect(rowNames(app)).toHaveCount(0);
+  });
+
+  test("S24 Escape closes the picker wherever focus is", async ({ app }) => {
+    await addModule(app, "Gain");
+    const add = studioShell(app).getByRole("button", { name: "Add module" });
+    const picker = modulePicker(app);
+    // From the search box: focus goes back to Add module.
+    await add.click();
     await app.keyboard.press("Escape");
-    await expect(studioShell(app).getByRole("menu")).toHaveCount(0);
+    await expect(picker).toHaveCount(0);
     await expect(add).toBeFocused();
+    await expect(moduleCard(app, "Gain")).toBeVisible();
+    // After a click on blank space in the picker.
+    await add.click();
+    const box = (await picker.boundingBox())!;
+    await app.mouse.click(box.x + box.width - 20, box.y + box.height - 20);
+    await expect(picker.getByRole("combobox")).not.toBeFocused();
+    await app.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    // After a click on blank space outside it (the page body).
+    await add.click();
+    await app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    // From a module row: the first Escape closes the picker, the module stays selected.
+    await add.click();
+    await rowName(app, "Gain").focus();
+    await app.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(selectedCard(app)).toHaveAttribute("aria-label", "Gain");
+    expect(await names(app)).toEqual(["Gain"]);
+  });
+
+  test("S24 Escape leaves dialogs, text fields and the other tab alone", async ({ app }) => {
+    const add = studioShell(app).getByRole("button", { name: "Add module" });
+    const picker = modulePicker(app);
+    await add.click();
+    // A text field's Escape reverts it (S21); the next Escape closes the picker.
+    const field = trimStartField(app);
+    await field.click();
+    await field.fill("1.5");
+    await app.keyboard.press("Escape");
+    await expect(field).toHaveValue("0.000s");
+    await expect(picker).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    // A dialog above the Studio keeps its own Escape.
+    await add.click();
+    await app.keyboard.press("Control+s");
+    const dialog = app.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(picker).toBeVisible();
+    // With the Library showing, Escape is the Library's (it blurs its search box).
+    await libraryTab(app).click();
+    const search = app.getByLabel("Search sounds");
+    await search.focus();
+    await app.keyboard.press("Escape");
+    await expect(search).not.toBeFocused();
+    await studioTab(app).click();
+    await expect(picker).toBeVisible();
   });
 
   test("S22 list keys: arrows select, Alt+arrows reorder, Delete removes, Escape selects Output", async ({

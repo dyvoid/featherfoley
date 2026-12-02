@@ -27,6 +27,13 @@ Format: what, decision, why. Newest last within each section.
 - **Removing a library folder keeps the files another configured folder still covers** (nested
   folders). Their stored `root` keeps naming the removed folder until they are reindexed.
 
+- **The module picker's help icons are Tab stops**, inside the rows, as every Tip in the app is.
+  The search box's arrows reach every module without them; Tab reaching the descriptions is how a
+  keyboard user reads them.
+- **The module picker scrolls the highlighted row into view with the native
+  `scrollIntoView({ block: "nearest" })`**, not the chain's smooth helper: arrow presses in
+  quick succession must not lag behind an animation.
+
 ## Rejected or deferred findings
 
 - **Theoretical races in `save-edited`** (two concurrent saves picking the same free name).

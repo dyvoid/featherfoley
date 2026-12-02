@@ -29,6 +29,8 @@ export interface ModuleDef {
   version: number;
   label: string;
   description: string;
+  /** Where the module picker files it; one of the registry's `categories`. */
+  category: string;
   changes_length: boolean;
   params: {
     title?: string;
@@ -37,17 +39,23 @@ export interface ModuleDef {
   };
 }
 
-let pending: Promise<ModuleDef[]> | null = null;
+export interface Registry {
+  modules: ModuleDef[];
+  /** The module picker's categories in display order. */
+  categories: string[];
+}
+
+let pending: Promise<Registry> | null = null;
 
 /** The registry, fetched once per page load (a failed fetch is retried on the next call). */
-export function fetchRegistry(): Promise<ModuleDef[]> {
+export function fetchRegistry(): Promise<Registry> {
   if (!pending) {
     pending = fetch("/api/fx/modules")
       .then(async (r) => {
         if (!r.ok) {
           throw new Error(`Could not load the effects list (${r.status})`);
         }
-        return ((await r.json()) as { modules: ModuleDef[] }).modules;
+        return (await r.json()) as Registry;
       })
       .catch((err: unknown) => {
         pending = null;

@@ -3494,42 +3494,69 @@ button.ds-check:focus-visible {
   min-height: 0;
 }
 
-.sfx-chain-add-wrap {
-  position: relative;
-}
-
 .sfx-chain-add {
   width: 100%;
   justify-content: center;
 }
 
-.sfx-chain-menu {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
-  left: 0;
-  width: 280px;
-  max-height: 300px;
+/* The module picker (Add module): the kit's command palette (ds-cmd) in place of the cards,
+   which stay mounted but hidden. It stretches to the bottom edge of the list and the Output
+   strip and sits flat like a panel (no overlay shadow). Category columns are at least
+   --sfx-picker-col wide and wrap to more rows in a narrow window; the list then scrolls. */
+.sfx-chain-cards[hidden] {
+  display: none;
+}
+
+.sfx-picker {
+  --sfx-picker-col: 160px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  border-color: var(--border-subtle);
+  box-shadow: none;
+}
+
+.sfx-picker .ds-cmd-hint {
+  white-space: nowrap;
+}
+
+.sfx-picker-search-icon {
+  color: var(--text-tertiary);
+}
+
+.sfx-picker-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--sfx-picker-col), 1fr));
+  align-content: start;
+  column-gap: var(--space-4);
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 
-.sfx-chain-menu-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  text-align: left;
+/* The keyboard highlight stays visible under the mouse's hover. */
+.sfx-picker .ds-cmd-item.active:not(.disabled):hover {
+  background: var(--primary-muted-bg);
 }
 
-.sfx-chain-menu-label {
-  color: var(--text-primary);
-  font-weight: 500;
+.sfx-picker .ds-cmd-item.active svg:first-child {
+  color: var(--primary-400);
 }
 
-.sfx-chain-menu-desc {
+/* The kit sizes every icon in a row at 14px; the help icon keeps the app's Tip size. */
+.sfx-picker .ds-cmd-item .sfx-tip-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.sfx-picker-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: var(--space-6) var(--space-3);
+  text-align: center;
   color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
 }
 
 .sfx-chain-rows {

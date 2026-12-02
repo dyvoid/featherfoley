@@ -1,0 +1,35 @@
+/**
+ * Icons of the module picker's rows, by module type. The backend's registry knows nothing of
+ * icons: a module without an entry here gets DEFAULT_MODULE_ICON, so a new backend module shows
+ * up in the picker before it has an icon of its own.
+ */
+
+import {
+  ArrowUpToLine,
+  Blocks,
+  Music,
+  Rewind,
+  Scissors,
+  SlidersHorizontal,
+  SlidersVertical,
+  TrendingUp,
+  Volume2,
+  type LucideIcon,
+} from "lucide-react";
+
+export const DEFAULT_MODULE_ICON: LucideIcon = Blocks;
+
+const ICONS: Record<string, LucideIcon> = {
+  gain: Volume2,
+  normalize: ArrowUpToLine,
+  clipper: Scissors,
+  fades: TrendingUp,
+  reverse: Rewind,
+  utility: SlidersHorizontal,
+  eq: SlidersVertical,
+  pitch: Music,
+};
+
+export function moduleIcon(type: string): LucideIcon {
+  return ICONS[type] ?? DEFAULT_MODULE_ICON;
+}
