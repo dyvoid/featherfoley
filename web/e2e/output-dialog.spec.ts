@@ -4,6 +4,7 @@ import {
   downloadButton,
   downloadDialog,
   expect,
+  openFromCreate,
   openStudio,
   saveCalls,
   saveDialog,
@@ -99,5 +100,37 @@ test.describe("slow encode", () => {
     await download;
     await expect(dlg).toHaveCount(0);
     expect(api.callsTo("POST /api/transcode")).toHaveLength(1);
+  });
+});
+
+test.describe("dialog width", () => {
+  test.use({ apiOptions: { audioPauses: true } });
+
+  test("one width for every Save / Download dialog and format; only the height follows the content", async ({
+    app,
+  }) => {
+    await clearStoredFormat(app);
+    await openStudio(app);
+    const widthOf = async (dlg: ReturnType<typeof downloadDialog>) => {
+      // Past the opening scale-in.
+      await expect.poll(() => dlg.evaluate((e) => getComputedStyle(e).transform)).toBe("none");
+      return Math.round((await dlg.boundingBox())?.width ?? 0);
+    };
+    await downloadButton(app).click();
+    const single = downloadDialog(app);
+    const first = await widthOf(single);
+    for (const f of ["FLAC", "MP3", "WAV"]) {
+      await pill(single, "Format", f).click();
+      expect(await widthOf(single), f).toBe(first);
+    }
+    await app.keyboard.press("Escape");
+
+    // The pieces dialog lists files and a zip name: it used to be wider than the single one.
+    await openFromCreate(app, "Split at pauses");
+    await app.getByRole("button", { name: /^Download \d+ files$/ }).click();
+    const pieces = app.getByRole("dialog", { name: "Download pieces" });
+    expect(await widthOf(pieces)).toBe(first);
+    await pieces.getByRole("checkbox", { name: "Download as one zip file" }).click();
+    expect(await widthOf(pieces)).toBe(first);
   });
 });

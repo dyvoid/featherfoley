@@ -4260,3 +4260,12 @@ button.ds-check:focus-visible {
   padding: 0 var(--space-2);
   font-size: var(--font-size-xs);
 }
+
+/* Save and Download: one fixed width whatever the content (format, quality row, file list),
+   so the dialog does not jump while choices change; only its height follows the content. */
+.sfx-output-dialog {
+  width: 400px;
+  max-width: calc(100vw - 2 * var(--space-4));
+  box-sizing: border-box;
+}
+
