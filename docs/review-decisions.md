@@ -66,7 +66,7 @@ Format: what, decision, why. Newest last within each section.
 - **No visible cue on the Studio rack when it scrolls internally** (short windows). Deferred:
   the scrollbar and cut-off card edge show it; revisit if users miss controls.
 - **The first-run scan-error screen has no Add folder control.** Intended: the fix is "Try
-  again"; the header's Folders button covers changing folders.
+  again"; its Manage folders button opens the Folders dialog for changing folders.
 - **"Play from best match" switch and "or enter a path" link are under 28px.** Accepted: text
   toggles in a bar, with label-sized hit areas; both are keyboard reachable (L18, L20).
 - **The waveform readout strip stays in modules without markers (Tone & EQ, Variations).**

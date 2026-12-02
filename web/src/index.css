@@ -863,52 +863,32 @@ body.sfx-resizing-x {
   box-shadow: var(--focus-ring);
 }
 
-/* First-run / scanning setup panel (fills the results area) */
-.sfx-setup {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  width: 540px;
-  max-width: calc(100% - 2 * var(--space-8));
-  margin: var(--space-10) auto;
-}
-
-.sfx-setup-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.sfx-setup-head .ds-empty-title {
-  margin: 0;
-}
-
-.sfx-setup-icon {
-  color: var(--primary-400);
-  flex-shrink: 0;
-}
-
-.sfx-setup-icon.danger {
-  color: var(--danger-400);
-}
-
-.sfx-setup-text {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
+/* First-run setup (SetupPanel): extra parts inside the shared empty-tab look (EmptyState). */
+.sfx-setup-progress {
+  width: 360px;
+  max-width: 100%;
+  margin-top: var(--space-2);
 }
 
 .sfx-setup-error {
   color: var(--text-primary);
-  font-size: var(--font-size-md);
   overflow-wrap: anywhere;
+}
+
+.sfx-empty-danger {
+  color: var(--danger-400);
+}
+
+.sfx-setup-details {
+  width: 100%;
+  text-align: left;
 }
 
 .sfx-setup-details summary {
   cursor: pointer;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
+  text-align: center;
 }
 
 .sfx-setup-details pre {
@@ -928,12 +908,15 @@ body.sfx-resizing-x {
 .sfx-setup-folders {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
 }
 
 .sfx-setup-folder-list {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--space-1);
 }
 
@@ -944,10 +927,30 @@ body.sfx-resizing-x {
   overflow-wrap: anywhere;
 }
 
-/* First run: the setup stands on the background; an empty panel frame adds nothing. */
+/* The add-folder control sits in the centred action row; its path field opens below. */
+.sfx-empty-actions .sfx-add-folder {
+  align-items: center;
+}
+
+/* First run: the setup fills the tab like the empty Studio: the same surface, and the frame
+   at the same inset (the main area already has it, so the frame adds none). */
+.sfx-tabpanel:has(.sfx-main-setup) {
+  background: var(--surface-panel);
+}
+
+.sfx-main.sfx-main-setup .sfx-empty-frame {
+  margin: 0;
+  min-height: 100%;
+}
+
+/* No scrollbar room while it fits (a scrollbar still appears if the window is too short). */
+.sfx-main.sfx-main-setup .sfx-results-list {
+  scrollbar-gutter: auto;
+}
+
 .sfx-main.sfx-main-setup {
   background: transparent;
-  border-color: transparent;
+  border: 0;
 }
 
 .sfx-path {
@@ -2848,10 +2851,6 @@ button.ds-check:focus-visible {
   display: none;
 }
 
-.sfx-topbar-setup {
-  justify-content: flex-end;
-}
-
 /* Library results bar: playback options above the results (not column headers). */
 .sfx-results-bar {
   display: flex;
@@ -2890,35 +2889,64 @@ button.ds-check:focus-visible {
    Studio: empty state, header, module row, pages
    ========================================================================== */
 
-.sfx-studio-empty {
+/* A tab with nothing in it yet (EmptyState): the Library's first run and startup, and the
+   empty Studio share one look. The Studio's frame is dashed: a file can be dropped there. */
+.sfx-empty-frame {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
+  min-height: calc(100% - 2 * var(--sfx-gutter));
   margin: var(--sfx-gutter);
-  border: 1px dashed var(--border-strong);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   transition: border-color var(--duration-fast), background var(--duration-fast);
 }
 
-.sfx-studio-empty.over {
+.sfx-empty-frame.drop {
+  border: 1px dashed var(--border-strong);
+}
+
+.sfx-empty-frame.drop.over {
   border-color: var(--primary);
   background: var(--primary-muted-bg);
 }
 
-.sfx-studio-empty-icon {
+.sfx-empty-body {
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+}
+
+.sfx-empty-body .ds-empty-title {
+  margin: 0;
+}
+
+.sfx-empty-body .ds-empty-desc {
+  max-width: 420px;
+  margin: 0;
+}
+
+.sfx-empty-icon {
+  display: flex;
   color: var(--text-tertiary);
 }
 
-.sfx-studio-empty-actions {
+.sfx-empty-icon.danger {
+  color: var(--danger-400);
+}
+
+.sfx-empty-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: center;
   margin-top: var(--space-4);
 }
 
-.sfx-studio-empty-hint {
-  margin-top: var(--space-3);
+.sfx-empty-hint {
+  margin: var(--space-3) 0 0;
   font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }

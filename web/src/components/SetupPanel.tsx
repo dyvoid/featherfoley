@@ -1,6 +1,7 @@
 import React from "react";
-import { AlertTriangle, FolderOpen, FolderPlus } from "lucide-react";
+import { AlertTriangle, FolderCog, FolderOpen, FolderPlus } from "lucide-react";
 import { AddFolderControl } from "./AddFolderControl";
+import { EmptyState } from "./EmptyState";
 import { IndexingProgress } from "../types";
 import { useHostAccess } from "../hostAccess";
 
@@ -11,6 +12,8 @@ interface SetupPanelProps {
   onAddPath: (path: string) => Promise<void>;
   /** Re-run the folder scan after a failure. */
   onRetry: () => void;
+  /** Open the Folders dialog (remove or rescan folders). */
+  onManageFolders: () => void;
 }
 
 function formatEta(seconds: number): string {
@@ -21,8 +24,9 @@ function formatEta(seconds: number): string {
 }
 
 /**
- * Whole-screen first-run state (no indexed files yet). Renders exactly one of:
- * no folders, scanning, scan failed, or folders without audio.
+ * Whole-screen first-run state (no indexed files yet), in the empty-tab look the Studio shares
+ * (EmptyState). Renders exactly one of: no folders, scanning, scan failed, or folders without
+ * audio.
  */
 export const SetupPanel: React.FC<SetupPanelProps> = ({
   roots,
@@ -30,6 +34,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onBrowse,
   onAddPath,
   onRetry,
+  onManageFolders,
 }) => {
   const { isLocal } = useHostAccess();
   const scanning = roots.length > 0 && indexing?.state === "running";
@@ -37,7 +42,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
   const folderList = roots.length > 0 && (
     <div className="sfx-setup-folders">
-      <div className="ds-microlabel">Active folders</div>
+      <div className="ds-microlabel">{roots.length === 1 ? "Folder" : "Folders"}</div>
       <div className="sfx-setup-folder-list">
         {roots.map((r) => (
           <span key={r} className="sfx-setup-folder">
@@ -47,21 +52,25 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       </div>
     </div>
   );
+  const manage = roots.length > 0 && (
+    <button type="button" className="ds-btn ds-btn-ghost" onClick={onManageFolders}>
+      <FolderCog size={14} />
+      Manage folders
+    </button>
+  );
 
   if (roots.length === 0) {
     return (
-      <div className="sfx-setup">
-        <div className="sfx-setup-head">
-          <FolderPlus size={18} className="sfx-setup-icon" />
-          <h2 className="ds-empty-title">Add your sound-effects folders</h2>
-        </div>
-        <p className="sfx-setup-text">
+      <EmptyState icon={<FolderPlus size={28} />} title="Add your sound-effects folders">
+        <p className="ds-empty-desc">
           {isLocal
             ? "Choose the folders that hold your sound library. Search is ready as soon as the first sounds have been scanned."
             : "No sound library is set up yet. Add folders in sfx-search on the machine that hosts it."}
         </p>
-        <AddFolderControl onBrowse={onBrowse} onAddPath={onAddPath} primary />
-      </div>
+        <div className="sfx-empty-actions">
+          <AddFolderControl onBrowse={onBrowse} onAddPath={onAddPath} primary />
+        </div>
+      </EmptyState>
     );
   }
 
@@ -70,15 +79,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     const total = indexing.to_index_count;
     const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
     return (
-      <div className="sfx-setup">
-        <div className="sfx-setup-head">
-          <span className="ds-spinner" />
-          <h2 className="ds-empty-title">Scanning your folders</h2>
-        </div>
-        <p className="sfx-setup-text">
+      <EmptyState icon={<span className="ds-spinner" />} title="Scanning your folders">
+        <p className="ds-empty-desc">
           Search is ready as soon as the first sounds have been scanned.
         </p>
-        <div className="ds-progress-row" role="status">
+        <div className="ds-progress-row sfx-setup-progress" role="status">
           <div className="ds-progress-label">
             <span className="ds-tnum" style={{ color: "var(--text-primary)" }}>
               {total > 0
@@ -102,19 +107,15 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             aria-valuemax={100}
             aria-valuenow={pct}
           >
-            <div
-              className="ds-progress-fill"
-              style={{ width: `${Math.max(3, pct)}%` }}
-            />
+            <div className="ds-progress-fill" style={{ width: `${Math.max(3, pct)}%` }} />
           </div>
         </div>
         {folderList}
-        <AddFolderControl
-          onBrowse={onBrowse}
-          onAddPath={onAddPath}
-          primary={false}
-        />
-      </div>
+        <div className="sfx-empty-actions">
+          <AddFolderControl onBrowse={onBrowse} onAddPath={onAddPath} primary={false} />
+          {manage}
+        </div>
+      </EmptyState>
     );
   }
 
@@ -123,12 +124,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     const [first, ...rest] = message.split(/\r?\n/);
     const details = rest.join("\n").trim();
     return (
-      <div className="sfx-setup">
-        <div className="sfx-setup-head">
-          <AlertTriangle size={18} className="sfx-setup-icon danger" />
-          <h2 className="ds-empty-title">Scanning stopped</h2>
-        </div>
-        <p className="sfx-setup-text sfx-setup-error" role="alert">
+      <EmptyState
+        icon={<AlertTriangle size={28} className="sfx-empty-danger" />}
+        title="Scanning stopped"
+      >
+        <p className="ds-empty-desc sfx-setup-error" role="alert">
           {first || "Something went wrong while scanning your folders."}
         </p>
         {details && (
@@ -137,31 +137,31 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             <pre>{details}</pre>
           </details>
         )}
-        {isLocal && (
-          <div>
+        {folderList}
+        <div className="sfx-empty-actions">
+          {isLocal && (
             <button type="button" className="ds-btn ds-btn-primary" onClick={onRetry}>
               Try again
             </button>
-          </div>
-        )}
-        {folderList}
-      </div>
+          )}
+          {manage}
+        </div>
+      </EmptyState>
     );
   }
 
   return (
-    <div className="sfx-setup">
-      <div className="sfx-setup-head">
-        <FolderOpen size={18} className="sfx-setup-icon" />
-        <h2 className="ds-empty-title">No audio files found</h2>
-      </div>
-      <p className="sfx-setup-text">
+    <EmptyState icon={<FolderOpen size={28} />} title="No audio files found">
+      <p className="ds-empty-desc">
         {roots.length === 1
           ? "This folder has no audio files yet."
           : "These folders have no audio files yet."}
       </p>
       {folderList}
-      <AddFolderControl onBrowse={onBrowse} onAddPath={onAddPath} primary />
-    </div>
+      <div className="sfx-empty-actions">
+        <AddFolderControl onBrowse={onBrowse} onAddPath={onAddPath} primary />
+        {manage}
+      </div>
+    </EmptyState>
   );
 };

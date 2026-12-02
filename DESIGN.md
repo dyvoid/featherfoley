@@ -202,7 +202,11 @@ error, each Studio module, each dialog).
 
 1. **Only what works now.** Show a control, hint or keyboard shortcut only when it can do
    something in the current state. No disabled-but-visible chrome "for later": on first run
-   there is no search bar, transport or key-hint footer, just the setup.
+   there is no toolbar, search bar, transport or key-hint footer, just the setup. A tab with
+   nothing in it yet (the Library's first run and startup, the empty Studio) uses one look,
+   `EmptyState`: a framed area filling the tab with the content centred, icon above the title,
+   then the description, a centred action row and an optional hint. The Studio's frame is
+   dashed because a file can be dropped on it; the Library's is solid.
 2. **No fake values.** No example data in fields or placeholders (`D:/SFX`, sample names). An
    empty field is empty; the label says what goes in it.
 3. **No insider vocabulary.** Users never see implementation names: RRF, BM25, CLAP, chunk,
