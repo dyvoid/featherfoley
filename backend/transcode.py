@@ -1,7 +1,7 @@
 """Encode Studio output to the format chosen in the Save / Download dialog.
 
-The browser always sends a lossless WAV; `ffmpeg` (already required for
-decoding) writes the requested format, so the web app needs no encoders.
+The browser always sends a lossless WAV; ffmpeg (bundled, ADR 0012) writes the requested
+format, so the web app needs no encoders.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from .ffmpeg import AUTO, resolve_ffmpeg
 from .scan import to_os_path
 
 OutputFormat = Literal["wav", "flac", "mp3", "ogg", "opus"]
@@ -109,12 +110,12 @@ def transcode_file(
     src: str | Path,
     dst: str | Path,
     spec: EncodeSpec,
-    ffmpeg_bin: str = "ffmpeg",
+    ffmpeg_bin: str = AUTO,
     timeout_s: float = 300.0,
 ) -> None:
     """Encode the WAV at `src` into `dst` (overwritten) per `spec`."""
     cmd = [
-        ffmpeg_bin,
+        resolve_ffmpeg(ffmpeg_bin),
         "-nostdin",
         "-v",
         "error",

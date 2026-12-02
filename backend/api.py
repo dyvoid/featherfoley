@@ -29,6 +29,7 @@ from .config import Config, load_config
 from .decode import decode_audio_pcm
 from .embed import EmbedderProtocol
 from .features import compute_waveform_peaks
+from .ffmpeg import AUTO, resolve_ffmpeg
 from .fx.routes import FX_HEADERS, build_fx_router
 from .fx.store import FxStore
 from .indexer import IndexStats, index_single_file, run_indexer
@@ -215,7 +216,9 @@ def _needs_transcode(file_row: dict[str, Any]) -> bool:
     if ext == ".wav":
         if channels > 2:
             return True
-        if "pcm_s24" in fmt or "pcm_s32" in fmt or "pcm_f64" in fmt or "adpcm" in fmt:
+        # "unknown": a WAV the in-process probe could not read (ADR 0012), so a codec the
+        # browser is unlikely to play either.
+        if any(c in fmt for c in ("pcm_s24", "pcm_s32", "pcm_f64", "adpcm", "unknown")):
             return True
         return False
     if ext in NATIVE_BROWSER_EXTS:
@@ -226,7 +229,7 @@ def _needs_transcode(file_row: dict[str, Any]) -> bool:
 def _ensure_transcoded_wav(
     file_row: dict[str, Any],
     transcode_dir: Path,
-    ffmpeg_bin: str = "ffmpeg",
+    ffmpeg_bin: str = AUTO,
 ) -> Path:
     transcode_dir.mkdir(parents=True, exist_ok=True)
     fid = str(file_row["file_id"])
@@ -239,7 +242,7 @@ def _ensure_transcoded_wav(
     out_channels = min(2, max(1, int(file_row.get("channels") or 1)))
     tmp_path = transcode_dir / f"{fid}_{mtime_ns}.{os.getpid()}_{threading.get_ident()}.tmp.wav"
     cmd = [
-        ffmpeg_bin,
+        resolve_ffmpeg(ffmpeg_bin),
         "-nostdin",
         "-y",
         "-v",

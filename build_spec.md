@@ -2,7 +2,7 @@
 
 A local, offline tool for searching a large personal sound-effects library (30-100 GB, mixed formats, mixed metadata quality) by text description and by audio similarity, with a web UI for auditioning results and an MCP endpoint for programmatic querying.
 
-Target environment: Windows, Python 3.11+, NVIDIA GPU with 8 GB VRAM (RTX 2080 Super class), ffmpeg available on PATH or via config. Everything runs locally; no network access is required after model weights are downloaded.
+Target environment: Windows, Python 3.11+, NVIDIA GPU with 8 GB VRAM (RTX 2080 Super class), ffmpeg bundled with the Python environment (imageio-ffmpeg, ADR 0012), a configured one optional. Everything runs locally; no network access is required after model weights are downloaded.
 
 ---
 
@@ -30,7 +30,8 @@ sfx-search/
     cli.py            Typer CLI: index, search, similar, serve, eval, stats
     config.py         Pydantic settings, loaded from config.toml
     scan.py           Library walker + manifest diffing
-    decode.py         ffmpeg/ffprobe wrappers
+    ffmpeg.py         bundled ffmpeg / override resolver
+    decode.py         ffmpeg decoding, in-process probe
     metadata.py       Tag, filename, and path extraction
     features.py       Duration, loudness, peak, loop estimate
     embed.py          CLAP embedder (text + audio windows)
@@ -109,8 +110,8 @@ Every record stores `embedding_model` and the table metadata stores `embedding_d
 - Windows requirements: handle unicode paths, paths longer than 260 characters (use extended-length prefix where needed), and case-insensitive path normalization.
 
 ### 4.2 Decoding
-- Decode with an ffmpeg subprocess to 48 kHz, mono, float32 PCM, streamed through a pipe.
-- Collect `ffprobe -show_format -show_streams -of json` output for duration, sample rate, channel count, codec, and container tags.
+- Decode with an ffmpeg subprocess (the bundled build unless `[paths] ffmpeg` overrides it) to 48 kHz, mono, float32 PCM, streamed through a pipe.
+- Probe duration, sample rate, channel count, codec, and container tags in-process (`soundfile.info` for the stream, tinytag for tags and for M4A/AAC/WMA), with tag and codec names as ffprobe reports them; `ffprobe -show_format -show_streams -of json` when `[paths] ffprobe` names one ([ADR 0012](docs/adr/0012-bundled-ffmpeg.md)).
 - A file that fails to decode is recorded with `status = error` and the error message, and the run continues.
 - Decode runs in a worker pool (default: CPU count minus 2) feeding a bounded queue to the GPU stage so the GPU is never starved and memory stays bounded.
 
@@ -126,7 +127,7 @@ The embedder consumes fixed windows so that every part of a long file contribute
 - `file_vec` is the L2-normalized mean of that file's chunk vectors.
 
 ### 4.4 Metadata extraction
-- Container tags via ffprobe (covers ID3, Vorbis comments, many BWF fields).
+- Container tags via the probe (ID3, Vorbis comments, MP4 and ASF tags, RIFF INFO).
 - BWF `bext` and iXML chunks parsed from WAV files (description, originator, category, subcategory, keywords, UCS-style fields when present).
 - Filename tokens: split on `_ - . space` and camelCase; drop pure numeric tokens and common noise ("final", "v2", "copy").
 - Folder tokens: the last 3-4 path components, tokenized the same way.
@@ -259,8 +260,8 @@ extensions = [".wav", ".flac", ".aif", ".aiff", ".mp3", ".ogg", ".opus", ".m4a"]
 
 [paths]
 data_dir = "./data"
-ffmpeg = "ffmpeg"
-ffprobe = "ffprobe"
+ffmpeg = "auto"
+ffprobe = "auto"
 
 [embedding]
 model_id = "laion/larger_clap_general"
@@ -307,7 +308,7 @@ port = 8765
 ### M4: MCP + full-library run
 - MCP tools in section 8, verified against a real MCP client.
 - Full library indexed; `stats` shows counts, errors, and total audio duration.
-- README with setup (CUDA PyTorch, ffmpeg, first run, config), usage, and troubleshooting.
+- README with setup (CUDA PyTorch, first run, config), usage, and troubleshooting.
 
 ---
 

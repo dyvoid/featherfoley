@@ -74,8 +74,13 @@ so real-time feel exists only for short sounds now. LAN round trips were not mea
    and Split overlays.
 9. **Undo/redo** covers chain operations (add, remove, reorder, enable) and parameter changes, a
    slider drag being one step.
-10. **New effect libraries** (Pedalboard, native ffmpeg filters) are added as backend modules with
-    curated parameters, each a dependency decision of its own.
+10. **New effects** are backend modules with curated parameters, built on the bundled ffmpeg's
+    filters ([ADR 0012](0012-bundled-ffmpeg.md)) or written in numpy/scipy. Pedalboard was
+    considered and rejected on 2026-12-02: ffmpeg stays required for decoding and encoding
+    anyway, and without VST3 hosting (not wanted) Pedalboard's gain over ffmpeg filters plus our
+    own DSP is small (similar speed on short files; its reverb is a basic Freeverb-style one).
+    ffmpeg filter modules cost a subprocess and pipe per render, measured at 55-70 ms on 5 s
+    stereo (`acompressor`, `aecho`, `chorus`, `afftdn`) and 250-550 ms on 60 s, Linux container.
 
 ## Consequences
 

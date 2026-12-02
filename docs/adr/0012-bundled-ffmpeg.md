@@ -1,6 +1,7 @@
 # ADR 0012: Bundle ffmpeg, No System Dependency
 
-- **Status:** Proposed (research done; no dependency changed until signed off)
+- **Status:** Accepted (2026-12-02, dependencies signed off by the user); implemented, see
+  [Implementation](#implementation-2026-12-02)
 - **Date:** 2026-12-01
 
 ## Context
@@ -64,7 +65,7 @@ wrapper). Then (not legal advice; see FFmpeg's own [legal page](https://www.ffmp
 - An **LGPL-only ffmpeg** (no `--enable-gpl`, no x264 / LAME-GPL parts) would need our own builds
   per platform: real maintenance for no gain while we do not redistribute.
 
-## Decision (proposed)
+## Decision
 
 1. **imageio-ffmpeg provides ffmpeg.** A small resolver picks the executable: `paths.ffmpeg`
    when it is set to something that exists, else `ffmpeg` on `PATH` if present, else
@@ -100,3 +101,25 @@ wrapper). Then (not legal advice; see FFmpeg's own [legal page](https://www.ffmp
   imageio-ffmpeg's executable is part of that Python environment, and if the wrapper ships it
   pre-installed, the GPL obligations above (license text, source offer for that build) apply to
   the installer.
+
+## Implementation (2026-12-02)
+
+- `backend/ffmpeg.py` resolves the executable. **Changed from the proposal:** `"auto"` (the new
+  default) means the bundled build, not "PATH first", so every machine decodes and encodes with
+  the same ffmpeg unless the user asks otherwise. Any other value (a path, or a name such as the
+  old default `"ffmpeg"`) is an override, looked up as a file or on PATH; if it is not found the
+  bundled build is used and a warning logged. A `config.toml` copied from the old example still
+  says `ffmpeg = "ffmpeg"` and so keeps using a PATH install while there is one; set `"auto"` (or
+  remove the line) to switch.
+- `decode.probe_audio` probes in-process by default: `soundfile.info` for the stream (codec names
+  mapped to ffmpeg's: `pcm_s24le`, `flac`, `vorbis`, ...; FLAC reports its bit depth as the
+  subtype and is named `flac`), tinytag for tags and for files libsndfile cannot open (M4A, AAC,
+  WMA: codec by extension). Tags keep ffprobe's names (`year` becomes `date`, `albumartist`
+  `album_artist`, tinytag's `_comment` fills `comment` when the MP3 has no plain comment). A WAV
+  libsndfile cannot read gets codec `unknown`, which the browser-playback rule now transcodes.
+  `[paths] ffprobe`, when set to one that exists, uses ffprobe's JSON as before.
+- Tests (`tests/test_media.py`): resolver, the bundled build's encoders, the probe on every
+  library format (codec, rate, channels, duration, tags), parity with ffprobe where one is on
+  PATH, planar decode and every output encoder. The whole backend suite passes with the system
+  ffmpeg and ffprobe hidden. CI no longer installs ffmpeg.
+- Not changed: existing libraries keep their stored tags and `format` values; no re-index needed.

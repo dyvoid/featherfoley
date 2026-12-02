@@ -16,7 +16,7 @@ A local, offline search engine for large personal sound-effects libraries (30–
 - **Scale-Ready Browsing & Infinite Scroll:** Browse empty queries or filtered views across 10k–100k+ file libraries with `offset`/`limit` pagination, sort modes (`Relevance`, `Name A–Z`, `Name Z–A`, `Shortest first`, `Longest first`, `Loudest first`, `Quietest first`), automatic infinite scroll, and viewport-lazy waveform rendering.
 - **Studio Auditioning Workspace:**
   - Continuous anti-aliased mirror-envelope mini-waveforms with pointer-drag scrubbing, best-window highlights on long files, and a real-time 16-band Web Audio FFT spectrum & peak-hold meter.
-  - Instant HTTP `Range` (`206 Partial Content`) playback starting at the best-matching 10s window offset, with on-the-fly `ffmpeg` WAV transcoding and disk caching for non-browser-native formats (AIFF, multichannel, 32-bit float).
+  - Instant HTTP `Range` (`206 Partial Content`) playback starting at the best-matching 10s window offset, with on-the-fly WAV transcoding (bundled `ffmpeg`) and disk caching for non-browser-native formats (AIFF, multichannel, 32-bit float).
   - Keyboard-first workflow (<kbd>↑</kbd>/<kbd>↓</kbd> navigate, <kbd>Space</kbd> play/pause, <kbd>R</kbd> reveal in Explorer, <kbd>F</kbd> toggle favorite, <kbd>Enter</kbd> toggle inspector, <kbd>/</kbd> focus search, <kbd>E</kbd> edit in Studio) and drag-and-drop reference audio matching.
 - **Studio:** Library and Studio are tabs (<kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd>) that each keep their state. Send a result there with **Edit in Studio** (<kbd>E</kbd>), or open or drop any audio file. Edits are non-destructive and rendered by the backend's effects chain ([ADR 0011](docs/adr/0011-backend-effects-chain.md)); the browser plays, displays and runs the Create tools.
   - **Edit tab** — trim with IN/OUT markers and fields (plus Trim silence), then a free-order **effects chain**: Gain, Normalize (with presets), Clipper, Fades, Reverse, Utility (DC offset, polarity, channel swap, stereo width), a five-band EQ with a live spectrum, and Pitch (semitones and cents, length kept). Add, bypass, drag to reorder, collapse and remove modules; knobs reset with double-click or Ctrl+click; an Output fader with a live meter; undo / redo. Select a module to see its own output on the waveform, with its input faintly behind it, or switch to the final output.
@@ -27,17 +27,18 @@ A local, offline search engine for large personal sound-effects libraries (30–
 
 ## Requirements
 
-Three things to install. The launcher sets up everything else: Python, the Python and web
-packages, and PyTorch with its own CUDA libraries.
+Two things to install. The launcher sets up everything else: Python, the Python and web
+packages, PyTorch with its own CUDA libraries, and ffmpeg (a build ships with the Python
+packages).
 
 | Install | What it is for | On Windows |
 |---|---|---|
 | [**uv**](https://docs.astral.sh/uv/getting-started/installation/) | Installs Python (3.12, pinned in `.python-version`) and the backend's packages | `winget install --id=astral-sh.uv -e` |
 | [**Node.js**](https://nodejs.org/en/download) 20 or newer (LTS) | Builds the web UI; `npm` comes with it | The installer from the link |
-| [**ffmpeg**](https://ffmpeg.org/download.html) | Decodes and encodes audio; `ffprobe` comes with it | `winget install --id Gyan.FFmpeg -e`, or a build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) |
 
-ffmpeg has to be on `PATH`, or set `[paths] ffmpeg` and `ffprobe` in `config.toml`. Open a new
-terminal after installing, so the new commands are found.
+Open a new terminal after installing, so the new commands are found. To use your own ffmpeg
+instead of the bundled one, set `[paths] ffmpeg` (and optionally `ffprobe`) in `config.toml` to
+its path; `"auto"` (the default) uses the bundled build.
 
 **Computer:** Windows 10/11 or Linux. An NVIDIA GPU with 8 GB+ VRAM makes indexing fast; it only
 needs a current [NVIDIA driver](https://www.nvidia.com/en-us/drivers/) (the 580 series or newer
@@ -147,7 +148,8 @@ backend/            Python package `sfxsearch`
   cli.py            Typer CLI: index, search, similar, serve, eval, stats
   config.py         Pydantic settings loaded from config.toml + persisted settings.json
   scan.py           Library walker, Windows long/unicode paths, manifest diffing
-  decode.py         ffmpeg/ffprobe subprocess wrappers
+  ffmpeg.py         Which ffmpeg runs (bundled, or a configured override)
+  decode.py         ffmpeg decoding, in-process probe (ffprobe optional)
   metadata.py       Container tags, BWF bext, iXML, and path/filename tokenizer
   features.py       Duration, integrated LUFS, peak dBFS, loop score, waveform peaks
   embed.py          Deterministic 10s/5s CLAP embedder + LRU query cache

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sfxsearch.api import create_app
 from sfxsearch.config import Config, LibraryConfig, PathsConfig
 from sfxsearch.embed import ClapEmbedder
+from sfxsearch.ffmpeg import bundled_ffmpeg
 from sfxsearch.indexer import run_indexer
 from sfxsearch.mcp_server import create_mcp_server
 from sfxsearch.scan import compute_file_id
@@ -41,12 +42,12 @@ def test_fastapi_endpoints_range_and_transcode(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
 
     wav1 = write_sine_wav(lib_root / "SciFi" / "laser_zap_01.wav", freq_hz=660.0, duration_s=1.5)
-    # Create an AIFF file via ffmpeg to test on-the-fly browser transcode fallback
+    # Create an AIFF file with the bundled ffmpeg to test on-the-fly browser transcode fallback
     aiff_path = lib_root / "Foley" / "door_creak_02.aiff"
     aiff_path.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
-            "ffmpeg",
+            bundled_ffmpeg(),
             "-nostdin",
             "-y",
             "-v",
@@ -221,7 +222,7 @@ def _save_edited_client(tmp_path: Path) -> tuple[TestClient, Path, Path, str, st
     wav = write_sine_wav(lib_root / "SciFi" / "zap.wav", freq_hz=660.0, duration_s=1.0)
     aiff = lib_root / "SciFi" / "door.aiff"
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(wav), "-acodec", "pcm_s16be"]
+        [bundled_ffmpeg(), "-nostdin", "-y", "-v", "error", "-i", str(wav), "-acodec", "pcm_s16be"]
         + [str(aiff)],
         check=True,
     )

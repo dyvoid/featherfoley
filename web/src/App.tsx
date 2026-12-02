@@ -183,7 +183,8 @@ function audioDragPayload(hit: SearchHit): { filename: string; mime: string } {
       fmt.includes("pcm_s24") ||
       fmt.includes("pcm_s32") ||
       fmt.includes("pcm_f64") ||
-      fmt.includes("adpcm");
+      fmt.includes("adpcm") ||
+      fmt.includes("unknown");
   } else if (BROWSER_NATIVE_EXTS.has(ext)) {
     transcoded = ch > 2;
   } else {
