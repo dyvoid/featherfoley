@@ -23,6 +23,15 @@ from .store import FxStore, Source
 MAX_MODULES = 64
 #: The shortest region rendered, as the client chain did (it never trims below 4 samples).
 MIN_REGION = 4
+#: The output fader's range: the top of the master scale, and the floor that means silence
+#: (the fader's -inf; JSON cannot carry an infinity). Mirrored in web/src/editor/chain/outputScale.ts.
+OUTPUT_GAIN_MAX_DB = 6.0
+OUTPUT_GAIN_SILENT_DB = -90.0
+
+
+def output_gain_factor(db: float) -> float:
+    """The linear factor for the output fader; exactly 0 at the silent floor."""
+    return 0.0 if db <= OUTPUT_GAIN_SILENT_DB else dsp.db_to_factor(db)
 
 
 class ModuleSpec(BaseModel):
@@ -49,8 +58,9 @@ class ChainSpec(BaseModel):
     #: [start, end) in source frames; None renders the whole source.
     region: tuple[int, int] | None = None
     modules: list[ModuleSpec] = Field(default_factory=list, max_length=MAX_MODULES)
-    #: Level after every module: the chain's output fader.
-    output_gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
+    #: Level after every module: the chain's output fader. At or below OUTPUT_GAIN_SILENT_DB
+    #: the output is silence (the fader's -inf); the top is the master range's +6 dB.
+    output_gain_db: float = Field(default=0.0, ge=OUTPUT_GAIN_SILENT_DB, le=OUTPUT_GAIN_MAX_DB)
     #: Render only through this module (its output, for the Studio's module view): the modules
     #: after it and the output fader are left out. A bypassed module's output is its input.
     stop_after: str | None = None
@@ -165,11 +175,10 @@ def render(
         audio = result.audio
         store.put_stage(keys[i + 1], audio, dict(info), source.id)
 
-    if (
-        chain.stop_after is None
-        and dsp.applied_factor(dsp.db_to_factor(chain.output_gain_db)) != 1.0
-    ):
-        audio = dsp.scale(audio, dsp.db_to_factor(chain.output_gain_db))
+    if chain.stop_after is None:
+        factor = output_gain_factor(chain.output_gain_db)
+        if dsp.applied_factor(factor) != 1.0:
+            audio = dsp.scale(audio, factor)
 
     return RenderResult(
         audio=audio,

@@ -656,7 +656,18 @@ def test_output_gain_applies_after_every_module() -> None:
     assert again.rendered_modules == 0
     assert dsp.peak_of(again.audio) == pytest.approx(10 ** (-8 / 20), rel=1e-5)
     with pytest.raises(ValidationError):
-        ChainSpec(output_gain_db=30.0)
+        ChainSpec(output_gain_db=6.5)
+    with pytest.raises(ValidationError):
+        ChainSpec(output_gain_db=-90.5)
+
+
+def test_output_gain_floor_is_silence() -> None:
+    store = FxStore(1 << 30)
+    src = store.add_source(_noise(), SR)
+    res = render(store, src, ChainSpec(output_gain_db=-90.0))
+    assert dsp.peak_of(res.audio) == 0.0
+    top = render(store, src, ChainSpec(output_gain_db=6.0))
+    assert dsp.peak_of(top.audio) == pytest.approx(dsp.peak_of(_noise()) * 10 ** (6 / 20), rel=1e-5)
 
 
 def test_e2e_registry_snapshot_is_current() -> None:
