@@ -114,7 +114,7 @@ Enforce the strategy at the repo level on GitHub:
 - Neither exception is a standing default -- re-evaluate every time. When in doubt, branch.
 - Remote agent sessions push only to the branch they were assigned. Local agent sessions (on the
   user's machine) never push; the user pushes.
-- Never delete branches automatically; the user prunes them.
+- Delete a branch (local and remote) once it is merged; leave nothing behind.
 - Require CI to pass before merge
 
 ---
