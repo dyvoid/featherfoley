@@ -52,18 +52,8 @@ See [Architecture Overview](docs/architecture/overview.md) for the full picture,
 
 ## Conventions
 
-### Branching
-Short-lived branches only: `task/`, `fix/`, `experiment/`. Details in [Git Strategy](docs/git-strategy.md).
-
-### Commits
-One commit per task or prompt session. [Conventional Commits](https://www.conventionalcommits.org).
-Put AI context in the body, not the subject:
-
-```
-feat(scope): short imperative summary
-
-ai-assisted: <model>
-```
+### Git
+Branches, commit granularity, message format and merging are in [Git Strategy](docs/git-strategy.md).
 
 ### Python (`backend/`) specifics
 - **Runtime & dependency manager:** Python 3.11+ managed with `uv`. Commit `uv.lock`; never commit `.venv/`. Agents must not switch package managers or Python versions without being asked.
