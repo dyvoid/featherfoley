@@ -82,9 +82,6 @@ export const FadesCard: React.FC<CardProps> = (p) => {
 export const ReverseCard: React.FC<CardProps> = (p) => (
   <div className="sfx-card-layout sfx-card-text">
     <p>{p.def.description}</p>
-    <p className="sfx-card-hint">
-      Order matters: Reverse, then a reverb, then Reverse again gives a swell into the sound.
-    </p>
   </div>
 );
 
