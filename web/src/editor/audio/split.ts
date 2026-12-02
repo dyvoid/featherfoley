@@ -11,6 +11,9 @@
  *
  * Dialogue has short internal pauses (breaths, commas). `minPauseMs` is the main
  * guard against cutting inside a line; a cut can also be joined by hand.
+ *
+ * 3. `applyManualCuts`: cuts placed (or moved) by hand split the pieces exactly where they
+ *    are, after the pause-based plan, so the minimum piece length never merges them away.
  */
 
 export interface LevelEnvelope {
@@ -59,9 +62,18 @@ export interface SplitCut {
   pause: Pause;
   /**
    * "cut" splits here; "joined" was joined by hand (click to cut again);
-   * "merged" is joined because a side is shorter than the minimum piece.
+   * "merged" is joined because a side is shorter than the minimum piece;
+   * "manual" was placed by hand (click removes it, drag moves it).
    */
-  state: "cut" | "joined" | "merged";
+  state: "cut" | "joined" | "merged" | "manual";
+  /** A manual cut's id (stable while it is dragged). */
+  id?: number;
+}
+
+/** A cut placed by hand, at a sample. */
+export interface ManualCut {
+  id: number;
+  at: number;
 }
 
 export interface SplitSegment {
@@ -244,6 +256,36 @@ export function planSegments(
     kept.has(i) || c.state === "joined" ? c : { ...c, state: "merged" }
   );
   return { segments, cuts: shownCuts };
+}
+
+/**
+ * Split the plan's pieces at the manual cuts: a piece is cut exactly there (no padding; the
+ * cut is the boundary). A manual cut outside every piece (in a left-out pause) splits nothing
+ * but is still listed, so it can be moved or removed.
+ */
+export function applyManualCuts(plan: SplitPlan, manual: readonly ManualCut[]): SplitPlan {
+  if (manual.length === 0) {
+    return plan;
+  }
+  const sorted = [...manual].sort((a, b) => a.at - b.at);
+  const segments: SplitSegment[] = [];
+  for (const seg of plan.segments) {
+    let start = seg.start;
+    for (const m of sorted) {
+      if (m.at > start && m.at < seg.end) {
+        segments.push({ start, end: m.at });
+        start = m.at;
+      }
+    }
+    segments.push({ start, end: seg.end });
+  }
+  const cuts: SplitCut[] = [
+    ...plan.cuts,
+    ...sorted.map(
+      (m): SplitCut => ({ at: m.at, pause: { start: m.at, end: m.at }, state: "manual", id: m.id })
+    ),
+  ].sort((a, b) => a.at - b.at);
+  return { segments, cuts };
 }
 
 /** Output name stems: "name_01", "name_02", ... (three digits past 99 pieces). */

@@ -11,7 +11,12 @@ interface SplitPanelsProps {
   segments: SplitSegment[];
   stems: string[];
   joinedCount: number;
-  onClearJoins: () => void;
+  /** Cuts placed or moved by hand. */
+  addedCount: number;
+  /** Back to the cuts the pauses give: no joins, no hand-placed cuts. */
+  onResetCuts: () => void;
+  /** Add a cut at the playhead. */
+  onAddCut: () => void;
   sampleRate: number;
   activeSegment: number;
   playingSegment: number | null;
@@ -120,17 +125,27 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
           <span className="ds-panel-title">Pieces</span>
           <span className="sfx-rack-hint ds-tnum">
             {p.segments.length} piece{p.segments.length === 1 ? "" : "s"}
-            {p.joinedCount > 0 ? ` · ${p.joinedCount} joined by hand` : ""}
+            {p.joinedCount > 0 ? ` · ${p.joinedCount} joined` : ""}
+            {p.addedCount > 0 ? ` · ${p.addedCount} placed by hand` : ""}
           </span>
-          {p.joinedCount > 0 && (
+          <button
+            type="button"
+            onClick={p.onAddCut}
+            className="ds-btn ds-btn-ghost ds-btn-sm"
+            title="Add a cut at the playhead. Or double-click the waveform; drag a cut to move it, click one to remove it (or join the pieces)."
+          >
+            <Scissors size={12} />
+            Add cut
+          </button>
+          {(p.joinedCount > 0 || p.addedCount > 0) && (
             <button
               type="button"
-              onClick={p.onClearJoins}
+              onClick={p.onResetCuts}
               className="ds-btn ds-btn-ghost ds-btn-sm"
-              title="Cut again at every pause you joined"
+              title="Back to the cuts the pauses give: undo every join and remove the cuts placed by hand"
             >
-              <Scissors size={12} />
-              Undo joins
+              <RotateCcw size={12} />
+              Reset cuts
             </button>
           )}
         </div>
