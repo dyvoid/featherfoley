@@ -117,6 +117,8 @@ export interface ApiOptions {
   saveDelayMs: number;
   /** Length of the decodeable WAV served by /api/audio/*. */
   audioSeconds: number;
+  /** Sample rate of the decodeable WAV (e.g. 8000 for a telephone-band file). */
+  audioSampleRate: number;
   /** Serve a WAV with pauses (see makeWav) instead of a steady tone. */
   audioPauses: boolean;
   /** Configured library folders ([] = first run, nothing set up). */
@@ -142,6 +144,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   saveErrorDetail: "Save failed",
   saveDelayMs: 0,
   audioSeconds: 10,
+  audioSampleRate: 44100,
   audioPauses: false,
   roots: ["/lib"],
   missingRoots: [],
@@ -160,7 +163,7 @@ export class MockApi {
 
   constructor(opts: Partial<ApiOptions> = {}) {
     this.opts = { ...DEFAULT_API_OPTIONS, ...opts };
-    this.wav = makeWav(this.opts.audioSeconds, 44100, 440, this.opts.audioPauses);
+    this.wav = makeWav(this.opts.audioSeconds, this.opts.audioSampleRate, 440, this.opts.audioPauses);
     this.fx = new FxMock(
       () => this.wav,
       () => this.opts.hangAudio
