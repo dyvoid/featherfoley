@@ -181,3 +181,10 @@ PICKUP.md           Session handoff state
 - [Architecture Decisions](docs/adr/)
 - [Roadmap](docs/ROADMAP.md)
 - [Git Strategy](docs/git-strategy.md)
+
+## License
+
+[MIT](LICENSE). Third-party parts keep their own licenses: the bundled fonts are under the SIL Open
+Font License (texts in `web/public/fonts/`), and the ffmpeg executable that `imageio-ffmpeg`
+downloads is a GPL v3 build, run as a separate program ([ADR 0012](docs/adr/0012-bundled-ffmpeg.md)
+covers what shipping it in an installer would require).
