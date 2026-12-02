@@ -109,6 +109,6 @@ The cost/quality split that worked for review-and-fix loops in this repo:
 | [ADR Log](docs/adr/) | Architecture decisions and their rationale |
 | [Roadmap](docs/ROADMAP.md) | Milestones M1-M4, verification items, and status |
 | [Git Strategy](docs/git-strategy.md) | Branching, merging, commit rules, and CI expectations |
-| [PICKUP](PICKUP.md) | Where the last session left off (active work only, not the backlog) |
+| [PICKUP](PICKUP.md) | What to do next and why (overwrite-only; not status, not the backlog) |
 | [Keyboard Contract](docs/testing/keyboard-contract.md) | Expected keyboard/focus behavior, rule IDs mirrored by `web/e2e/` tests |
 | [Review Decisions](docs/review-decisions.md) | Findings deliberately not fixed and confirmed intended behavior; read before reporting |

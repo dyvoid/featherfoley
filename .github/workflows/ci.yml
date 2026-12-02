@@ -13,6 +13,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pickup:
+    name: PICKUP.md size and sections
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check PICKUP.md
+        run: sh scripts/check-pickup.sh
+
   backend:
     name: Backend (Python 3.12 · Ruff · Black · Mypy · Pytest)
     runs-on: ubuntu-latest

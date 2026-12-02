@@ -97,6 +97,7 @@ Before anything merges to `main`:
 - The web e2e suite (`npm run test:e2e`, Playwright against a mocked API) must pass; it encodes the [Keyboard Contract](testing/keyboard-contract.md)
 - New code must be covered by tests -- AI optimizes for code that *looks* correct, not code that *is* correct
 - Build must succeed
+- `PICKUP.md` stays within its cap and allowed sections (`scripts/check-pickup.sh`)
 
 ---
 
