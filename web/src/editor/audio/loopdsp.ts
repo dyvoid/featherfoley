@@ -3,8 +3,9 @@
  * and zero-crossing snapping.
  *
  * A "loop" is defined by a start sample S, an end sample E (exclusive), and a
- * fade length F. The baked output is a buffer of length E-S that loops
- * seamlessly. Three crossfade placements exist:
+ * fade length F. The baked output is a buffer that loops seamlessly: every
+ * sample of it plays once per cycle, and the wrap continues the source.
+ * Three crossfade placements exist:
  *
  *  - 'pre':  the last F output samples blend the loop tail src[E-F..E] with the
  *            F samples *before* the loop start, src[S-F..S]. The seam then wraps
@@ -12,9 +13,11 @@
  *  - 'post': the first F output samples blend src[S..S+F] with src[E..E+F], the
  *            audio *after* the loop end. Wraps src[E-1] -> src[E] naturally.
  *            Needs E+F <= length.
- *  - 'head': the last F output samples blend src[E-F..E] with src[S..S+F], the
- *            loop's own head. Always possible, but only seamless when the
- *            content is self-similar across the seam (e.g. auto-search hits).
+ *  - 'head' (Internal): no audio outside the loop is used. The loop's own head
+ *            src[S..S+F] becomes the fade-in material for its tail
+ *            src[E-F..E], and the output starts after it, at src[S+F]: the
+ *            wrap goes from (mostly) src[S+F-1] to src[S+F]. The output is F
+ *            samples shorter than the region, and F is at most half of it.
  *
  * 'auto' picks 'pre', then 'post', then 'head' by feasibility.
  */
@@ -39,6 +42,12 @@ export interface BakedLoop {
   mode: ResolvedMode;
   /** True when the crossfade sits at the head of the buffer (mode 'post'). */
   fadeAtHead: boolean;
+  /**
+   * Where the buffer's first sample sits after the loop start, in source samples: 0, or the
+   * fade length for 'head' (its head was used up as fade-in material). Maps a loop playback
+   * position p to the source: start + headSkip + p.
+   */
+  headSkip: number;
 }
 
 export function fadeInGain(curve: FadeCurve, t: number): number {
@@ -98,6 +107,33 @@ export function resolveMode(
   return "head";
 }
 
+/** How a loop bakes: placement, the fade used, and the baked buffer's offset and length. */
+export interface LoopLayout {
+  mode: ResolvedMode;
+  fade: number;
+  /** Source samples between the loop start and the buffer's first sample (see BakedLoop). */
+  headSkip: number;
+  /** Length of the baked buffer. */
+  length: number;
+}
+
+/** The layout bakeLoop uses for a region [start, end) of a source `sourceLength` long. */
+export function loopLayout(
+  start: number,
+  end: number,
+  fadeLength: number,
+  mode: BakeMode,
+  sourceLength: number
+): LoopLayout {
+  const loopLen = end - start;
+  const F0 = Math.max(0, Math.min(Math.floor(fadeLength), loopLen));
+  const resolved = resolveMode(mode, start, end, F0, sourceLength);
+  // Internal crossfades take their fade-in from inside the region: at most half of it.
+  const fade = resolved === "head" ? Math.min(F0, Math.floor(loopLen / 2)) : F0;
+  const headSkip = resolved === "head" ? fade : 0;
+  return { mode: resolved, fade, headSkip, length: loopLen - headSkip };
+}
+
 /**
  * Bake the loop into a new set of channel buffers that loop seamlessly.
  * Throws on an invalid loop region; clamps fadeLength to the loop length.
@@ -117,34 +153,29 @@ export function bakeLoop(
       `invalid loop region [${start}, ${end}) in ${len} samples`
     );
   }
-  const loopLen = end - start;
-  const F = Math.max(0, Math.min(Math.floor(spec.fadeLength), loopLen));
-  const mode = resolveMode(spec.mode, start, end, F, len);
+  const { mode, fade: F, headSkip, length } = loopLayout(start, end, spec.fadeLength, spec.mode, len);
 
   const buffers = channels.map((src) => {
-    const out = new Float32Array(loopLen);
-    out.set(src.subarray(start, end));
-    if (F > 0) {
-      for (let q = 0; q < F; q++) {
-        // mid-sample t keeps the gains strictly inside (0,1) at the edges
-        const t = (q + 0.5) / F;
-        const g = fadeOutGain(spec.curve, t);
-        const f = fadeInGain(spec.curve, t);
-        if (mode === "pre") {
-          const i = loopLen - F + q;
-          out[i] = src[end - F + q] * g + src[start - F + q] * f;
-        } else if (mode === "post") {
-          out[q] = src[end + q] * g + src[start + q] * f;
-        } else {
-          const i = loopLen - F + q;
-          out[i] = src[end - F + q] * g + src[start + q] * f;
-        }
+    const out = new Float32Array(length);
+    out.set(src.subarray(start + headSkip, end));
+    const n = out.length;
+    for (let q = 0; q < F; q++) {
+      // mid-sample t keeps the gains strictly inside (0,1) at the edges
+      const t = (q + 0.5) / F;
+      const g = fadeOutGain(spec.curve, t);
+      const f = fadeInGain(spec.curve, t);
+      if (mode === "pre") {
+        out[n - F + q] = src[end - F + q] * g + src[start - F + q] * f;
+      } else if (mode === "post") {
+        out[q] = src[end + q] * g + src[start + q] * f;
+      } else {
+        out[n - F + q] = src[end - F + q] * g + src[start + q] * f;
       }
     }
     return out;
   });
 
-  return { buffers, mode, fadeAtHead: mode === "post" };
+  return { buffers, mode, fadeAtHead: mode === "post", headSkip };
 }
 
 export type ZeroCrossEdge = "rising" | "falling" | "any";
