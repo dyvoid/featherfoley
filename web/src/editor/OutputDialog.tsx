@@ -92,11 +92,10 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
       <div
         ref={p.dialogRef}
         aria-busy={p.busy}
-        className="ds-dialog"
+        className="ds-dialog sfx-output-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="save-dialog-title"
-        style={{ maxWidth: 400 }}
       >
         <div
           className="ds-dialog-head"
