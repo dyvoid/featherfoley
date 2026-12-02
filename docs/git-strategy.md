@@ -29,6 +29,8 @@ fix/windows-long-path-hash
   the user to rebase it.
 - **Land locally**: fast-forward `main` to the branch and push. GitHub's merge button makes a merge
   commit, so don't use it.
+- **Landing includes cleanup**: delete the branch, local and remote, as part of the same step.
+  Nothing is left behind for later.
 - **No squashing** -- each atomic commit is a meaningful unit; squashing destroys the audit trail
 
 ---
@@ -114,7 +116,6 @@ Enforce the strategy at the repo level on GitHub:
 - Neither exception is a standing default -- re-evaluate every time. When in doubt, branch.
 - Remote agent sessions push only to the branch they were assigned. Local agent sessions (on the
   user's machine) never push; the user pushes.
-- Delete a branch (local and remote) once it is merged; leave nothing behind.
 - Require CI to pass before merge
 
 ---
