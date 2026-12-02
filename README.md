@@ -7,7 +7,7 @@
 ![LanceDB](https://img.shields.io/badge/LanceDB-Hybrid%20RRF-6E56CF)
 ![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-000000)
 
-A local, offline search engine for large personal sound-effects libraries (30–100 GB+) using natural-language descriptions (`laion/larger_clap_general` audio-text embeddings), hybrid keyword ranking (BM25 + Reciprocal Rank Fusion), and audio similarity — plus an in-browser sound-design studio for trimming, EQ, seamless looping, and round-robin variation generation, with an MCP server.
+A local, offline search engine for large personal sound-effects libraries (30–100 GB+) using natural-language descriptions (`laion/larger_clap_general` audio-text embeddings), hybrid keyword ranking (BM25 + Reciprocal Rank Fusion), and audio similarity — plus a sound-design studio in the browser for trimming, an effects chain, seamless looping, and round-robin variation generation, with an MCP server.
 
 ## Features
 
