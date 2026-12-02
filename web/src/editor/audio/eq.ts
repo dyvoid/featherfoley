@@ -68,21 +68,36 @@ export function eqQRange(band: EqToneBand): [number, number] {
   return [EQ_MIN_Q, band.type === "shelf" ? EQ_MAX_SHELF_Q : EQ_MAX_BELL_Q];
 }
 
+/**
+ * The highest frequency a band can act at for this sample rate: the same limits the backend's
+ * filters apply (backend/fx/dsp.py), so a node or readout never shows a frequency the filter
+ * does not use. Below Nyquist, and never above EQ_MAX_HZ.
+ */
+export function eqMaxHz(id: EqBandId, sampleRate: number): number {
+  const k = id === "hp" ? 0.48 : id === "lp" ? 0.49 : 0.45;
+  return Math.max(EQ_MIN_HZ, Math.min(EQ_MAX_HZ, sampleRate * k));
+}
+
+/** Where a band acts: its frequency, limited by the sample rate (see eqMaxHz). */
+export function eqEffectiveHz(spec: EqSpec, id: EqBandId, sampleRate: number): number {
+  return Math.min(spec[id].freqHz, eqMaxHz(id, sampleRate));
+}
+
 /** Clamp a band to its valid ranges (shared by drag, keyboard and typed values). */
-export function clampToneBand(band: EqToneBand): EqToneBand {
+export function clampToneBand(band: EqToneBand, maxHz = EQ_MAX_HZ): EqToneBand {
   const [qMin, qMax] = eqQRange(band);
   return {
     ...band,
-    freqHz: Math.max(EQ_MIN_HZ, Math.min(EQ_MAX_HZ, band.freqHz)),
+    freqHz: Math.max(EQ_MIN_HZ, Math.min(maxHz, band.freqHz)),
     gainDb: Math.max(-EQ_MAX_GAIN_DB, Math.min(EQ_MAX_GAIN_DB, band.gainDb)),
     q: Math.max(qMin, Math.min(qMax, band.q)),
   };
 }
 
-export function clampCutBand(band: EqCutBand): EqCutBand {
+export function clampCutBand(band: EqCutBand, maxHz = EQ_MAX_HZ): EqCutBand {
   return {
     ...band,
-    freqHz: Math.max(EQ_MIN_HZ, Math.min(EQ_MAX_HZ, band.freqHz)),
+    freqHz: Math.max(EQ_MIN_HZ, Math.min(maxHz, band.freqHz)),
   };
 }
 

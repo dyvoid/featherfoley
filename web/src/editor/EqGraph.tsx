@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   clampCutBand,
   clampToneBand,
+  eqEffectiveHz,
+  eqMaxHz,
   EQ_BAND_IDS,
   EQ_MAX_GAIN_DB,
   EQ_MAX_HZ,
@@ -123,12 +125,18 @@ function tiltDb(hz: number): number {
   return 3 * Math.log2(hz / 1000);
 }
 
-/** Change one band, clamped to its ranges. */
-function withBand(spec: EqSpec, id: EqBandId, patch: Record<string, unknown>): EqSpec {
+/** Change one band, clamped to its ranges (frequency: what this sample rate allows). */
+function withBand(
+  spec: EqSpec,
+  id: EqBandId,
+  patch: Record<string, unknown>,
+  sampleRate: number
+): EqSpec {
+  const maxHz = eqMaxHz(id, sampleRate);
   if (isCutBand(id)) {
-    return { ...spec, [id]: clampCutBand({ ...spec[id], ...patch }) };
+    return { ...spec, [id]: clampCutBand({ ...spec[id], ...patch }, maxHz) };
   }
-  return { ...spec, [id]: clampToneBand({ ...spec[id], ...patch }) };
+  return { ...spec, [id]: clampToneBand({ ...spec[id], ...patch }, maxHz) };
 }
 
 /**
@@ -384,13 +392,12 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     e.currentTarget.setPointerCapture(e.pointerId);
     onSelect(id);
     const plot = e.currentTarget.parentElement?.getBoundingClientRect();
-    const band = eq[id];
     dragRef.current = {
       id,
       pointerId: e.pointerId,
       x0: e.clientX,
       y0: e.clientY,
-      freq0: band.freqHz,
+      freq0: eqEffectiveHz(eq, id, sampleRate),
       gain0: isCutBand(id) ? 0 : eq[id].gainDb,
       plotW: Math.max(1, plot?.width ?? 1),
       plotH: Math.max(1, plot?.height ?? 1),
@@ -418,7 +425,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     if (!isCutBand(d.id)) {
       patch.gainDb = d.gain0 - (dy / d.plotH) * 2 * EQ_MAX_GAIN_DB * k;
     }
-    setEq((s) => withBand(s, d.id, patch));
+    setEq((s) => withBand(s, d.id, patch, sampleRate));
   };
 
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -434,14 +441,14 @@ export const EqGraph: React.FC<EqGraphProps> = ({
       return;
     }
     let patch: Record<string, number> | null = null;
-    const band = eq[id];
+    const hz = eqEffectiveHz(eq, id, sampleRate);
     const ratio = e.shiftKey ? KEY_FINE_FREQ_RATIO : KEY_FREQ_RATIO;
     switch (e.code) {
       case "ArrowLeft":
-        patch = { freqHz: band.freqHz / ratio };
+        patch = { freqHz: hz / ratio };
         break;
       case "ArrowRight":
-        patch = { freqHz: band.freqHz * ratio };
+        patch = { freqHz: hz * ratio };
         break;
       case "ArrowUp":
       case "ArrowDown":
@@ -471,7 +478,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     e.preventDefault();
     e.stopPropagation();
     const p = patch;
-    setEq((s) => withBand(s, id, p));
+    setEq((s) => withBand(s, id, p, sampleRate));
   };
 
   // Wheel over a bell or shelf node changes its Q. A native listener, since
@@ -489,7 +496,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
       }
       e.preventDefault();
       const steps = -e.deltaY / 100;
-      setEq((s) => withBand(s, id, { q: s[id].q * Math.pow(Q_STEP_RATIO, steps) }));
+      setEq((s) => withBand(s, id, { q: s[id].q * Math.pow(Q_STEP_RATIO, steps) }, sampleRate));
     };
     box.addEventListener("wheel", onWheel, { passive: false });
     return () => box.removeEventListener("wheel", onWheel);
@@ -509,11 +516,13 @@ export const EqGraph: React.FC<EqGraphProps> = ({
       >
         {EQ_BAND_IDS.map((id) => {
           const band = eq[id];
+          // Where the band acts: above the sample rate's limit the filter uses the limit.
+          const hz = eqEffectiveHz(eq, id, sampleRate);
           const cut = isCutBand(id);
           const gainDb = cut ? 0 : eq[id].gainDb;
           const valueText = cut
-            ? `${formatHz(band.freqHz)}, ${eq[id].slope} dB/oct`
-            : `${formatHz(band.freqHz)}, ${formatDb(gainDb)}, Q ${eq[id].q.toFixed(2)}`;
+            ? `${formatHz(hz)}, ${eq[id].slope} dB/oct`
+            : `${formatHz(hz)}, ${formatDb(gainDb)}, Q ${eq[id].q.toFixed(2)}`;
           return (
             <div
               key={id}
@@ -522,14 +531,14 @@ export const EqGraph: React.FC<EqGraphProps> = ({
               tabIndex={0}
               aria-label={`${EQ_BAND_NAMES[id]} band`}
               aria-valuemin={EQ_MIN_HZ}
-              aria-valuemax={EQ_MAX_HZ}
-              aria-valuenow={Math.round(band.freqHz)}
+              aria-valuemax={Math.round(eqMaxHz(id, sampleRate))}
+              aria-valuenow={Math.round(hz)}
               aria-valuetext={band.on ? valueText : `${valueText}, off`}
               className={`sfx-eq-node ${band.on ? "on" : "off"} ${
                 selected === id ? "selected" : ""
               }`}
               style={{
-                left: `${freqToRatio(band.freqHz) * 100}%`,
+                left: `${freqToRatio(hz) * 100}%`,
                 top: `${gainToRatio(gainDb) * 100}%`,
               }}
               onPointerDown={(e) => onNodePointerDown(e, id)}

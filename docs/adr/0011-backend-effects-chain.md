@@ -213,3 +213,16 @@ output / input, the waveform composites, the loop bake), and an e2e test guards 
 Renders decode as views over the response body, not copies. Still full copies: the waveform
 composites of the trim view (the edit placed in the source) and the loop bake, which runs on the
 edit page too; worth trimming if long files stay tight.
+
+## EQ at low sample rates
+
+The chain runs at the source's own sample rate (saves keep it), unlike a DAW, which resamples a
+file to the project rate first. On a low-rate file (8 kHz: Nyquist at 4 kHz) the EQ only has the
+band below Nyquist. Decided (2026-12-02): keep the native rate and make the UI honest, rather
+than processing at a fixed 48 kHz (which would change every output's rate for an edge case).
+The graph's curves stop at Nyquist and the area above is dimmed (a digital filter's response
+repeats there, so drawing it showed images of a bell). Band frequencies are limited to where the
+filters act, the same limits the backend applies: 45% of the sample rate for the tone bands,
+48% / 49% for the high- / low-pass (`eqMaxHz` in `web/src/editor/audio/eq.ts`, mirroring
+`backend/fx/dsp.py`). Nodes, pills and readouts show that frequency, and edits stop at it. Not
+addressed: the RBJ designs cramp near Nyquist (a bell narrows and skews close to it).
