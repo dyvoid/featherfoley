@@ -18,6 +18,10 @@ from . import dsp, pitch
 
 ModuleInfo = dict[str, float]
 
+#: The module picker's categories, in the order it shows them. Every module names
+#: one; add a category here when none fits, and the picker needs no change.
+CATEGORIES: tuple[str, ...] = ("Level", "Dynamics", "Tone", "Shape", "Cleanup", "Creative")
+
 
 @dataclass(frozen=True)
 class Processed:
@@ -60,9 +64,15 @@ class ModuleDef:
     description: str
     params: type[Params]
     process: Callable[[dsp.Audio, int, Any], Processed]
+    #: One of CATEGORIES: where the module picker files it.
+    category: str
     changes_length: bool = False
     #: migrations[v] turns version-v params into version v+1 params.
     migrations: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.category not in CATEGORIES:
+            raise ValueError(f"{self.kind}: unknown category {self.category!r}")
 
     def parse_params(self, version: int, raw: dict[str, Any]) -> Params:
         if version > self.version or version < 1:
@@ -81,6 +91,7 @@ class ModuleDef:
             "version": self.version,
             "label": self.label,
             "description": self.description,
+            "category": self.category,
             "changes_length": self.changes_length,
             "params": self.params.model_json_schema(),
         }
@@ -365,7 +376,9 @@ def _eq(x: dsp.Audio, sr: int, p: EqParams) -> Processed:
 MODULES: dict[str, ModuleDef] = {
     m.kind: m
     for m in [
-        ModuleDef("gain", 1, "Gain", "Raise or lower the level.", GainParams, _gain),
+        ModuleDef(
+            "gain", 1, "Gain", "Raise or lower the level.", GainParams, _gain, category="Level"
+        ),
         ModuleDef(
             "normalize",
             1,
@@ -373,6 +386,7 @@ MODULES: dict[str, ModuleDef] = {
             "Scale so the highest peak lands on a target level.",
             NormalizeParams,
             _normalize,
+            category="Level",
         ),
         ModuleDef(
             "clipper",
@@ -381,11 +395,26 @@ MODULES: dict[str, ModuleDef] = {
             "Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).",
             ClipperParams,
             _clipper,
+            category="Dynamics",
         ),
         ModuleDef(
-            "fades", 1, "Fades", "Fade in at the start, out at the end.", FadesParams, _fades
+            "fades",
+            1,
+            "Fades",
+            "Fade in at the start, out at the end.",
+            FadesParams,
+            _fades,
+            category="Shape",
         ),
-        ModuleDef("reverse", 1, "Reverse", "Play the sound backwards.", NoParams, _reverse),
+        ModuleDef(
+            "reverse",
+            1,
+            "Reverse",
+            "Play the sound backwards.",
+            NoParams,
+            _reverse,
+            category="Shape",
+        ),
         ModuleDef(
             "utility",
             1,
@@ -393,8 +422,17 @@ MODULES: dict[str, ModuleDef] = {
             "DC offset, polarity, channel swap and stereo width (0% is mono).",
             UtilityParams,
             _utility,
+            category="Shape",
         ),
-        ModuleDef("eq", 1, "EQ", "Five-band equalizer: cuts, shelves and bells.", EqParams, _eq),
+        ModuleDef(
+            "eq",
+            1,
+            "EQ",
+            "Five-band equalizer: cuts, shelves and bells.",
+            EqParams,
+            _eq,
+            category="Tone",
+        ),
         ModuleDef(
             "pitch",
             1,
@@ -402,6 +440,7 @@ MODULES: dict[str, ModuleDef] = {
             "Shift the pitch without changing the length.",
             PitchParams,
             _pitch,
+            category="Creative",
         ),
     ]
 }
@@ -409,4 +448,4 @@ MODULES: dict[str, ModuleDef] = {
 
 def describe_registry() -> dict[str, Any]:
     """Every module's type, version and parameter schema, as GET /api/fx/modules returns it."""
-    return {"modules": [m.describe() for m in MODULES.values()]}
+    return {"categories": list(CATEGORIES), "modules": [m.describe() for m in MODULES.values()]}

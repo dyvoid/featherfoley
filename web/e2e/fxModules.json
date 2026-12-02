@@ -1,10 +1,19 @@
 {
+  "categories": [
+    "Level",
+    "Dynamics",
+    "Tone",
+    "Shape",
+    "Cleanup",
+    "Creative"
+  ],
   "modules": [
     {
       "type": "gain",
       "version": 1,
       "label": "Gain",
       "description": "Raise or lower the level.",
+      "category": "Level",
       "changes_length": false,
       "params": {
         "additionalProperties": false,
@@ -30,6 +39,7 @@
       "version": 1,
       "label": "Normalize",
       "description": "Scale so the highest peak lands on a target level.",
+      "category": "Level",
       "changes_length": false,
       "params": {
         "additionalProperties": false,
@@ -61,6 +71,7 @@
       "version": 1,
       "label": "Clipper",
       "description": "Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).",
+      "category": "Dynamics",
       "changes_length": false,
       "params": {
         "additionalProperties": false,
@@ -103,6 +114,7 @@
       "version": 1,
       "label": "Fades",
       "description": "Fade in at the start, out at the end.",
+      "category": "Shape",
       "changes_length": false,
       "params": {
         "additionalProperties": false,
@@ -155,6 +167,7 @@
       "version": 1,
       "label": "Reverse",
       "description": "Play the sound backwards.",
+      "category": "Shape",
       "changes_length": false,
       "params": {
         "additionalProperties": false,
@@ -168,6 +181,7 @@
       "version": 1,
       "label": "Utility",
       "description": "DC offset, polarity, channel swap and stereo width (0% is mono).",
+      "category": "Shape",
       "changes_length": false,
       "params": {
         "additionalProperties": false,
@@ -217,6 +231,7 @@
       "version": 1,
       "label": "EQ",
       "description": "Five-band equalizer: cuts, shelves and bells.",
+      "category": "Tone",
       "changes_length": false,
       "params": {
         "$defs": {
@@ -401,6 +416,7 @@
       "version": 1,
       "label": "Pitch",
       "description": "Shift the pitch without changing the length.",
+      "category": "Creative",
       "changes_length": false,
       "params": {
         "additionalProperties": false,

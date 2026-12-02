@@ -737,3 +737,11 @@ def test_stop_after_renders_through_one_module_from_the_cache() -> None:
     )
     with pytest.raises(ValidationError):
         ChainSpec(modules=mods, stop_after="nope")
+
+
+def test_every_module_has_a_known_category() -> None:
+    from featherfoley.fx.modules import CATEGORIES, describe_registry
+
+    reg = describe_registry()
+    assert reg["categories"] == list(CATEGORIES)
+    assert {m["category"] for m in reg["modules"]} <= set(CATEGORIES)
