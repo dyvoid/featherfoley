@@ -12,14 +12,14 @@ import pytest
 import soundfile as sf
 import torch
 from fastapi.testclient import TestClient
-from sfxsearch.api import create_app
-from sfxsearch.config import Config, LibraryConfig, PathsConfig
-from sfxsearch.embed import ClapEmbedder
-from sfxsearch.ffmpeg import bundled_ffmpeg
-from sfxsearch.indexer import run_indexer
-from sfxsearch.mcp_server import create_mcp_server
-from sfxsearch.scan import compute_file_id
-from sfxsearch.store import SfxStore
+from featherfoley.api import create_app
+from featherfoley.config import Config, LibraryConfig, PathsConfig
+from featherfoley.embed import ClapEmbedder
+from featherfoley.ffmpeg import bundled_ffmpeg
+from featherfoley.indexer import run_indexer
+from featherfoley.mcp_server import create_mcp_server
+from featherfoley.scan import compute_file_id
+from featherfoley.store import SfxStore
 
 from .conftest import FakeEmbedder, write_sine_wav
 

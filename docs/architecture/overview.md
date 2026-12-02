@@ -2,7 +2,7 @@
 
 ## What this is
 
-`sfx-search` indexes local sound-effects libraries (30-100 GB of mixed audio formats and inconsistent metadata) so they can be searched offline by natural-language description, metadata keywords, acoustic filters, or reference audio similarity. It exposes search through a CLI, a FastAPI HTTP backend + React web UI, and an MCP server.
+FeatherFoley indexes local sound-effects libraries (30-100 GB of mixed audio formats and inconsistent metadata) so they can be searched offline by natural-language description, metadata keywords, acoustic filters, or reference audio similarity. It exposes search through a CLI, a FastAPI HTTP backend + React web UI, and an MCP server.
 
 ## Shape
 
@@ -50,15 +50,15 @@
 
 ## Data / control flow
 
-1. **Indexing:** `sfxsearch index` scans roots -> diffs manifest -> queues changed files -> CPU workers decode PCM + extract tags/features -> GPU batches 32 audio windows through CLAP -> commits every 200 files to LanceDB.
+1. **Indexing:** `featherfoley index` scans roots -> diffs manifest -> queues changed files -> CPU workers decode PCM + extract tags/features -> GPU batches 32 audio windows through CLAP -> commits every 200 files to LanceDB.
 2. **Text Search:** Query string -> parse inline filters -> `embed_text` (LRU cached) -> parallel LanceDB chunk vector search + `files` BM25 FTS search with pre-filtering -> group chunks by `file_id` (keep max score + `start_s`) -> RRF merge -> join `user_data` -> return ranked hits.
 3. **Auditioning:** UI renders results list -> user presses Space or clicks row -> browser requests `/api/audio/{file_id}` with HTTP `Range` starting at `best_offset_s` -> API streams native file or cached ffmpeg transcode.
 
 ## Stack structure
 
 ```
-sfx-search/
-  backend/            Python package `sfxsearch` (managed via uv, pyproject.toml)
+featherfoley/
+  backend/            Python package `featherfoley` (managed via uv, pyproject.toml)
     cli.py            Typer CLI entry points
     config.py         Pydantic settings loaded from config.toml
     scan.py           Recursive walker + manifest diffing

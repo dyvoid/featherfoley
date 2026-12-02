@@ -1,4 +1,4 @@
-# Git Strategy for sfx-search
+# Git Strategy for FeatherFoley
 
 ## Core Approach: Trunk-Based Development
 

@@ -1,4 +1,4 @@
-"""MCP server exposing sfx-search tools over stdio and local HTTP transports."""
+"""MCP server exposing FeatherFoley tools over stdio and local HTTP transports."""
 
 from __future__ import annotations
 
@@ -45,8 +45,8 @@ def create_mcp_server(
     engine = SearchEngine(config=cfg, store=st, embedder=embedder)
 
     mcp = MCPServer(
-        name="sfx-search",
-        title="SFX Search MCP Server",
+        name="FeatherFoley",
+        title="FeatherFoley MCP Server",
         description="Semantic and hybrid keyword search over a local sound-effects library.",
         version="0.1.0",
     )

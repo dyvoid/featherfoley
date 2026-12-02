@@ -18,7 +18,7 @@ Decoding for the indexer, the effects chain's source decode, streaming transcode
 environment by `imageio-ffmpeg` ([ADR 0012](adr/0012-bundled-ffmpeg.md)); `[paths] ffmpeg` in
 `config.toml` overrides it. Probing runs in-process (soundfile + tinytag); ffprobe is used only
 when `[paths] ffprobe` names one.
-- Probe: `uv run python -c "from sfxsearch.ffmpeg import resolve_ffmpeg; print(resolve_ffmpeg())"`.
+- Probe: `uv run python -c "from featherfoley.ffmpeg import resolve_ffmpeg; print(resolve_ffmpeg())"`.
 - Fallback: none needed once `uv sync` ran; without the Python environment, see `uv` above.
 
 ## CUDA GPU

@@ -3,7 +3,7 @@ setlocal EnableExtensions
 
 cd /d "%~dp0"
 
-echo [sfx-search] Checking prerequisites...
+echo [FeatherFoley] Checking prerequisites...
 where uv >nul 2>nul
 if errorlevel 1 (
     echo [ERROR] 'uv' was not found on PATH. Install it from https://docs.astral.sh/uv/
@@ -20,12 +20,12 @@ if errorlevel 1 (
 
 if not exist "config.toml" (
     if exist "config.example.toml" (
-        echo [sfx-search] Creating config.toml from config.example.toml...
+        echo [FeatherFoley] Creating config.toml from config.example.toml...
         copy /Y "config.example.toml" "config.toml" >nul
     )
 )
 
-echo [sfx-search] Syncing Python environment via uv...
+echo [FeatherFoley] Syncing Python environment via uv...
 call uv sync
 if errorlevel 1 (
     echo [ERROR] 'uv sync' failed.
@@ -33,7 +33,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [sfx-search] Installing and building Web UI...
+echo [FeatherFoley] Installing and building Web UI...
 pushd web
 call npm install --no-audit --no-fund
 if errorlevel 1 (
@@ -51,5 +51,5 @@ if errorlevel 1 (
 )
 popd
 
-echo [sfx-search] Starting server at http://127.0.0.1:8765 ...
-call uv run sfxsearch serve --open %*
+echo [FeatherFoley] Starting server at http://127.0.0.1:8765 ...
+call uv run featherfoley serve --open %*

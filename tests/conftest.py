@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import soundfile as sf
-from sfxsearch.embed import (
+from featherfoley.embed import (
     EmbeddedFileResult,
     compute_mean_file_vec,
     l2_normalize,

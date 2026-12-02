@@ -9,34 +9,34 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from pydantic import ValidationError
-from sfxsearch.config import (
+from featherfoley.config import (
     Config,
     IndexingConfig,
     LibraryConfig,
     PathsConfig,
     SearchConfig,
 )
-from sfxsearch.embed import slice_audio_windows
-from sfxsearch.eval.harness import (
+from featherfoley.embed import slice_audio_windows
+from featherfoley.eval.harness import (
     EvalQuery,
     evaluate_queries,
 )
-from sfxsearch.features import (
+from featherfoley.features import (
     compute_loop_score,
     extract_features,
 )
-from sfxsearch.indexer import run_indexer
-from sfxsearch.metadata import extract_metadata, parse_wav_chunks, tokenize_identifier
-from sfxsearch.scan import (
+from featherfoley.indexer import run_indexer
+from featherfoley.metadata import extract_metadata, parse_wav_chunks, tokenize_identifier
+from featherfoley.scan import (
     ScannedFile,
     compute_file_id,
     normalize_path,
     to_os_path,
     walk_roots,
 )
-from sfxsearch.search import SearchEngine
-from sfxsearch.store import ChunkRecord, ModelMismatchError, SearchFilters, SfxStore
+from featherfoley.search import SearchEngine
+from featherfoley.store import ChunkRecord, ModelMismatchError, SearchFilters, SfxStore
+from pydantic import ValidationError
 
 from .conftest import FakeEmbedder, append_bwf_and_ixml_chunks, write_sine_wav
 
@@ -351,7 +351,7 @@ def test_folder_filter_and_folder_index(tmp_path: Path) -> None:
 
 
 def test_parse_query_phrases_exclusions_and_filters() -> None:
-    from sfxsearch.search import parse_query
+    from featherfoley.search import parse_query
 
     # Quoted phrases are masked before operator extraction: "-" and "dur:"
     # inside quotes must not become exclusion terms or filters.
@@ -377,7 +377,7 @@ def test_parse_query_phrases_exclusions_and_filters() -> None:
 
 
 def test_reciprocal_rank_fusion_ordering_and_weights() -> None:
-    from sfxsearch.search import reciprocal_rank_fusion
+    from featherfoley.search import reciprocal_rank_fusion
 
     # Doc "b" ranks #1 in both lists and must win outright.
     fused = reciprocal_rank_fusion(["a", "b", "c"], ["b", "d", "a"], rrf_k=60)
@@ -449,7 +449,7 @@ def test_tokenize_identifier_keeps_non_ascii_letters() -> None:
 
 
 def test_parse_query_open_ended_duration() -> None:
-    from sfxsearch.search import parse_query
+    from featherfoley.search import parse_query
 
     p = parse_query("rain dur:5-")
     assert p.filters.min_duration == 5.0
@@ -471,7 +471,7 @@ def test_config_rejects_invalid_search_and_embedding_values() -> None:
         Config.model_validate({"embedding": {"hop_s": 0}})
     with pytest.raises(ValidationError):
         Config.model_validate({"server": {"port": 70000}})
-    from sfxsearch.config import load_config
+    from featherfoley.config import load_config
 
     assert load_config("config.example.toml").search.rrf_k == 60
 
@@ -548,7 +548,7 @@ def test_tokenize_identifier_normalizes_and_folds_accents() -> None:
 
 
 def test_parse_query_open_ended_duration_with_punctuation() -> None:
-    from sfxsearch.search import parse_query
+    from featherfoley.search import parse_query
 
     p = parse_query("rain (dur:5-10)")
     assert (p.filters.min_duration, p.filters.max_duration) == (5.0, 10.0)
@@ -587,7 +587,7 @@ def test_indexer_empty_existing_root_keeps_files(tmp_path: Path) -> None:
 def test_indexer_walk_error_protects_only_that_subtree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import sfxsearch.indexer as indexer_mod
+    import featherfoley.indexer as indexer_mod
 
     lib_root = tmp_path / "library"
     write_sine_wav(lib_root / "locked" / "a.wav", freq_hz=200.0, duration_s=1.0)
@@ -632,7 +632,7 @@ def test_tokenize_fold_only_latin_diacritics() -> None:
 
 
 def test_is_protected_prefix_walk() -> None:
-    from sfxsearch.indexer import _is_protected
+    from featherfoley.indexer import _is_protected
 
     prefixes = {f"d:/lib/dir{i}" for i in range(500)} | {
         "d:",
@@ -653,7 +653,7 @@ def test_is_protected_prefix_walk() -> None:
 
 
 def test_arch_supported_matches_cubin_and_ptx_rules() -> None:
-    from sfxsearch.embed import _arch_supported
+    from featherfoley.embed import _arch_supported
 
     cu130 = ["sm_75", "sm_80", "sm_86", "sm_90", "sm_100", "sm_120"]
     assert not _arch_supported((6, 1), cu130)  # GTX 10xx (Pascal)
@@ -668,7 +668,7 @@ def test_resolve_device_falls_back_to_cpu_when_cuda_cannot_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import torch
-    from sfxsearch import embed
+    from featherfoley import embed
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _i=0: (6, 1))
