@@ -41,6 +41,8 @@ export interface SplitOverlay {
   segments: SplitSegment[];
   cuts: SplitCut[];
   activeSegment: number;
+  /** Per piece: false when it is left out of the output (dimmed like the pauses). */
+  included?: boolean[];
 }
 
 export interface EditorWaveformHandle {
@@ -819,6 +821,16 @@ export const EditorWaveform = React.forwardRef<
             }
             prev = Math.max(prev, seg.end);
           }
+          // Pieces left out of the output are dimmed the same way.
+          st.split.segments.forEach((seg, i) => {
+            if (st.split?.included?.[i] === false) {
+              const x0 = Math.max(0, sampleToPx(seg.start));
+              const x1 = Math.min(w, sampleToPx(seg.end));
+              if (x1 > x0) {
+                g.fillRect(x0, 0, x1 - x0, wh);
+              }
+            }
+          });
           for (const c of st.split.cuts) {
             const x = Math.round(sampleToPx(c.at)) + 0.5;
             if (x < 0 || x > w) {
