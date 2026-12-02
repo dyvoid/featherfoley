@@ -47,6 +47,8 @@ import {
 } from "./audio/fxClient";
 import { detectSilenceTrimMs, measureSignalStats, SignalStats } from "./audio/levels";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
+import { CompressorCard } from "./chain/cards/CompressorCard";
+import { compressorSettings, useCompressorTrace } from "./chain/compressor";
 import { summarizeChain } from "./chain/describe";
 import { eqParamsFromSpec, eqSpecFromParams } from "./chain/eqParams";
 import {
@@ -885,6 +887,27 @@ export const StudioView: React.FC<StudioViewProps> = ({
       : null;
   const viewFades =
     moduleOnWave && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
+  // A viewed Compressor draws its gain reduction over the waveform, following its knobs at once
+  // (the same trace its card's meter reads, ADR 0017).
+  const viewedCompressor =
+    moduleOnWave && viewedModule?.type === "compressor" && viewedModule.enabled ? viewedModule : null;
+  const viewCompTrace = useCompressorTrace(
+    viewedCompressor && moduleView ? moduleView.input : null,
+    sampleRate,
+    viewedCompressor ? compressorSettings(viewedCompressor) : null
+  );
+  const viewReduction = useMemo(
+    () =>
+      viewCompTrace && moduleView
+        ? { db: viewCompTrace.gainDb, hop: viewCompTrace.hop, offset: moduleView.region[0] }
+        : null,
+    [viewCompTrace, moduleView]
+  );
+  // The trimmed source, for a module card's input when its own input is not loaded.
+  const regionInput = useMemo(
+    () => sourceChannels?.map((ch) => ch.subarray(cropStartSamples, cropEndSamples)) ?? null,
+    [sourceChannels, cropStartSamples, cropEndSamples]
+  );
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
   // re-registers the handler build on the newest position, not a stale one.
@@ -3002,6 +3025,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               channels={crop ? viewChannels ?? trimViewChannels : processedChannels}
               ghost={crop ? viewGhost : null}
               clipLevel={crop ? viewClipLevel : null}
+              reduction={crop ? viewReduction : null}
               sampleRate={sampleRate}
               loop={crop ? cropMarkers : loopStage ? loopRegionMarkers : null}
               activeMarker={activeMarker}
@@ -3232,6 +3256,53 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "Ctrl+S", label: "Save" },
         ];
 
+  /** A module card the Studio builds itself, as it owns the sound and the playhead they show. */
+  const moduleCardBody = (m: ChainModule): React.ReactNode | null =>
+    eqCardBody(m) ?? compressorCardBody(m);
+
+  /** The Compressor's card, with the sound reaching it and the playhead for its live readouts. */
+  const compressorCardBody = (m: ChainModule): React.ReactNode | null => {
+    const def = moduleDefs?.find((d) => d.type === m.type);
+    if (m.type !== "compressor" || !def) {
+      return null;
+    }
+    const at = doc.modules.findIndex((x) => x.id === m.id);
+    const flips = (mods: ChainModule[]) =>
+      mods.filter((x) => x.enabled && x.type === "reverse").length % 2 === 1;
+    // Its real input when it is the viewed module, or the trimmed source when nothing before it
+    // is on. Otherwise its input is not known here, and the card says to select it.
+    const viewed = moduleViewActive && moduleView?.id === m.id ? moduleView : null;
+    const first = doc.modules.slice(0, at).every((x) => !x.enabled);
+    const reversed = viewed ? flips(doc.modules.slice(at + 1)) : flips(doc.modules);
+    // The playhead in the input's frames: the viewed input covers the region it was rendered
+    // for, which lags the trim markers while a new trim renders.
+    const position = viewed
+      ? () => {
+          const p = eqInputPosition(reversed, false);
+          return p === null ? null : p - viewed.region[0];
+        }
+      : () => eqInputPosition(reversed, true);
+    return (
+      <CompressorCard
+        def={def}
+        module={m}
+        onChange={(params, key) =>
+          dispatchChain({ kind: "params", id: m.id, params }, `params:${m.id}:${key}`)
+        }
+        info={renderInfo[m.id]}
+        channels={processedChannels?.length ?? 1}
+        inputSeconds={(cropEndSamples - cropStartSamples) / Math.max(1, sampleRate)}
+        live={{
+          input: viewed ? viewed.input : first ? regionInput : null,
+          hint: selectedModule === m.id ? undefined : "Select the Compressor to measure the sound reaching it.",
+          sampleRate,
+          position,
+          playing: isPlaying,
+        }}
+      />
+    );
+  };
+
   /** The EQ module's card body: the graph and band editor, on that module's parameters. */
   const eqCardBody = (m: ChainModule): React.ReactNode | null => {
     if (m.type !== "eq") {
@@ -3346,7 +3417,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 onSelect={setSelectedModule}
                 collapsed={collapsedModules}
                 onToggleCollapsed={toggleCollapsed}
-                customBody={eqCardBody}
+                customBody={moduleCardBody}
                 peakDbfs={signalStats.peakDbfs}
                 info={renderInfo}
                 inputSeconds={(cropEndSamples - cropStartSamples) / Math.max(1, sampleRate)}

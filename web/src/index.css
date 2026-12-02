@@ -3702,13 +3702,13 @@ button.ds-check:focus-visible {
   background: var(--surface-panel);
 }
 
-/* Generated cards are as wide as their columns of controls; the EQ card has its own width. */
+/* Cards are as wide as their columns of controls; the EQ card has its own width. */
 .sfx-module-card {
   width: max-content;
   min-width: 150px;
 }
 
-.sfx-module-card.custom {
+.sfx-module-card[data-type="eq"] {
   width: 900px;
 }
 
@@ -3778,7 +3778,7 @@ button.ds-check:focus-visible {
   overflow-y: auto;
 }
 
-.sfx-module-card.custom .sfx-module-card-body {
+.sfx-module-card[data-type="eq"] .sfx-module-card-body {
   padding: var(--space-2);
 }
 
@@ -4284,6 +4284,61 @@ button.ds-check:focus-visible {
   stroke: var(--accent-1-400);
   stroke-width: 2;
   stroke-linejoin: round;
+}
+
+/* The Compressor's card: transfer curve, the sound's level on it, and its gain reduction. */
+.sfx-comp-curve {
+  width: 144px;
+  height: 144px;
+}
+
+.sfx-graph-knee-zone {
+  fill: var(--accent-1-muted-bg);
+  opacity: 0.5;
+}
+
+/* The sound's level is live signal: hollow at its loudest moment, filled while playing. */
+.sfx-graph-level-dot {
+  fill: var(--surface-sunken);
+  stroke: var(--accent-2-400);
+  stroke-width: 2;
+}
+
+.sfx-graph-level-dot.now {
+  fill: var(--accent-2-400);
+}
+
+.sfx-comp-meter {
+  width: 144px;
+}
+
+.sfx-comp-meter .ds-progress-label {
+  white-space: nowrap;
+}
+
+.sfx-comp-meter-value {
+  /* Fixed width: the card keeps its size as the value changes. */
+  display: inline-block;
+  width: 8ch;
+  color: var(--text-primary);
+  text-align: right;
+}
+
+/* The kit's progress bar; reduction is processing, so it takes the processing accent. */
+.sfx-comp-meter-fill {
+  background: var(--accent-1-400);
+}
+
+.sfx-comp-side {
+  align-items: flex-start;
+}
+
+.sfx-comp-hint {
+  width: 144px;
+}
+
+.sfx-comp-makeup {
+  min-height: 24px;
 }
 
 .sfx-curve-icon {

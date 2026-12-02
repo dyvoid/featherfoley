@@ -73,7 +73,19 @@ interface EditorWaveformProps {
   /** The sound before the selected module, same length: drawn faintly behind the wave where
    * it reaches beyond the shown sound (the module view). */
   ghost?: Float32Array[] | null;
+  /** A dynamics module's gain reduction (dB, <= 0) every `hop` samples from `offset`: drawn
+   * as a line hanging from the top, 0 dB at the edge and REDUCTION_RANGE_DB at mid-height. */
+  reduction?: ReductionTrace | null;
 }
+
+export interface ReductionTrace {
+  db: Float32Array;
+  hop: number;
+  offset: number;
+}
+
+/** The reduction line's scale: this many dB of reduction reach the middle of the waveform. */
+export const REDUCTION_RANGE_DB = 24;
 
 const OVERVIEW_BUCKETS = 4096;
 const MIN_VIEW_SAMPLES = 256;
@@ -371,10 +383,18 @@ export const EditorWaveform = React.forwardRef<
       onAddCut,
       clipLevel = null,
       ghost = null,
+      reduction = null,
     },
     ref
   ) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const reductionCols = useRef<{
+      r: ReductionTrace;
+      start: number;
+      end: number;
+      w: number;
+      cols: Float32Array;
+    } | null>(null);
 
     const stateRef = useRef<{
       channels: Float32Array[];
@@ -386,6 +406,7 @@ export const EditorWaveform = React.forwardRef<
       loop: LoopMarkers | null;
       split: SplitOverlay | null;
       clipLevel: number | null;
+      reduction: ReductionTrace | null;
       ghost: Float32Array[] | null;
       ghostOverview: { mins: Float32Array[]; maxs: Float32Array[] } | null;
       ghostCache: PeakCache | null;
@@ -410,6 +431,7 @@ export const EditorWaveform = React.forwardRef<
       loop: null,
       split: null,
       clipLevel: null,
+      reduction: null,
       ghost: null,
       ghostOverview: null,
       ghostCache: null,
@@ -807,6 +829,64 @@ export const EditorWaveform = React.forwardRef<
               g.fillRect(x, midY + amp - 1, 1, 3);
             }
           }
+        }
+
+        if (st.reduction) {
+          // Gain reduction is processing: the fades' accent, hanging from the top edge.
+          const r = st.reduction;
+          const scale = wh / 2 / REDUCTION_RANGE_DB;
+          // The most reduction per pixel column, kept while the trace and the view stay (the
+          // playhead redraws every frame during playback).
+          const c = reductionCols.current;
+          let cols = c?.r === r && c.start === st.viewStart && c.end === st.viewEnd && c.w === w ? c.cols : null;
+          if (!cols) {
+            cols = new Float32Array(Math.ceil(w)).fill(NaN);
+            for (let x = 0; x < cols.length; x++) {
+              const a = Math.floor((pxToSample(x) - r.offset) / r.hop);
+              const b = Math.max(a + 1, Math.ceil((pxToSample(x + 1) - r.offset) / r.hop));
+              if (b <= 0 || a >= r.db.length) {
+                continue;
+              }
+              let most = 0;
+              for (let i = Math.max(0, a); i < Math.min(r.db.length, b); i++) {
+                if (r.db[i] < most) {
+                  most = r.db[i];
+                }
+              }
+              cols[x] = most;
+            }
+            reductionCols.current = { r, start: st.viewStart, end: st.viewEnd, w, cols };
+          }
+          g.save();
+          g.strokeStyle = COLORS.fadeLabel;
+          g.lineWidth = 1.5;
+          g.beginPath();
+          let started = false;
+          for (let x = 0; x < cols.length; x++) {
+            const most = cols[x];
+            if (Number.isNaN(most)) {
+              started = false;
+              continue;
+            }
+            const y = 1 + Math.min(REDUCTION_RANGE_DB, -most) * scale;
+            if (started) {
+              g.lineTo(x + 0.5, y);
+            } else {
+              g.moveTo(x + 0.5, y);
+              started = true;
+            }
+          }
+          g.stroke();
+          // Its name and scale, on a pill at the top right so the line can pass under it.
+          g.font = '500 12px "Geist", ui-sans-serif, system-ui, sans-serif';
+          const label = `Gain reduction (top 0 dB, middle -${REDUCTION_RANGE_DB} dB)`;
+          const tw = g.measureText(label).width;
+          const lx = w - tw - 48; // clear of an OUT marker at the end
+          g.fillStyle = COLORS.pillBg;
+          g.fillRect(lx - 6, 8, tw + 12, 20);
+          g.fillStyle = COLORS.fadeLabel;
+          g.fillText(label, lx, 22);
+          g.restore();
         }
 
         if (st.split) {
@@ -1289,6 +1369,12 @@ export const EditorWaveform = React.forwardRef<
     }, [clipLevel, ghost, channels]);
 
     useEffect(() => {
+      // Its own effect: a knob step on a dynamics module only redraws.
+      stateRef.current.reduction = reduction;
+      renderRef.current();
+    }, [reduction]);
+
+    useEffect(() => {
       const st = stateRef.current;
       st.loop = loop;
       st.split = split;
@@ -1362,6 +1448,7 @@ export const EditorWaveform = React.forwardRef<
         className="sfx-editor-wave-canvas"
         data-ghost={ghost ? "true" : undefined}
         data-clip-level={clipLevel ?? undefined}
+        data-reduction={reduction ? "true" : undefined}
         role="img"
         aria-label="Audio editor waveform. Click to seek, scroll to zoom, drag to pan, drag green S and red E markers to adjust loop points."
       />

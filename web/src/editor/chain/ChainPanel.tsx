@@ -368,6 +368,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
             <section
               key={m.id}
               data-module-card={m.id}
+              data-type={m.type}
               aria-label={labelOf(m)}
               className={`sfx-module-card ${selected === m.id ? "selected" : ""} ${
                 isCollapsed ? "collapsed" : ""

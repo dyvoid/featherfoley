@@ -637,29 +637,74 @@ test.describe("Studio chain card sizes", () => {
   });
 });
 
-test.describe("Generated cards", () => {
-  test("P13 a control that does nothing in the current state is hidden until it would act", async ({
-    app,
-  }) => {
+test.describe("Compressor card", () => {
+  test.use({ apiOptions: { audioPauses: true } });
+
+  test("P13 Makeup shows only while Auto makeup is off, and the card keeps its width", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "Compressor");
     const card = moduleCard(app, "Compressor");
     const knob = (name: string) => card.getByRole("button", { name: `${name} value, type to set` });
     await expect(knob("Threshold")).toBeVisible();
     await expect(knob("Ratio")).toContainText("4.0:1");
-    // Auto makeup is on by default, so the manual Makeup knob is not there.
     const auto = card.getByRole("switch", { name: "Auto makeup" });
     await expect(auto).toHaveAttribute("aria-checked", "true");
     await expect(knob("Makeup")).toHaveCount(0);
+    await expect(card.getByText(/^Makeup \+6\.\d dB$/)).toBeVisible();
     const width = (await card.boundingBox())?.width;
     await auto.click();
     await expect(knob("Makeup")).toBeVisible();
-    // The knob's slot was kept, so the card does not change width.
     expect((await card.boundingBox())?.width).toBe(width);
     await setKnob(app, "Compressor", "Makeup", "6");
     await expect(knob("Makeup")).toContainText("6.0 dB");
     await auto.click();
     await expect(knob("Makeup")).toHaveCount(0);
+  });
+
+  test("P13 the curve and the reduction follow the knobs at once, before any render", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Compressor");
+    const card = moduleCard(app, "Compressor");
+    const meter = card.getByRole("meter", { name: "Gain reduction" });
+    // The test tone peaks at -12.3 dBFS: over the default -18 dB threshold.
+    await expect(meter).toHaveAttribute("aria-valuetext", /^-\d+\.\d dB at most$/);
+    const before = Number(await meter.getAttribute("aria-valuenow"));
+    expect(before).toBeGreaterThan(1);
+    // Hold every render: what follows must not wait for one.
+    await app.route("**/api/fx/render**", () => undefined);
+    const curve = card.locator(".sfx-comp-curve polyline");
+    const curveBefore = await curve.getAttribute("points");
+    await setKnob(app, "Compressor", "Threshold", "-36");
+    await expect(curve).not.toHaveAttribute("points", curveBefore ?? "");
+    await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeGreaterThan(before + 3);
+    // At Mix 0% nothing is compressed.
+    await setKnob(app, "Compressor", "Mix", "0");
+    await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
+    await setKnob(app, "Compressor", "Mix", "100");
+    await setKnob(app, "Compressor", "Threshold", "0");
+    await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
+  });
+
+  test("P13 behind another module and not selected, the card does not guess its input", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Gain");
+    await addModule(app, "Compressor");
+    const card = moduleCard(app, "Compressor");
+    const meter = card.getByRole("meter", { name: "Gain reduction" });
+    // Selected: it measures its real input (the Gain's output).
+    await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
+    await moduleRow(app, "Gain").getByRole("button", { name: "Gain", exact: true }).click();
+    await expect(meter).toHaveAttribute("aria-valuetext", "not measured");
+    await expect(card.getByText("Select the Compressor to measure the sound reaching it.")).toBeVisible();
+  });
+
+  test("P14 a viewed Compressor draws its gain reduction over the waveform", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Compressor");
+    const wave = studioShell(app).locator("canvas.sfx-editor-wave-canvas").first();
+    await expect(wave).toHaveAttribute("data-reduction", "true");
+    await moduleRow(app, "Compressor").getByRole("switch", { name: "Compressor on" }).click();
+    await expect(wave).not.toHaveAttribute("data-reduction", "true");
   });
 });
 

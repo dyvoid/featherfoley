@@ -1,7 +1,7 @@
 /**
  * Hand-built cards by module type. A module without one gets cards generated from its
- * schema (ModuleControls), e.g. effects wrapped later; the EQ's card comes from the Studio,
- * which owns its live spectrum.
+ * schema (ModuleControls), e.g. effects wrapped later. The EQ's and the Compressor's cards
+ * come from the Studio, which owns the sound and the playhead they show.
  */
 
 import type React from "react";
