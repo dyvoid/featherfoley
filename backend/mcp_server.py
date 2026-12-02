@@ -134,17 +134,14 @@ def create_mcp_server(
     def find_similar(
         file_id_or_path: str,
         k: int = 20,
-        chunk_idx: int | None = None,
     ) -> str:
         """Find sounds acoustically similar to a reference file_id or file path."""
         hits = engine.find_similar(
             file_id_or_path=file_id_or_path,
             k=k,
-            chunk_idx=chunk_idx,
         )
         payload = {
             "reference": file_id_or_path,
-            "chunk_idx": chunk_idx,
             "count": len(hits),
             "results": [_compact_hit(h) for h in hits],
         }

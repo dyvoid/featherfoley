@@ -167,8 +167,8 @@ Fusion weights and leg depths are config values and are evaluated through the ha
 - Query syntax: plain text. Quoted phrases and `-term` exclusions apply to the keyword leg only. Optional inline filters such as `dur:2-8` and `loop:true` are parsed out before embedding.
 
 ### 5.3 Find similar
-- Input: a `file_id` (optionally with a `chunk_idx`) or an uploaded or dropped reference file.
-- File mode compares `file_vec` against `file_vec`. Chunk mode compares one chunk vector against all chunks and groups by file.
+- Input: a `file_id` or an uploaded or dropped reference file.
+- File mode compares `file_vec` against `file_vec`.
 - An uploaded reference is embedded with the same windowing and mean pooling as indexed files.
 
 ### 5.4 Query embedding cache
@@ -183,7 +183,7 @@ Bind to `127.0.0.1` by default.
 | Method | Path | Purpose |
 |---|---|---|
 | GET/POST | `/api/search` | Query + filters + mode, returns results |
-| GET | `/api/similar/{file_id}` | Find similar (`chunk` query param optional) |
+| GET | `/api/similar/{file_id}` | Find similar to a whole file |
 | POST | `/api/similar/upload` | Find similar from an uploaded reference file |
 | GET | `/api/files/{file_id}` | Full metadata for one file |
 | GET | `/api/audio/{file_id}` | Audio stream with HTTP Range support |
@@ -207,7 +207,7 @@ Single-page app focused on speed of auditioning.
 - **Search bar** (always hybrid; the mode stays an API/CLI/MCP/eval parameter) with a collapsible filter panel (duration, loudness, format, folder, favorites, loop score).
 - **Results list**: file name, folder path, duration, format, score breakdown on hover, a mini waveform, and a marker showing the best-matching moment.
 - **Playback**: one-click play on a row, starts at the best-chunk offset by default (toggle to start from 0). Arrow keys move between results, Space plays/pauses, Enter opens the detail panel. Only one sound plays at a time. Optional loop toggle.
-- **Detail panel**: full waveform (wavesurfer.js) with click-to-seek and region selection, full metadata and raw tags, user tags and notes, "Find similar" for the whole file or the selected region's chunk, "Reveal in folder", "Copy path".
+- **Detail panel**: full waveform (wavesurfer.js) with click-to-seek (the best-matching region stays where the search found it), full metadata and raw tags, user tags and notes, "Find similar" for the whole file, "Reveal in folder", "Copy path".
 - **Find similar from file**: drag-and-drop a reference audio file anywhere in the window.
 - **Favorites and tags**: toggle favorite from the list, filter by favorites and by user tag.
 - **Query history** (local storage) and the last used filters.

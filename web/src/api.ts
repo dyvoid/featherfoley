@@ -58,13 +58,9 @@ export async function searchSounds(
 
 export async function findSimilarById(
   fileId: string,
-  chunkIdx?: number,
   k: number = 30
 ): Promise<SearchHit[]> {
   const params = new URLSearchParams({ k: String(k) });
-  if (chunkIdx !== undefined) {
-    params.set("chunk", String(chunkIdx));
-  }
   const res = await fetch(`/api/similar/${encodeURIComponent(fileId)}?${params}`);
   if (!res.ok) {
     throw new Error(`Find similar failed: ${res.statusText}`);

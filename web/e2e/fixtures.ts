@@ -350,7 +350,6 @@ export class MockApi {
         embedding_model: "laion/larger_clap_general",
         status: "ok",
         error: null,
-        chunks: [{ chunk_idx: 0, start_s: 0, end_s: 2 }],
       };
       return json(detail);
     }

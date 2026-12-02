@@ -12,7 +12,6 @@ interface MiniWaveformProps {
   isPlaying: boolean;
   onSeek: (timeS: number) => void;
   height?: number;
-  selectedChunkRange?: { startS: number; endS: number } | null;
 }
 
 const peaksCache = new Map<string, number[]>();
@@ -71,7 +70,6 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
   isPlaying,
   onSeek,
   height = 36,
-  selectedChunkRange = null,
 }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -211,24 +209,19 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     } = colors;
 
     const safeDur = Math.max(0.01, durationS);
-    const activeRange = selectedChunkRange || {
-      startS: bestOffsetS,
-      endS: bestEndS,
-    };
-    const windowLen = Math.max(0, activeRange.endS - activeRange.startS);
-    // Browsing and keyword-only hits have no matched window: nothing to highlight,
-    // unless a chunk was picked by hand (the inspector).
+    const windowLen = Math.max(0, bestEndS - bestOffsetS);
+    // Browsing and keyword-only hits have no matched window: nothing to highlight.
     const hasSubWindow =
-      (hasMatch || selectedChunkRange !== null) &&
+      hasMatch &&
       safeDur > 12.5 &&
-      (activeRange.startS > 0.5 || (windowLen > 0 && windowLen < safeDur * 0.85));
+      (bestOffsetS > 0.5 || (windowLen > 0 && windowLen < safeDur * 0.85));
     const markerStartRatio = Math.min(
       1,
-      Math.max(0, activeRange.startS / safeDur)
+      Math.max(0, bestOffsetS / safeDur)
     );
     const markerEndRatio = Math.min(
       1,
-      Math.max(markerStartRatio, activeRange.endS / safeDur)
+      Math.max(markerStartRatio, bestEndS / safeDur)
     );
     const midY = h / 2;
 
@@ -306,7 +299,6 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     hoverRatio,
     canvasWidth,
     height,
-    selectedChunkRange,
   ]);
 
   const ratioFromClientX = (

@@ -451,7 +451,6 @@ class SearchEngine:
         self,
         file_id_or_path: str,
         k: int | None = None,
-        chunk_idx: int | None = None,
         filters: SearchFilters | None = None,
         exclude_self: bool = True,
     ) -> list[SearchHit]:
@@ -466,23 +465,6 @@ class SearchEngine:
                     f"(status={ref_row.get('status')}): {file_id_or_path}"
                 )
             ref_file_id = str(ref_row["file_id"])
-            if chunk_idx is not None:
-                chunks = self.store.get_chunks_for_file(ref_file_id, include_vec=True)
-                target_chunk = next((c for c in chunks if int(c["chunk_idx"]) == chunk_idx), None)
-                if target_chunk is None:
-                    if chunks:
-                        raise ValueError(
-                            f"chunk_idx={chunk_idx} not found for file_id={ref_file_id}"
-                        )
-                    raise ValueError(f"No chunks found for file_id={ref_file_id}")
-                q_vec = np.asarray(target_chunk["vec"], dtype=np.float32)
-                return self._similar_by_chunk_vec(
-                    q_vec=q_vec,
-                    top_k=top_k,
-                    filters=filters,
-                    exclude_file_id=ref_file_id if exclude_self else None,
-                )
-
             q_vec = np.asarray(ref_row["file_vec"], dtype=np.float32)
             return self._similar_by_file_vec(
                 q_vec=q_vec,
@@ -553,61 +535,6 @@ class SearchEngine:
                     bm25_score=None,
                     rrf_score=sim,
                     has_match=False,
-                )
-            )
-        return hits
-
-    def _similar_by_chunk_vec(
-        self,
-        q_vec: npt.NDArray[np.float32],
-        top_k: int,
-        filters: SearchFilters | None = None,
-        exclude_file_id: str | None = None,
-    ) -> list[SearchHit]:
-        eligible_ids = self.store.get_eligible_file_ids(filters)
-        raw_chunks = self.store.search_chunks_knn(
-            query_vec=q_vec,
-            limit=max(self.config.search.vector_candidates, top_k * 5),
-            eligible_file_ids=eligible_ids,
-        )
-        best_by_file: dict[str, tuple[float, float, float, int]] = {}
-        for row in raw_chunks:
-            fid = str(row["file_id"])
-            if exclude_file_id and fid == exclude_file_id:
-                continue
-            dist = float(row.get("_distance", 1.0))
-            sim = float(1.0 - dist)
-            start_s = float(row.get("start_s", 0.0))
-            end_s = float(row.get("end_s", start_s + self.config.embedding.window_s))
-            c_idx = int(row.get("chunk_idx", 0))
-            prev = best_by_file.get(fid)
-            if prev is None or sim > prev[0]:
-                best_by_file[fid] = (sim, start_s, end_s, c_idx)
-
-        ranked = sorted(best_by_file.items(), key=lambda kv: kv[1][0], reverse=True)[:top_k]
-        if not ranked:
-            return []
-        fids = [fid for fid, _ in ranked]
-        files_map = self.store.get_files_by_ids(fids)
-        user_map = self.store.get_user_data_map(fids)
-
-        hits: list[SearchHit] = []
-        for fid, (sim, start_s, end_s, c_idx) in ranked:
-            f_row = files_map.get(fid)
-            if f_row is None:
-                continue
-            u_rec = user_map.get(fid, UserDataRecord(file_id=fid))
-            hits.append(
-                self._build_hit(
-                    f_row=f_row,
-                    u_rec=u_rec,
-                    best_offset_s=start_s,
-                    best_end_s=end_s,
-                    best_chunk_idx=c_idx,
-                    clap_score=sim,
-                    bm25_score=None,
-                    rrf_score=sim,
-                    has_match=True,
                 )
             )
         return hits

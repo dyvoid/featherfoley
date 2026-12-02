@@ -249,10 +249,6 @@ def cmd_search(
 def cmd_similar(
     target: Annotated[str, typer.Argument(help="Reference file path or file_id.")],
     k: Annotated[int, typer.Option("-k", "--top-k", help="Number of results to return.")] = 20,
-    chunk: Annotated[
-        int | None,
-        typer.Option("--chunk", help="Optional chunk index for moment similarity."),
-    ] = None,
     as_json: Annotated[
         bool,
         typer.Option("--json", help="Print results as JSON."),
@@ -268,7 +264,7 @@ def cmd_similar(
     engine = SearchEngine(config=cfg, store=store)
 
     try:
-        hits = engine.find_similar(file_id_or_path=target, k=k, chunk_idx=chunk)
+        hits = engine.find_similar(file_id_or_path=target, k=k)
     except (ModelMismatchError, ValueError, FileNotFoundError) as exc:
         console.print(f"[bold red]{exc}[/bold red]")
         raise typer.Exit(code=1) from exc

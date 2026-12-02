@@ -280,11 +280,6 @@ def test_hybrid_search_filters_and_similarity(tmp_path: Path) -> None:
     assert not any(h.has_match for h in sim_hits)  # whole files, no segment
     assert all(h.file_id != compute_file_id(w1) for h in sim_hits)
 
-    # Find similar by chunk_idx
-    sim_chunk_hits = engine.find_similar(compute_file_id(w1), k=5, chunk_idx=0)
-    assert len(sim_chunk_hits) == 2
-    assert all(h.has_match for h in sim_chunk_hits)
-
     # Eval harness check
     eq = [
         EvalQuery(
@@ -389,28 +384,6 @@ def test_reciprocal_rank_fusion_ordering_and_weights() -> None:
         ["a", "b"], ["b", "a"], rrf_k=1, vector_weight=1.0, keyword_weight=5.0
     )
     assert fused_kw[0][0] == "b"
-
-
-def test_find_similar_invalid_chunk_idx_raises(tmp_path: Path) -> None:
-    lib_root = tmp_path / "sfx"
-    data_dir = tmp_path / "data"
-
-    w1 = write_sine_wav(lib_root / "a" / "tone_a.wav", freq_hz=200.0, duration_s=1.0)
-    write_sine_wav(lib_root / "b" / "tone_b.wav", freq_hz=400.0, duration_s=1.0)
-
-    cfg = Config(
-        library=LibraryConfig(roots=[str(lib_root)]),
-        paths=PathsConfig(data_dir=str(data_dir)),
-    )
-    store = SfxStore(cfg.db_dir)
-    embedder = FakeEmbedder(embedding_dim=16)
-    run_indexer(config=cfg, store=store, embedder=embedder)
-
-    engine = SearchEngine(config=cfg, store=store, embedder=embedder)
-    fid = compute_file_id(w1)
-
-    with pytest.raises(ValueError, match="chunk_idx"):
-        engine.find_similar(fid, k=5, chunk_idx=999)
 
 
 def test_slice_audio_windows_deterministic_and_last_window_aligned() -> None:

@@ -322,18 +322,53 @@ test("the folder panel opens the same Folders dialog as the top bar", async ({ a
   await expect(foldersModal(app)).toBeVisible();
 });
 
-test.describe("inspector section of a long file", () => {
-  test.use({ apiOptions: { hit: { duration_s: 120, has_match: false, best_offset_s: 0, best_end_s: 10 } } });
+test.describe("inspector waveform of a long file", () => {
+  test.use({ apiOptions: { hit: { duration_s: 120, has_match: true, best_offset_s: 80, best_end_s: 90 } } });
 
-  test("browsing shows no section until one is picked on the waveform", async ({ app }) => {
+  test("a click on the waveform seeks and leaves the match region where it is", async ({ app }) => {
     const panel = app.locator(".sfx-inspector");
-    const similarSection = panel.getByRole("button", { name: "Similar to this section" });
-    await expect(similarSection).toBeDisabled();
-    await expect(panel.locator(".sfx-audition-time")).toHaveText("120.00s");
-    const wave = panel.getByLabel(/Waveform preview/);
-    const box = await wave.boundingBox();
+    await expect(panel.getByRole("button", { name: /Similar to this section/ })).toHaveCount(0);
+    await expect(panel.locator(".sfx-audition-time")).toHaveText("80.0s – 90.0s");
+
+    const canvas = panel.locator("canvas").first();
+    // Alpha of the region's bottom edge line at a fraction of the file: only the match region draws there.
+    const edgeAlpha = (frac: number) =>
+      canvas.evaluate((el, f) => {
+        const c = el as HTMLCanvasElement;
+        const x = Math.floor(f * c.width);
+        return c.getContext("2d")!.getImageData(x, c.height - 1, 1, 1).data[3];
+      }, frac);
+    const matchFrac = 85 / 120;
+    const clickFrac = 0.25;
+    await expect.poll(() => edgeAlpha(matchFrac)).toBeGreaterThan(0);
+    expect(await edgeAlpha(clickFrac)).toBe(0);
+
+    const box = await canvas.boundingBox();
     if (!box) throw new Error("no waveform");
-    await app.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(similarSection).toBeEnabled();
+    await app.mouse.click(box.x + box.width * clickFrac, box.y + box.height / 2);
+
+    // The click seeks (the readout switches to the playhead time) ...
+    await expect(panel.locator(".sfx-audition-time")).toContainText(/^30\.\d\ds \/ 120\.00s$/);
+    // ... and the region neither moves nor appears under the click.
+    await expect.poll(() => edgeAlpha(matchFrac)).toBeGreaterThan(0);
+    expect(await edgeAlpha(clickFrac + 0.03)).toBe(0);
+  });
+
+  test.describe("browsing", () => {
+    test.use({ apiOptions: { hit: { duration_s: 120, has_match: false, best_offset_s: 0, best_end_s: 10 } } });
+
+    test("has no match region and a click does not create one", async ({ app }) => {
+      const panel = app.locator(".sfx-inspector");
+      await expect(panel.locator(".sfx-audition-time")).toHaveText("120.00s");
+      const canvas = panel.locator("canvas").first();
+      const box = await canvas.boundingBox();
+      if (!box) throw new Error("no waveform");
+      await app.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const alpha = await canvas.evaluate((el) => {
+        const c = el as HTMLCanvasElement;
+        return c.getContext("2d")!.getImageData(Math.floor(c.width * 0.8), c.height - 1, 1, 1).data[3];
+      });
+      expect(alpha).toBe(0);
+    });
   });
 });

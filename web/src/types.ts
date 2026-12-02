@@ -44,19 +44,12 @@ export interface SearchHit {
   note: string;
 }
 
-export interface ChunkInfo {
-  chunk_idx: number;
-  start_s: number;
-  end_s: number;
-}
-
 export interface FileDetail extends SearchHit {
   size_bytes: number;
   mtime_ns: number;
   embedding_model: string;
   status: string;
   error: string | null;
-  chunks: ChunkInfo[];
 }
 
 export interface FilterState {
