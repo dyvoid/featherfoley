@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import dsp
+from . import dsp, pitch
 
 ModuleInfo = dict[str, float]
 
@@ -258,6 +258,38 @@ def _utility(x: dsp.Audio, sr: int, p: UtilityParams) -> Processed:
     return Processed(out, info)
 
 
+# ----- Pitch -----
+
+
+class PitchParams(Params):
+    semitones: float = _num(
+        0.0,
+        -24.0,
+        24.0,
+        "Semitones",
+        "st",
+        step=1,
+        tip="Shifts the pitch by this many semitones (12 is an octave) without changing the"
+        " length.",
+    )
+    cents: float = _num(
+        0.0,
+        -100.0,
+        100.0,
+        "Fine",
+        "ct",
+        step=1,
+        tip="Fine pitch in cents (100 cents is a semitone), added to the semitones.",
+    )
+
+
+def _pitch(x: dsp.Audio, sr: int, p: PitchParams) -> Processed:
+    semis = p.semitones + p.cents / 100
+    if abs(semis) < 1e-3:
+        return Processed(x)
+    return Processed(pitch.shift(x, sr, semis))
+
+
 # ----- EQ -----
 
 EQ_MIN_HZ = 20.0
@@ -363,6 +395,14 @@ MODULES: dict[str, ModuleDef] = {
             _utility,
         ),
         ModuleDef("eq", 1, "EQ", "Five-band equalizer: cuts, shelves and bells.", EqParams, _eq),
+        ModuleDef(
+            "pitch",
+            1,
+            "Pitch",
+            "Shift the pitch without changing the length.",
+            PitchParams,
+            _pitch,
+        ),
     ]
 }
 

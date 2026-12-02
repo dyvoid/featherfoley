@@ -7,6 +7,7 @@
 import type React from "react";
 import { ClipperCard, GainCard, NormalizeCard } from "./LevelCards";
 import type { CardProps } from "./params";
+import { PitchCard } from "./PitchCard";
 import { FadesCard, ReverseCard, UtilityCard } from "./ShapeCards";
 
 export type { CardProps } from "./params";
@@ -18,4 +19,5 @@ export const CARDS: Readonly<Record<string, React.FC<CardProps>>> = {
   fades: FadesCard,
   reverse: ReverseCard,
   utility: UtilityCard,
+  pitch: PitchCard,
 };

@@ -232,6 +232,8 @@ def test_clipper_below_knee_is_untouched() -> None:
         ("eq", {"hp": {"slope": 18}}),
         ("eq", {"mid": {"type": "shelf"}}),
         ("reverse", {"amount": 1}),
+        ("pitch", {"semitones": 25.0}),
+        ("pitch", {"cents": -101.0}),
     ],
 )
 def test_bad_params_are_rejected(type_: str, params: dict[str, Any]) -> None:
@@ -271,6 +273,69 @@ def test_region_is_clamped_and_rendered() -> None:
     assert clamp_region((5, 6), 3) == (0, 3)
     x = _noise()
     assert np.array_equal(_render(x, _chain(region=(100, 300))), x[:, 100:300])
+
+
+# ----- Pitch -----
+
+
+def _peak_hz(x: npt.NDArray[np.float32], sr: int) -> float:
+    """The strongest frequency in the middle of channel 0 (zero-padded FFT, 0.1 Hz bins)."""
+    seg = x[0, sr // 2 : sr // 2 + sr].astype(np.float64)
+    n = sr * 10
+    spec = np.abs(np.fft.rfft(seg * np.hanning(seg.size), n))
+    return float(np.argmax(spec) * sr / n)
+
+
+def _harmonics_share(x: npt.NDArray[np.float32], sr: int, f0: float) -> float:
+    """Share of the energy within 1% of f0's first five harmonics: 1.0 is a clean shift."""
+    seg = x[0, sr // 2 : sr // 2 + sr].astype(np.float64)
+    spec = np.abs(np.fft.rfft(seg * np.hanning(seg.size))) ** 2
+    freqs = np.fft.rfftfreq(seg.size, 1 / sr)
+    on = np.zeros(freqs.size, dtype=bool)
+    for k in range(1, 6):
+        on |= np.abs(freqs - f0 * k) < f0 * k * 0.01
+    return float(spec[on].sum()) / float(spec.sum())
+
+
+@pytest.mark.parametrize(("semitones", "cents"), [(12, 0), (-12, 0), (7, 0), (-5, 0), (0, 50)])
+def test_pitch_shifts_and_keeps_the_length(semitones: float, cents: float) -> None:
+    sr = 48_000
+    t = np.arange(sr * 2) / sr
+    tone = sum((0.3 / k) * np.sin(2 * np.pi * 440 * k * t) for k in range(1, 6))
+    x = np.stack([tone, tone]).astype(np.float32)
+    out = _render(x, _chain(_mod("p", "pitch", semitones=semitones, cents=cents)), sr=sr)
+    want = 440 * 2 ** ((semitones + cents / 100) / 12)
+    assert out.shape == x.shape
+    assert abs(_peak_hz(out, sr) - want) < 0.5
+    assert _harmonics_share(out, sr, want) > 0.98
+    np.testing.assert_array_equal(out[0], out[1])  # one set of offsets for both channels
+
+
+def test_pitch_keeps_clicks_short_and_in_place() -> None:
+    sr = 48_000
+    rng = np.random.default_rng(1)
+    x = np.zeros((1, sr * 2), dtype=np.float32)
+    burst = int(0.03 * sr)
+    decay = np.exp(-np.arange(burst) / (0.004 * sr))
+    for at in (0.3, 0.9, 1.5):
+        i = int(at * sr)
+        x[0, i : i + burst] += (rng.standard_normal(burst) * decay).astype(np.float32)
+    for semitones in (12, -12, 5, -5):
+        out = _render(x, _chain(_mod("p", "pitch", semitones=semitones)), sr=sr)
+        env = np.convolve(np.abs(out[0]), np.ones(48) / 48, "same")
+        for at in (0.3, 0.9, 1.5):
+            lo, hi = int((at - 0.06) * sr), int((at + 0.08) * sr)
+            seg = env[lo:hi]
+            onset_ms = ((lo + int(np.argmax(seg > seg.max() * 0.5))) / sr - at) * 1000
+            above_ms = int((seg > seg.max() * 0.1).sum()) / sr * 1000
+            assert -2 <= onset_ms <= 12, (semitones, at, onset_ms)
+            assert above_ms < 20, (semitones, at, above_ms)  # the input's burst: ~11 ms
+
+
+def test_pitch_at_zero_is_the_input() -> None:
+    x = _noise()
+    out = _render(x, _chain(_mod("p", "pitch", semitones=0, cents=0)))
+    np.testing.assert_array_equal(out, x)
 
 
 def test_registry_describes_every_module() -> None:

@@ -226,3 +226,33 @@ filters act, the same limits the backend applies: 45% of the sample rate for the
 48% / 49% for the high- / low-pass (`eqMaxHz` in `web/src/editor/audio/eq.ts`, mirroring
 `backend/fx/dsp.py`). Nodes, pills and readouts show that frequency, and edits stop at it. Not
 addressed: the RBJ designs cramp near Nyquist (a bell narrows and skews close to it).
+
+## Pitch module
+
+Added 2026-12-02: `pitch` (Semitones ±24, Fine ±100 cents) shifts the pitch **without changing
+the length**. A varispeed (tape) mode was considered and rejected for now: it would be the first
+module to change the length, and the trim view and module view assume a module's output is as
+long as its input.
+
+**Engine: WSOLA** (`backend/fx/pitch.py`): resample by the pitch ratio (scipy `resample_poly`),
+then stretch back to the original length with waveform-similarity overlap-add. The stretch is the
+Variations generator's (40 ms Hann frames, ±10 ms phase search, offsets shared by all channels),
+with every offset searched and frame centres mapped instead of frame starts.
+
+**Rubber Band was evaluated and not used.** Measured in the cloud container through ffmpeg 6.1's
+`rubberband` filter (librubberband as Ubuntu ships it), on synthetic signals, against WSOLA:
+
+| Test | WSOLA | Rubber Band (filter defaults) |
+|---|---|---|
+| Energy on the expected harmonics, harmonic tone, +12 / -12 / +7 / -5 st | 1.00 / 1.00 / 1.00 / 1.00 | 1.00 / 0.59 / 0.96 / 0.41 |
+| Same, a four-note chord, +12 / -12 / +7 / -5 st | 1.00 on all | 0.94 / 0.45 / 0.94 / 0.54 |
+| Clicks (11 ms bursts): time above 10% of peak, ±12 st | 7-15 ms | 20-42 ms |
+| Clicks: onset shift | within 0-10 ms | 9-29 ms early or late |
+| 60 s stereo render | 0.7 s | 3.8 s (with `pitchq=quality`) |
+
+`pitchq=quality` was worse on tones than the defaults. These are test signals, not listening
+tests, and one ffmpeg build; Rubber Band would also have added an ffmpeg capability check per
+machine and a subprocess per render. Worth a re-test with listening on real material and a newer
+build (its R3 engine) before reconsidering. WSOLA's known weak spot remains: dense, noisy or
+polyphonic material can sound grainy or doubled at large shifts. Formant preservation is not
+offered (WSOLA cannot do it).
