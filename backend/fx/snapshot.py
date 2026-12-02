@@ -1,6 +1,6 @@
 """Write the module registry as JSON for the web e2e mock (web/e2e/fxModules.json).
 
-    uv run python -m sfxsearch.fx.snapshot web/e2e/fxModules.json
+    uv run python -m featherfoley.fx.snapshot web/e2e/fxModules.json
 
 tests/test_fx.py fails when the committed snapshot no longer matches the registry.
 """

@@ -1,3 +1,3 @@
-"""sfx-search backend package."""
+"""FeatherFoley backend package."""
 
 __version__ = "0.1.0"

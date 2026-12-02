@@ -71,9 +71,9 @@ import {
   SortMode,
 } from "./types";
 
-const LS_HISTORY_KEY = "sfxsearch_query_history_v1";
-const LS_FILTERS_KEY = "sfxsearch_last_filters_v1";
-const LS_DENSITY_KEY = "sfxsearch_density_v1";
+const LS_HISTORY_KEY = "featherfoley_query_history_v1";
+const LS_FILTERS_KEY = "featherfoley_last_filters_v1";
+const LS_DENSITY_KEY = "featherfoley_density_v1";
 
 function extractQueryTokens(q: string): string[] {
   const tokens: string[] = [];
@@ -311,8 +311,8 @@ function handleRowDragStart(e: React.DragEvent, hit: SearchHit) {
   }
   dt.setData("text/uri-list", url);
   dt.setData("text/plain", url);
-  dt.setData("application/x-sfxsearch-file-id", hit.file_id);
-  dt.setData("application/x-sfxsearch-filename", filename);
+  dt.setData("application/x-featherfoley-file-id", hit.file_id);
+  dt.setData("application/x-featherfoley-filename", filename);
 }
 
 interface RowActions {
@@ -1765,7 +1765,7 @@ export const App: React.FC = () => {
           return;
         }
         const selfFileId = e.dataTransfer.getData(
-          "application/x-sfxsearch-file-id"
+          "application/x-featherfoley-file-id"
         );
         if (selfFileId) {
           void handleFindSimilarFile(
@@ -1827,7 +1827,7 @@ export const App: React.FC = () => {
           <div className="sfx-brand-mark">
             <Volume2 size={15} />
           </div>
-          <span className="sfx-brand-title">sfx-search</span>
+          <span className="sfx-brand-title">FeatherFoley</span>
           {hasIndexedFiles && stats && (
             <span className="sfx-brand-count ds-tnum">
               {`${stats.ok_files.toLocaleString()} sounds`}
@@ -1912,7 +1912,7 @@ export const App: React.FC = () => {
                 setIsDraggingFile(false);
                 setDropZone(null);
                 const selfId = e.dataTransfer.getData(
-                  "application/x-sfxsearch-file-id"
+                  "application/x-featherfoley-file-id"
                 );
                 if (selfId) {
                   const idx = resultsRef.current.findIndex(

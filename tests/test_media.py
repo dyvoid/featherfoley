@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from sfxsearch.decode import DecodeError, decode_audio_planar, probe_audio
-from sfxsearch.ffmpeg import AUTO, bundled_ffmpeg, resolve_ffmpeg, resolve_ffprobe
-from sfxsearch.transcode import EncodeSpec, transcode_file
+from featherfoley.decode import DecodeError, decode_audio_planar, probe_audio
+from featherfoley.ffmpeg import AUTO, bundled_ffmpeg, resolve_ffmpeg, resolve_ffprobe
+from featherfoley.transcode import EncodeSpec, transcode_file
 
 TAGS = {
     "title": "Big Door Slam",

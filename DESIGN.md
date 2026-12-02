@@ -1,5 +1,5 @@
 ---
-name: SFX Search
+name: FeatherFoley
 description: Offline sound-effects search and in-browser sound-design studio
 colors:
   intent-indigo: "oklch(48% 0.17 275)"
@@ -71,13 +71,13 @@ components:
     height: "32px"
 ---
 
-# Design System: SFX Search
+# Design System: FeatherFoley
 
 ## Overview
 
 **Creative North Star: "The Two-Room Studio"**
 
-SFX Search has two faces, and the design serves both without splitting. The first room is the **library**: a dim, quiet space built for auditioning — rows of waveforms, instant playback, keyboard-first navigation, nothing competing with the sound. The second room is the **studio**: a workbench where a found sound gets shaped fast — trim, EQ, seamless looping, variation takes — dense controls that reward precision over ceremony.
+FeatherFoley has two faces, and the design serves both without splitting. The first room is the **library**: a dim, quiet space built for auditioning — rows of waveforms, instant playback, keyboard-first navigation, nothing competing with the sound. The second room is the **studio**: a workbench where a found sound gets shaped fast — trim, EQ, seamless looping, variation takes — dense controls that reward precision over ceremony.
 
 The visual system is dyvoided.2, dark-first: a cool graphite neutral scale carries the UI while four seed-driven identity colors sit on top, each assigned to a **category of meaning**, never to decoration. Density is professional (presence 0.45): soft tactile gradients and inset rails, never loud. Everything numeric wears monospace with tabular figures; words are set in the body font.
 

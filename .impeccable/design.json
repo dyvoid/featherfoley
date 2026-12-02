@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-10-25T00:00:00Z",
-  "title": "Design System: SFX Search",
+  "title": "Design System: FeatherFoley",
   "extensions": {
     "colorMeta": {
       "intent-indigo": { "role": "primary", "displayName": "Intent Indigo", "canonical": "oklch(48% 0.17 275)", "tonalRamp": ["oklch(22% 0.06 275)","oklch(30% 0.10 275)","oklch(38% 0.14 275)","oklch(48% 0.17 275)","oklch(58% 0.14 275)","oklch(68% 0.10 275)","oklch(78% 0.06 275)","oklch(90% 0.03 275)"] },

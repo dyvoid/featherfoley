@@ -7,7 +7,7 @@
 import type { Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-// The real registry, kept current by tests/test_fx.py (uv run python -m sfxsearch.fx.snapshot).
+// The real registry, kept current by tests/test_fx.py (uv run python -m featherfoley.fx.snapshot).
 const registry: unknown = JSON.parse(
   readFileSync(new URL("./fxModules.json", import.meta.url), "utf-8")
 );

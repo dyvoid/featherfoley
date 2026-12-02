@@ -10,12 +10,12 @@
 | **Studio: Simple and advanced modes** | Open | Switch between a Studio with the controls most edits need and the full rack | — |
 | **Studio: New effects** | Open (roadmap) | Backend modules on the bundled ffmpeg's filters (dynamics, denoise, modulation, echo, bitcrush) or our own numpy DSP (reverb), with tail handling for length-changing effects; Pedalboard rejected (ADR 0011 item 10) | [ADR 0011](adr/0011-backend-effects-chain.md) |
 | **Studio: Save / load chains** | Open (roadmap) | Chains as versioned JSON preset files, migrated on load; the CLI side lands in CLI4 | [ADR 0011](adr/0011-backend-effects-chain.md), [ADR 0013](adr/0013-cli-first-agent-interface.md) |
-| **Studio: Batch apply chain** | Open (roadmap) | Apply a saved chain to a selection, folder or batch; the CLI half is CLI4 (`sfxsearch fx apply`) | [ADR 0011](adr/0011-backend-effects-chain.md), [ADR 0013](adr/0013-cli-first-agent-interface.md) |
+| **Studio: Batch apply chain** | Open (roadmap) | Apply a saved chain to a selection, folder or batch; the CLI half is CLI4 (`featherfoley fx apply`) | [ADR 0011](adr/0011-backend-effects-chain.md), [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Agents CLI0: CLI-first decisions** | Proposed | CLI as the primary agent interface on one command layer, MCP as a thin generated adapter | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Agents CLI1: Command layer and output contract** | Open | Shared command module; `--json`, stdout/stderr split, exit codes and JSON errors; parity with today's MCP tools | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
-| **Agents CLI2: Server-backed execution** | Open | The CLI calls a running `sfxsearch serve` (warm model) and falls back to in-process | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
+| **Agents CLI2: Server-backed execution** | Open | The CLI calls a running `featherfoley serve` (warm model) and falls back to in-process | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Agents CLI3: Library commands** | Open | Roots, index status and start, tags, favorites, notes, paths, multi-file export | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Agents CLI4: Audio commands** | Open | `fx modules`, `fx render`, `fx apply` over files, folders or search results; chains as JSON files | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
-| **Agents CLI5: Agent skill and docs** | Open | `SKILL.md`, `sfxsearch skill install <agent>`, generated command reference | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
-| **Agents CLI6: MCP adapter** | Open | `sfxsearch mcp` generated from the command layer replaces `mcp_server.py`; dependency sign-off first | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
+| **Agents CLI5: Agent skill and docs** | Open | `SKILL.md`, `featherfoley skill install <agent>`, generated command reference | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
+| **Agents CLI6: MCP adapter** | Open | `featherfoley mcp` generated from the command layer replaces `mcp_server.py`; dependency sign-off first | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Desktop wrapper (optional)** | Open (roadmap) | A Tauri or Electron window around the web UI with the Python backend as a sidecar; separate, later decision | [ADR 0012](adr/0012-bundled-ffmpeg.md) |

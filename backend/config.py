@@ -1,4 +1,4 @@
-"""Configuration models and loader for sfx-search."""
+"""Configuration models and loader for FeatherFoley."""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ def _deep_merge(base: dict[str, Any], updates: dict[str, Any]) -> None:
 
 
 def load_config(config_path: str | Path | None = None) -> Config:
-    env_path = os.environ.get("SFXSEARCH_CONFIG")
+    env_path = os.environ.get("FEATHERFOLEY_CONFIG")
     resolved: Path | None = None
     if config_path is not None:
         resolved = Path(config_path)

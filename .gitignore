@@ -52,7 +52,7 @@ web/test-results/
 web/playwright-report/
 *.tsbuildinfo
 
-# --- Project-specific (sfx-search) ---
+# --- Project-specific (FeatherFoley) ---
 config.toml
 data/
 eval/runs/

@@ -2,7 +2,7 @@
 
 <!-- Advisory cap: 100 lines. At the cap, remove or relocate content; do not extend past it. -->
 
-This file governs how AI agents behave in this repository. `sfx-search` is a local, offline search
+This file governs how AI agents behave in this repository. FeatherFoley is a local, offline search
 engine and sound-design studio for a personal SFX library: a Python backend (indexer, hybrid search,
 effects chain, CLI, MCP) and a React web UI ([README](README.md), [overview](docs/architecture/overview.md)).
 

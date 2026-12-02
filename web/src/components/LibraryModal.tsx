@@ -155,7 +155,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
             <p className="sfx-folders-empty">
               {isLocal
                 ? "No folders yet. Add the folders that hold your sound effects; they are scanned in the background."
-                : "No folders yet. Folders are set up on the machine running sfx-search."}
+                : "No folders yet. Folders are set up on the machine running FeatherFoley."}
             </p>
           ) : (
             <ul className="sfx-folder-list">

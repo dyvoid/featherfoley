@@ -1,4 +1,4 @@
-# sfx-search: Build Spec
+# FeatherFoley: Build Spec
 
 A local, offline tool for searching a large personal sound-effects library (30-100 GB, mixed formats, mixed metadata quality) by text description and by audio similarity, with a web UI for auditioning results and an MCP endpoint for programmatic querying.
 
@@ -25,8 +25,8 @@ Out of scope: cloud services, audio editing, DAW integration, sound generation, 
 ## 2. Architecture
 
 ```
-sfx-search/
-  backend/            Python package `sfxsearch`
+featherfoley/
+  backend/            Python package `featherfoley`
     cli.py            Typer CLI: index, search, similar, serve, eval, stats
     config.py         Pydantic settings, loaded from config.toml
     scan.py           Library walker + manifest diffing
@@ -139,12 +139,12 @@ The embedder consumes fixed windows so that every part of a long file contribute
 
 ### 4.6 CLI
 ```
-sfxsearch index <root> [<root> ...] [--limit N] [--reindex] [--model ID] [--fp16/--fp32]
-sfxsearch search "query" [-k 20] [--min-dur S] [--max-dur S] [--json]
-sfxsearch similar <path-or-file_id> [-k 20]
-sfxsearch serve [--host 127.0.0.1] [--port 8765]
-sfxsearch eval <queries.yaml> [--config-variant NAME]
-sfxsearch stats
+featherfoley index <root> [<root> ...] [--limit N] [--reindex] [--model ID] [--fp16/--fp32]
+featherfoley search "query" [-k 20] [--min-dur S] [--max-dur S] [--json]
+featherfoley similar <path-or-file_id> [-k 20]
+featherfoley serve [--host 127.0.0.1] [--port 8765]
+featherfoley eval <queries.yaml> [--config-variant NAME]
+featherfoley stats
 ```
 `index` prints throughput (files/min, audio-hours/min), ETA, error counts, and GPU memory use.
 
@@ -292,7 +292,7 @@ port = 8765
 
 ### M1: Indexer + CLI search
 - Index a subset of the library (point at 2-3 folders) end to end, resumable and interruptible.
-- `sfxsearch search` returns ranked results with component scores.
+- `featherfoley search` returns ranked results with component scores.
 - Tests: window embedding determinism, manifest diffing, chunk-count cap, Windows path handling, error-file handling.
 - Report throughput (audio-hours per hour) and VRAM use on the target GPU.
 
