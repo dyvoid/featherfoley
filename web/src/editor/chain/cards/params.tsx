@@ -34,6 +34,11 @@ export function valueOf<T>(p: CardProps, key: string, fallback: T): T {
   return (v === undefined ? fallback : v) as T;
 }
 
+/** Whether a control is shown: its `shown_when` conditions all hold (always, without any). */
+export function isShown(p: CardProps, s: ParamSchema): boolean {
+  return Object.entries(s.shown_when ?? {}).every(([key, want]) => valueOf(p, key, undefined) === want);
+}
+
 export function setParam(p: CardProps, key: string, v: unknown): void {
   p.onChange({ ...p.module.params, [key]: v }, key);
 }

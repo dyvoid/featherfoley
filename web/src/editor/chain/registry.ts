@@ -17,6 +17,8 @@ export interface ParamSchema {
   step?: number;
   /** Common values offered as buttons beside the control. */
   presets?: number[];
+  /** Show the control only while these other parameters have these values. */
+  shown_when?: Record<string, unknown>;
   enum?: (string | number)[];
   /** Display names for enum values. */
   labels?: Record<string, string>;

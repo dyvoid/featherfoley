@@ -637,6 +637,32 @@ test.describe("Studio chain card sizes", () => {
   });
 });
 
+test.describe("Generated cards", () => {
+  test("P13 a control that does nothing in the current state is hidden until it would act", async ({
+    app,
+  }) => {
+    await openStudio(app);
+    await addModule(app, "Compressor");
+    const card = moduleCard(app, "Compressor");
+    const knob = (name: string) => card.getByRole("button", { name: `${name} value, type to set` });
+    await expect(knob("Threshold")).toBeVisible();
+    await expect(knob("Ratio")).toContainText("4.0:1");
+    // Auto makeup is on by default, so the manual Makeup knob is not there.
+    const auto = card.getByRole("switch", { name: "Auto makeup" });
+    await expect(auto).toHaveAttribute("aria-checked", "true");
+    await expect(knob("Makeup")).toHaveCount(0);
+    const width = (await card.boundingBox())?.width;
+    await auto.click();
+    await expect(knob("Makeup")).toBeVisible();
+    // The knob's slot was kept, so the card does not change width.
+    expect((await card.boundingBox())?.width).toBe(width);
+    await setKnob(app, "Compressor", "Makeup", "6");
+    await expect(knob("Makeup")).toContainText("6.0 dB");
+    await auto.click();
+    await expect(knob("Makeup")).toHaveCount(0);
+  });
+});
+
 test.describe("Studio errors", () => {
   test("a failed render shows as a toast (what failed, why) that the close button dismisses", async ({
     app,

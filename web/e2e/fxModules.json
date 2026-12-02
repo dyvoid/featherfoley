@@ -449,6 +449,121 @@
         "title": "PitchParams",
         "type": "object"
       }
+    },
+    {
+      "type": "compressor",
+      "version": 1,
+      "label": "Compressor",
+      "description": "Turn loud parts down to even out the dynamics; makeup gain brings the level back up.",
+      "category": "Dynamics",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "threshold_db": {
+            "default": -18.0,
+            "description": "The level above which the sound is turned down. Lower values compress more of the sound.",
+            "maximum": 0.0,
+            "minimum": -60.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Threshold",
+            "type": "number",
+            "unit": "dB"
+          },
+          "ratio": {
+            "default": 4.0,
+            "description": "How strongly levels above the threshold are reduced: at 4:1, a level 8 dB over the threshold comes out 2 dB over it. 1:1 does nothing; 20:1 is close to limiting.",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "scale": "log",
+            "step": 0.1,
+            "title": "Ratio",
+            "type": "number",
+            "unit": ":1"
+          },
+          "attack_ms": {
+            "default": 10.0,
+            "description": "How quickly the gain comes down once the level goes over the threshold. Short attacks catch transients; longer ones let the start of each hit through.",
+            "maximum": 300.0,
+            "minimum": 0.1,
+            "scale": "log",
+            "step": 0.1,
+            "title": "Attack",
+            "type": "number",
+            "unit": "ms"
+          },
+          "release_ms": {
+            "default": 100.0,
+            "description": "How quickly the gain recovers once the level drops back under the threshold. Short releases can pump on sustained sound; long ones smooth it out.",
+            "maximum": 3000.0,
+            "minimum": 5.0,
+            "scale": "log",
+            "step": 1,
+            "title": "Release",
+            "type": "number",
+            "unit": "ms"
+          },
+          "knee_db": {
+            "default": 6.0,
+            "description": "How gradually compression sets in around the threshold: 0 dB starts it abruptly at the threshold, wider knees ease into it over this many dB.",
+            "maximum": 18.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Knee",
+            "type": "number",
+            "unit": "dB"
+          },
+          "mix_pct": {
+            "default": 100.0,
+            "description": "Blend of the compressed and the original sound. 100% is fully compressed; lower values keep part of the original's dynamics (parallel compression).",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mix",
+            "type": "number",
+            "unit": "%"
+          },
+          "makeup_db": {
+            "default": 0.0,
+            "description": "Raises the compressed sound by this much to win back the level the compression took away.",
+            "maximum": 36.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "shown_when": {
+              "auto_makeup": false
+            },
+            "step": 0.5,
+            "title": "Makeup",
+            "type": "number",
+            "unit": "dB"
+          },
+          "auto_makeup": {
+            "default": true,
+            "description": "Raises the compressed sound by an amount worked out from the threshold, ratio and knee, so it stays about as loud as before. Turn it off to set Makeup by hand.",
+            "title": "Auto makeup",
+            "type": "boolean"
+          },
+          "detection": {
+            "default": "rms",
+            "description": "How the level is measured. RMS follows the average loudness for smooth, even compression; Peak reacts to every peak for tighter control.",
+            "enum": [
+              "rms",
+              "peak"
+            ],
+            "labels": {
+              "peak": "Peak",
+              "rms": "RMS"
+            },
+            "title": "Detection",
+            "type": "string"
+          }
+        },
+        "title": "CompressorParams",
+        "type": "object"
+      }
     }
   ]
 }

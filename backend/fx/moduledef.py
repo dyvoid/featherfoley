@@ -44,8 +44,13 @@ def num_field(
     step: float | None = None,
     presets: list[float] | None = None,
     tip: str = "",
+    shown_when: dict[str, Any] | None = None,
 ) -> Any:
     extra: dict[str, Any] = {"unit": unit, "scale": scale}
+    if shown_when:
+        # The control only shows while these other parameters have these values (a control
+        # that does nothing in the current state is hidden, not greyed out).
+        extra["shown_when"] = shown_when
     if step is not None:
         extra["step"] = step
     if presets:

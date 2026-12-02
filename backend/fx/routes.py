@@ -31,7 +31,8 @@ from ..config import Config
 from ..decode import DecodeError, decode_audio_planar
 from ..scan import to_os_path
 from ..store import SfxStore
-from .chain import ChainSpec, Superseded, render
+from . import ffmpeg_filter
+from .chain import ChainSpec, RenderError, Superseded, render
 from .dsp import Audio, peak_of
 from .modules import describe_registry
 from .store import FxStore, Source
@@ -85,6 +86,7 @@ def encode_audio(audio: Audio, fmt: Literal["f32", "i16"]) -> tuple[bytes, float
 
 def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRouter:
     router = APIRouter(prefix="/api/fx")
+    ffmpeg_filter.configure(cfg.paths.ffmpeg)
 
     @router.get("/modules")
     def fx_modules() -> dict[str, Any]:
@@ -184,6 +186,8 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             raise HTTPException(status_code=409, detail="superseded") from None
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RenderError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
         payload, s = encode_audio(result.audio, format)
         headers = {
             "X-Fx-Channels": str(result.audio.shape[0]),

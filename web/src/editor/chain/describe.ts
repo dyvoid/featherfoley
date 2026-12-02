@@ -17,7 +17,8 @@ export function formatParam(s: ParamSchema, v: number): string {
       text = `+${text}`;
     }
   }
-  return unit ? `${text} ${unit}` : text;
+  // A ratio's unit (":1") follows the number directly.
+  return unit ? `${text}${unit.startsWith(":") ? "" : " "}${unit}` : text;
 }
 
 const num = (m: ChainModule, k: string): number => Number(m.params[k] ?? 0);
@@ -56,6 +57,13 @@ export function summarizeModule(m: ChainModule, def: ModuleDef | undefined): str
     }
     case "eq":
       return "EQ";
+    case "compressor": {
+      const makeup =
+        m.params.auto_makeup === false ? `makeup ${signed(num(m, "makeup_db"))} dB` : "auto makeup";
+      const mix = Number(m.params.mix_pct ?? 100);
+      const mixText = mix < 100 ? `, mix ${mix.toFixed(0)}%` : "";
+      return `Compressor: threshold ${num(m, "threshold_db").toFixed(1)} dB, ${num(m, "ratio").toFixed(1)}:1, ${makeup}${mixText}`;
+    }
     default:
       return label;
   }

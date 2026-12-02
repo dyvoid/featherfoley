@@ -7,6 +7,7 @@
 import {
   ArrowUpToLine,
   Blocks,
+  ChevronsDownUp,
   Music,
   Rewind,
   Scissors,
@@ -28,6 +29,7 @@ const ICONS: Record<string, LucideIcon> = {
   utility: SlidersHorizontal,
   eq: SlidersVertical,
   pitch: Music,
+  compressor: ChevronsDownUp,
 };
 
 export function moduleIcon(type: string): LucideIcon {

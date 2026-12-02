@@ -1,6 +1,7 @@
 """Effects module registry (ADR 0011) and the modules written in numpy/scipy.
 
-The module contract (ModuleDef, Params, the `num_field` helper) is in `moduledef.py`.
+The module contract (ModuleDef, Params, the `num_field` helper) is in `moduledef.py`; modules
+built on ffmpeg's audio filters are in `ffmpeg_modules.py` (ADR 0016) and register here.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from . import dsp, pitch
+from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, ModuleDef, ModuleInfo, Params, Processed
 from .moduledef import num_field as _num
 
@@ -361,6 +363,7 @@ MODULES: dict[str, ModuleDef] = {
             _pitch,
             category="Creative",
         ),
+        *FILTER_MODULES,
     ]
 }
 

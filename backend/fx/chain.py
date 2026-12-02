@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from . import dsp
 from .dsp import Audio
+from .ffmpeg_filter import FilterError
 from .modules import MODULES, ModuleDef, ModuleInfo, Params
 from .store import FxStore, Source
 
@@ -73,6 +74,10 @@ class ChainSpec(BaseModel):
         if self.stop_after is not None and self.stop_after not in ids:
             raise ValueError(f"stop_after: no module {self.stop_after!r}")
         return self
+
+
+class RenderError(Exception):
+    """A module failed while rendering; the message names the module and is meant for users."""
 
 
 class Superseded(Exception):
@@ -165,7 +170,10 @@ def render(
         if generation is not None and not store.is_current(source.id, generation):
             raise Superseded()
         m = mods[i]
-        result = m.definition.process(audio, source.sample_rate, m.params)
+        try:
+            result = m.definition.process(audio, source.sample_rate, m.params)
+        except FilterError as exc:
+            raise RenderError(f"{m.definition.label}: {exc}") from exc
         # Every module reports the peak going in and coming out, for its card.
         info[m.spec.id] = {
             "in_peak": dsp.peak_of(audio),
