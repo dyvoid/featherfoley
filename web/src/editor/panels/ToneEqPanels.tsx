@@ -5,6 +5,8 @@ import {
   clampCutBand,
   clampToneBand,
   DEFAULT_EQ_SPEC,
+  eqEffectiveHz,
+  eqMaxHz,
   EQ_BAND_IDS,
   EQ_MAX_GAIN_DB,
   EQ_MAX_HZ,
@@ -215,9 +217,9 @@ const PresetMenu: React.FC<PresetMenuProps> = ({ onPick }) => {
   );
 };
 
-function pillSummary(eq: EqSpec, id: EqBandId): string {
+function pillSummary(eq: EqSpec, id: EqBandId, sampleRate: number): string {
   if (isCutBand(id)) {
-    return formatHz(eq[id].freqHz);
+    return formatHz(eqEffectiveHz(eq, id, sampleRate));
   }
   return formatDb(eq[id].gainDb);
 }
@@ -226,18 +228,21 @@ interface BandEditorProps {
   eq: EqSpec;
   id: EqBandId;
   setEq: React.Dispatch<React.SetStateAction<EqSpec>>;
+  sampleRate: number;
 }
 
 /** Every setting of the selected band. */
-const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
+const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq, sampleRate }) => {
   const name = EQ_BAND_NAMES[id];
-  const band = eq[id];
+  // Where the band acts; above the sample rate's limit (see eqMaxHz) the filter uses the limit.
+  const hz = eqEffectiveHz(eq, id, sampleRate);
+  const maxHz = eqMaxHz(id, sampleRate);
 
-  const setFreq = (hz: number) =>
+  const setFreq = (f: number) =>
     setEq((s) =>
       isCutBand(id)
-        ? { ...s, [id]: clampCutBand({ ...s[id], freqHz: hz }) }
-        : { ...s, [id]: clampToneBand({ ...s[id], freqHz: hz }) }
+        ? { ...s, [id]: clampCutBand({ ...s[id], freqHz: f }, maxHz) }
+        : { ...s, [id]: clampToneBand({ ...s[id], freqHz: f }, maxHz) }
     );
 
   const freqRow = (
@@ -249,11 +254,11 @@ const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
           min={0}
           max={POS_MAX}
           step={1}
-          value={logToPos(band.freqHz, EQ_MIN_HZ, EQ_MAX_HZ)}
+          value={logToPos(hz, EQ_MIN_HZ, EQ_MAX_HZ)}
           onChange={(e) => setFreq(posToLog(Number(e.target.value), EQ_MIN_HZ, EQ_MAX_HZ))}
           onReset={() => setFreq(DEFAULT_EQ_SPEC[id].freqHz)}
         />
-        <ValueField label={`${name} frequency`} text={formatHz(band.freqHz)} onCommit={setFreq} />
+        <ValueField label={`${name} frequency`} text={formatHz(hz)} onCommit={setFreq} />
       </div>
     </div>
   );
@@ -355,7 +360,7 @@ const BandEditor: React.FC<BandEditorProps> = ({ eq, id, setEq }) => {
     <section className="sfx-rack-card sfx-eq-editor" aria-label={`${name} band settings`}>
       <div className="sfx-rack-card-head">
         <span className="ds-panel-title">{name} band</span>
-        {!band.on && <span className="ds-badge ds-badge-neutral">Off</span>}
+        {!eq[id].on && <span className="ds-badge ds-badge-neutral">Off</span>}
       </div>
       <div className="sfx-rack-fields">{body}</div>
     </section>
@@ -440,7 +445,7 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
                   onClick={() => setSelected(id)}
                 >
                   <span className="sfx-eq-pill-name">{EQ_BAND_NAMES[id]}</span>
-                  <span className="sfx-eq-pill-sub ds-tnum">{pillSummary(eq, id)}</span>
+                  <span className="sfx-eq-pill-sub ds-tnum">{pillSummary(eq, id, sampleRate)}</span>
                 </button>
                 <button
                   type="button"
@@ -457,7 +462,7 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
           })}
         </div>
       </section>
-      <BandEditor eq={eq} id={selected} setEq={setEq} />
+      <BandEditor eq={eq} id={selected} setEq={setEq} sampleRate={sampleRate} />
     </div>
   );
 };

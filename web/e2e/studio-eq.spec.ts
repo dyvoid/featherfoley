@@ -217,4 +217,24 @@ test.describe("Studio, EQ graph of a low sample rate file", () => {
     });
     expect(curvePixelsAboveNyquist).toBe(0);
   });
+
+  test("band frequencies stop where the filters do: 45% of the sample rate (48% / 49% for the cuts)", async ({
+    app,
+  }) => {
+    await openStudio(app);
+    await addModule(app, "EQ");
+    await app.locator(".sfx-eq-module").waitFor();
+    // Defaults above the limit show where the filter acts, not the stored value.
+    await expect(node(app, "high")).toHaveAttribute("aria-valuenow", "3600");
+    await expect(node(app, "lp")).toHaveAttribute("aria-valuemax", "3920");
+    // Typed and key edits stop at the limit.
+    await app.getByRole("button", { name: "Select Mid band" }).click();
+    await typeValue(app, "Mid frequency", "6000");
+    await expect(node(app, "mid")).toHaveAttribute("aria-valuenow", "3600");
+    await node(app, "mid").focus();
+    await app.keyboard.press("ArrowRight");
+    await expect(node(app, "mid")).toHaveAttribute("aria-valuenow", "3600");
+    await app.keyboard.press("ArrowLeft");
+    await expect(node(app, "mid")).toHaveAttribute("aria-valuenow", "3398");
+  });
 });
