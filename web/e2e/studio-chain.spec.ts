@@ -322,13 +322,16 @@ test.describe("Studio chain", () => {
 
   test("P12 presets set a knob: Normalize offers common peak levels", async ({ app }) => {
     await addModule(app, "Normalize");
-    const presets = moduleCard(app, "Normalize").getByRole("group", { name: "Peak presets" });
-    await presets.getByRole("button", { name: "-3.0 dBFS" }).click();
-    await expect(moduleCard(app, "Normalize").getByRole("slider", { name: "Peak" })).toHaveAttribute(
-      "aria-valuenow",
-      "-3"
-    );
-    await expect(presets.getByRole("button", { name: "-3.0 dBFS" })).toHaveAttribute("aria-pressed", "true");
+    const card = moduleCard(app, "Normalize");
+    const presets = card.getByRole("group", { name: "Peak presets" });
+    const levels = [0, -0.1, -0.3, -1, -3, -6];
+    await expect(presets.getByRole("button")).toHaveCount(levels.length);
+    for (const v of levels) {
+      const name = `${v.toFixed(1)} dBFS`;
+      await presets.getByRole("button", { name }).click();
+      await expect(card.getByRole("slider", { name: "Peak" })).toHaveAttribute("aria-valuenow", String(v));
+      await expect(presets.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    }
   });
 
   test("P12 cards collapse to a strip and expand again", async ({ app }) => {
