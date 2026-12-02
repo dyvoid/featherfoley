@@ -31,8 +31,10 @@ class LibraryConfig(BaseModel):
 
 class PathsConfig(BaseModel):
     data_dir: str = "./data"
-    ffmpeg: str = "ffmpeg"
-    ffprobe: str = "ffprobe"
+    #: "auto": the bundled ffmpeg and the in-process probe (ADR 0012); or an executable path or
+    #: a name on PATH to override.
+    ffmpeg: str = "auto"
+    ffprobe: str = "auto"
 
 
 class EmbeddingConfig(BaseModel):

@@ -50,7 +50,7 @@ Earlier: All milestones (**M1, M2, M3, M4**), the integrated **Edit Mode / Audio
 
 - ADR 0013 (CLI-first agent interface): accept or amend before CLI1. Its CLI1 details are open:
   JSON by default when stdout is not a terminal, and the exact exit-code table.
-- ADR 0012 (bundled ffmpeg): waiting for dependency sign-off; not actionable now.
+- ADR 0012 (bundled ffmpeg): accepted and implemented. Existing `config.toml` files copied from the old example say `ffmpeg = "ffmpeg"`, which keeps a PATH install in use; `"auto"` switches to the bundled build.
 
 ---
 *Last updated: 2026-12-01*

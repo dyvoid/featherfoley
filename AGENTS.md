@@ -14,7 +14,7 @@ in full.** Do not commit, branch, or merge based on assumption or partial recoll
 
 ## Project Overview
 
-`sfx-search` is a local, offline tool for searching a large personal sound-effects library (30-100 GB, mixed formats, mixed metadata quality) by natural-language text description and by audio similarity. It provides a CLI, a FastAPI backend, a React/Vite web UI for fast auditioning plus an in-browser sound-design studio in its own tab (an edit page with a free-order effects chain (module list, knob cards, Output fader, undo/redo), plus Loop, Variations round-robin and Split-at-pauses pages; the edit modules render on the backend, the pages work on the result in the browser, with bake/download (several files as one zip) and save-back-into-library), an MCP server for LLM clients, and an evaluation harness for measuring retrieval quality. It is currently an early prototype targeting a local Windows workstation with an 8 GB VRAM NVIDIA GPU (RTX 2080 Super class) and `ffmpeg` on PATH.
+`sfx-search` is a local, offline tool for searching a large personal sound-effects library (30-100 GB, mixed formats, mixed metadata quality) by natural-language text description and by audio similarity. It provides a CLI, a FastAPI backend, a React/Vite web UI for fast auditioning plus an in-browser sound-design studio in its own tab (an edit page with a free-order effects chain (module list, knob cards, Output fader, undo/redo), plus Loop, Variations round-robin and Split-at-pauses pages; the edit modules render on the backend, the pages work on the result in the browser, with bake/download (several files as one zip) and save-back-into-library), an MCP server for LLM clients, and an evaluation harness for measuring retrieval quality. It is currently an early prototype targeting a local Windows workstation with an 8 GB VRAM NVIDIA GPU (RTX 2080 Super class); ffmpeg comes with the Python environment.
 
 ---
 
@@ -67,7 +67,7 @@ ai-assisted: <model>
 
 ### Python (`backend/`) specifics
 - **Runtime & dependency manager:** Python managed with `uv`: 3.12 pinned in `.python-version` (what CI tests; uv installs it), `requires-python >= 3.11` (`tomllib`). Commit `uv.lock`; never commit `.venv/`. Agents must not switch package managers or Python versions without being asked.
-- **Core stack:** FastAPI, Uvicorn, PyTorch (CUDA build), `transformers`, LanceDB, `numpy`, `soundfile` / `ffmpeg` pipes, `pydantic`, `typer`, `pyyaml`, official Python MCP SDK.
+- **Core stack:** FastAPI, Uvicorn, PyTorch (CUDA build), `transformers`, LanceDB, `numpy`, `soundfile` / `ffmpeg` pipes (ffmpeg bundled via `imageio-ffmpeg`, probing via `tinytag`; [ADR 0012](docs/adr/0012-bundled-ffmpeg.md)), `pydantic`, `typer`, `pyyaml`, official Python MCP SDK.
 - **Lint/format/type-check:** `ruff` + `black` + `mypy`. Run these before considering Python changes done.
 - **Type hints:** Required on every function, public and private.
 - **Hardware & VRAM:** The baseline target in `build_spec.md` is Windows with an 8 GB VRAM GPU (RTX 2080 Super class), batch size 32, and `fp16` inference under `torch.inference_mode()`. The user's machines vary; ask before changing VRAM budgets, batch sizes, or model checkpoints.

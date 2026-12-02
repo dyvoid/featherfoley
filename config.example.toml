@@ -4,8 +4,8 @@ extensions = [".wav", ".flac", ".aif", ".aiff", ".mp3", ".ogg", ".opus", ".m4a",
 
 [paths]
 data_dir = "./data"
-ffmpeg = "ffmpeg"
-ffprobe = "ffprobe"
+ffmpeg = "auto"            # auto = the bundled ffmpeg; or a path / name on PATH to override
+ffprobe = "auto"           # auto = probe in-process; or a path to ffprobe to use it instead
 
 [embedding]
 model_id = "laion/larger_clap_general"

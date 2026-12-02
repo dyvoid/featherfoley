@@ -1,4 +1,4 @@
-"""ffmpeg and ffprobe subprocess wrappers for audio decoding and probing."""
+"""Audio decoding (ffmpeg) and probing (in-process, or ffprobe when configured), ADR 0012."""
 
 from __future__ import annotations
 
@@ -10,7 +10,10 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
+import soundfile as sf
+from tinytag import TinyTag
 
+from .ffmpeg import AUTO, resolve_ffmpeg, resolve_ffprobe
 from .scan import to_os_path
 
 TARGET_SAMPLE_RATE = 48000
@@ -37,9 +40,147 @@ class DecodeError(RuntimeError):
     """Raised when ffprobe or ffmpeg fails to decode an audio file."""
 
 
-def probe_audio(
-    path: str | Path, ffprobe_bin: str = "ffprobe", timeout_s: float = 30.0
-) -> ProbeInfo:
+def probe_audio(path: str | Path, ffprobe_bin: str = AUTO, timeout_s: float = 30.0) -> ProbeInfo:
+    """Duration, rate, channels, codec and container tags. In-process by default; ffprobe when
+    `[paths] ffprobe` names one that exists."""
+    exe = resolve_ffprobe(ffprobe_bin)
+    if exe is None:
+        return _probe_in_process(path)
+    return _probe_ffprobe(path, exe, timeout_s)
+
+
+#: libsndfile subtypes as ffmpeg codec names (what ffprobe reported, and what the stored
+#: `format` column and the browser-transcode rules use). "{e}" is the byte order.
+_SF_CODECS: dict[str, str] = {
+    "PCM_S8": "pcm_s8",
+    "PCM_U8": "pcm_u8",
+    "PCM_16": "pcm_s16{e}",
+    "PCM_24": "pcm_s24{e}",
+    "PCM_32": "pcm_s32{e}",
+    "FLOAT": "pcm_f32{e}",
+    "DOUBLE": "pcm_f64{e}",
+    "ULAW": "pcm_mulaw",
+    "ALAW": "pcm_alaw",
+    "IMA_ADPCM": "adpcm_ima_wav",
+    "MS_ADPCM": "adpcm_ms",
+    "GSM610": "gsm_ms",
+    "FLAC": "flac",
+    "VORBIS": "vorbis",
+    "OPUS": "opus",
+    "MPEG_LAYER_I": "mp1",
+    "MPEG_LAYER_II": "mp2",
+    "MPEG_LAYER_III": "mp3",
+    "ALAC_16": "alac",
+    "ALAC_20": "alac",
+    "ALAC_24": "alac",
+    "ALAC_32": "alac",
+}
+
+#: Codec by extension when libsndfile cannot read the file (M4A, AAC, WMA). A WAV it cannot
+#: read is an unusual codec: "unknown", which the browser-transcode rules treat as unplayable.
+_EXT_CODECS: dict[str, str] = {
+    "m4a": "aac",
+    "aac": "aac",
+    "wma": "wmav2",
+    "mp3": "mp3",
+    "ogg": "vorbis",
+    "opus": "opus",
+    "flac": "flac",
+}
+
+#: tinytag field names that differ from ffprobe's (stored tags keep ffprobe's names).
+_TAG_NAMES: dict[str, str] = {
+    "year": "date",
+    "albumartist": "album_artist",
+    "encoder_settings": "encoder",
+    "encoded_by": "encoder",
+    "isft": "encoder",
+}
+
+#: tinytag's stream facts, not tags.
+_NOT_TAGS: set[str] = {
+    "filename",
+    "filesize",
+    "mime_type",
+    "is_lossless",
+    "duration",
+    "channels",
+    "bitrate",
+    "bitdepth",
+    "samplerate",
+    "track_total",
+    "disc_total",
+}
+
+
+def _container_name(path: str | Path, codec: str) -> str:
+    container = Path(str(path)).suffix.lstrip(".").lower() or codec
+    return f"{container}/{codec}" if codec and codec != container else container
+
+
+def _tinytag_tags(tag: TinyTag) -> dict[str, str]:
+    """Container tags under ffprobe's names. tinytag marks a second value for a field with a
+    leading underscore ("_comment"); it is kept only when the plain field is missing."""
+    tags: dict[str, str] = {}
+    fields = tag.as_dict()
+    for key in sorted(fields, key=lambda k: k.startswith("_")):
+        if key in _NOT_TAGS:
+            continue
+        name = _TAG_NAMES.get(key.lstrip("_"), key.lstrip("_"))
+        if name in tags:
+            continue
+        value = fields[key]
+        values = value if isinstance(value, list) else [value]
+        text = "; ".join(str(v).strip() for v in values if isinstance(v, (str, int, float)))
+        if text.strip():
+            tags[name] = text.strip()
+    return tags
+
+
+def _probe_in_process(path: str | Path) -> ProbeInfo:
+    """libsndfile for the stream (exact subtype), tinytag for tags and for formats libsndfile
+    does not read (M4A, AAC, WMA)."""
+    os_path = to_os_path(path)
+    ext = Path(str(path)).suffix.lstrip(".").lower()
+    info = None
+    try:
+        info = sf.info(os_path)
+    except Exception:
+        info = None
+    tag: TinyTag | None
+    try:
+        tag = TinyTag.get(os_path)
+    except Exception:
+        tag = None
+    if info is None and tag is None:
+        raise DecodeError("Not a readable audio file")
+
+    if info is not None:
+        endian = "be" if info.format in ("AIFF", "CAF") and info.endian != "LITTLE" else "le"
+        # FLAC reports its bit depth as the subtype (PCM_16); the codec is FLAC whatever it is.
+        subtype = "FLAC" if info.format == "FLAC" else info.subtype
+        codec = _SF_CODECS.get(subtype, subtype.lower()).format(e=endian)
+        sample_rate = int(info.samplerate)
+        channels = int(info.channels)
+        duration_s = float(info.frames) / sample_rate if sample_rate > 0 else 0.0
+    else:
+        assert tag is not None
+        codec = _EXT_CODECS.get(ext, "unknown")
+        sample_rate = int(tag.samplerate or TARGET_SAMPLE_RATE)
+        channels = int(tag.channels or 1)
+        duration_s = float(tag.duration or 0.0)
+
+    return ProbeInfo(
+        format_name=_container_name(path, codec),
+        codec_name=codec,
+        duration_s=max(0.0, duration_s),
+        sample_rate=sample_rate if sample_rate > 0 else TARGET_SAMPLE_RATE,
+        channels=max(1, channels),
+        tags=_tinytag_tags(tag) if tag is not None else {},
+    )
+
+
+def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> ProbeInfo:
     os_path = to_os_path(path)
     cmd = [
         ffprobe_bin,
@@ -130,7 +271,7 @@ def _decode_f32(
     """Decode with ffmpeg to interleaved float32 at `channels` x `sample_rate`."""
     os_path = to_os_path(path)
     cmd = [
-        ffmpeg_bin,
+        resolve_ffmpeg(ffmpeg_bin),
         "-nostdin",
         "-v",
         "error",
@@ -178,7 +319,7 @@ def _decode_f32(
 
 def decode_audio_pcm(
     path: str | Path,
-    ffmpeg_bin: str = "ffmpeg",
+    ffmpeg_bin: str = AUTO,
     target_sr: int = TARGET_SAMPLE_RATE,
     timeout_s: float = 120.0,
 ) -> npt.NDArray[np.float32]:
@@ -188,8 +329,8 @@ def decode_audio_pcm(
 
 def decode_audio_planar(
     path: str | Path,
-    ffmpeg_bin: str = "ffmpeg",
-    ffprobe_bin: str = "ffprobe",
+    ffmpeg_bin: str = AUTO,
+    ffprobe_bin: str = AUTO,
     timeout_s: float = 600.0,
 ) -> tuple[npt.NDArray[np.float32], int]:
     """Every channel at the file's own rate, shaped (channels, frames), for the Studio."""
@@ -202,8 +343,8 @@ def decode_audio_planar(
 
 def decode_file(
     path: str | Path,
-    ffmpeg_bin: str = "ffmpeg",
-    ffprobe_bin: str = "ffprobe",
+    ffmpeg_bin: str = AUTO,
+    ffprobe_bin: str = AUTO,
     target_sr: int = TARGET_SAMPLE_RATE,
 ) -> DecodedAudio:
     probe = probe_audio(path, ffprobe_bin=ffprobe_bin)

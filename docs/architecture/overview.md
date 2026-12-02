@@ -36,8 +36,8 @@
 ## Key components
 
 - **Scanner (`backend/scan.py`):** Walks configured library roots for supported extensions, diffs `(normalized_path, size_bytes, mtime_ns)` against the LanceDB `files` table, skips unchanged files, and marks deleted files as `status = missing`.
-- **Decoder (`backend/decode.py`):** Runs a CPU worker pool (`cpu_count - 2`) spawning `ffprobe` for container metadata and `ffmpeg` subprocesses streaming 48 kHz, mono, `float32` PCM into a bounded queue feeding the GPU stage.
-- **Metadata & Features (`backend/metadata.py`, `backend/features.py`):** Extracts container tags via `ffprobe`, parses WAV BWF `bext` and iXML chunks, tokenizes filenames and folder names into `search_text`, and computes integrated LUFS, sample/true peak dBFS, and an experimental boundary `loop_score`.
+- **Decoder (`backend/decode.py`):** Runs a CPU worker pool (`cpu_count - 2`) probing files in-process (soundfile + tinytag; ffprobe only as an override) and spawning `ffmpeg` (bundled via imageio-ffmpeg, [ADR 0012](../adr/0012-bundled-ffmpeg.md)) subprocesses streaming 48 kHz, mono, `float32` PCM into a bounded queue feeding the GPU stage.
+- **Metadata & Features (`backend/metadata.py`, `backend/features.py`):** Extracts container tags via the probe, parses WAV BWF `bext` and iXML chunks, tokenizes filenames and folder names into `search_text`, and computes integrated LUFS, sample/true peak dBFS, and an experimental boundary `loop_score`.
 - **Embedder (`backend/embed.py`):** Slices decoded audio into 10 s windows with a 5 s hop (capped at 120 chunks per file by dynamically widening the hop on long files; repeat-padded for files under 10 s). Runs `laion/larger_clap_general` on GPU under `torch.inference_mode()` (`fp16` by default) to produce L2-normalized 512-d chunk vectors and a mean-pooled `file_vec`.
 - **Store (`backend/store.py`):** Manages three LanceDB tables:
   - `files`: file manifest, acoustic features, `search_text` (FTS-indexed), `file_vec`, `embedding_model`, and `status`.
@@ -62,7 +62,8 @@ sfx-search/
     cli.py            Typer CLI entry points
     config.py         Pydantic settings loaded from config.toml
     scan.py           Recursive walker + manifest diffing
-    decode.py         ffmpeg/ffprobe subprocess wrappers
+    ffmpeg.py         Bundled ffmpeg / override resolver
+    decode.py         ffmpeg decoding, in-process probe
     metadata.py       Container tags, BWF bext, iXML, path tokenizer
     features.py       LUFS, peak dBFS, loop score
     embed.py          CLAP model wrapper (audio windows + text)
