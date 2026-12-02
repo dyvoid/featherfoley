@@ -27,8 +27,8 @@ A local, offline search engine for large personal sound-effects libraries (30–
 
 ## Requirements
 
-Two things to install. The launcher sets up everything else: Python, the Python and web
-packages, PyTorch with its own CUDA libraries, and ffmpeg (a build ships with the Python
+Two things to install. The launcher sets up everything else: it installs Python and all Python and web
+dependencies, PyTorch with its own CUDA libraries, and ffmpeg (a build ships with the Python
 packages).
 
 | Install | What it is for | On Windows |
