@@ -11,12 +11,20 @@ for the two cases where they're allowed.
 
 ## Branch Naming
 
+Format: `<type>/<short-kebab-description>`, where type is `feat`, `fix`, `docs`, `refactor` or `chore`.
+
 ```
-main
-task/m1-indexer-pipeline
-experiment/clap-fp16-eval
+feat/master-fader
 fix/windows-long-path-hash
+docs/branch-naming
+refactor/indexer-manifest
+chore/lock-python-deps
 ```
+
+Never keep an auto-generated platform name (`claude/project-thread-xxxx` and the like), and never
+push work under one. A remote agent session is assigned such a branch at start: rename it before the
+first push (`git branch -m <proper-name>`), or create the proper branch and push that. Pushing to any
+branch name is allowed from remote sessions.
 
 ---
 
@@ -114,8 +122,8 @@ Enforce the strategy at the repo level on GitHub:
   - Non-functional changes (documentation, comments, formatting) that touch no runtime behavior
   - The user has explicitly authorized a direct commit to `main` for this change
 - Neither exception is a standing default -- re-evaluate every time. When in doubt, branch.
-- Remote agent sessions push only to the branch they were assigned. Local agent sessions (on the
-  user's machine) never push; the user pushes.
+- Remote agent sessions push to a properly named branch (see [Branch Naming](#branch-naming)), not
+  the auto-assigned one. Local agent sessions (on the user's machine) never push; the user pushes.
 - Require CI to pass before merge
 
 ---
