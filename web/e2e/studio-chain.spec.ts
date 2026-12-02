@@ -430,3 +430,28 @@ test.describe("Studio chain card sizes", () => {
     }
   });
 });
+
+test.describe("Studio errors", () => {
+  test("a failed render shows as a toast (what failed, why) that the close button dismisses", async ({
+    app,
+  }) => {
+    await openStudio(app);
+    await app.route("**/api/fx/render**", (r) =>
+      r.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Array buffer allocation failed" }),
+      })
+    );
+    await addModule(app, "Gain");
+    await setKnob(app, "Gain", "Gain", "3");
+    const toast = app.getByRole("alert").filter({ hasText: "Render failed" });
+    await expect(toast.locator(".ds-toast-title")).toHaveText("Render failed");
+    await expect(toast.locator(".ds-toast-msg")).toHaveText("Array buffer allocation failed");
+    // Not repeated in the status line; no hints for keys that are gone.
+    await expect(app.locator(".sfx-statusbar:visible")).not.toContainText("Render failed");
+    await expect(app.locator(".sfx-statusbar:visible")).not.toContainText("Loop / Variations / Split");
+    await toast.getByRole("button", { name: "Dismiss error" }).click();
+    await expect(toast).toHaveCount(0);
+  });
+});

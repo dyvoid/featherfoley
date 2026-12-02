@@ -2876,6 +2876,32 @@ button.ds-check:focus-visible {
   pointer-events: none;
 }
 
+/* Errors: the kit's toast with a danger dot, in the toast spot above the status bar; it
+   stays until dismissed or replaced. */
+
+.sfx-error-toast {
+  width: min(380px, calc(100vw - 2 * var(--space-4)));
+  box-sizing: border-box;
+  pointer-events: auto;
+}
+
+.sfx-error-toast .ds-toast-msg {
+  overflow-wrap: anywhere;
+}
+
+/* The kit's close glyph box is 14 px; a button's own padding squeezed the icon out of it. */
+.sfx-error-toast .ds-toast-close {
+  width: 20px;
+  height: 20px;
+  margin-top: 0;
+  padding: 0;
+  border-radius: var(--radius-xs);
+}
+
+.sfx-error-toast .ds-toast-close svg {
+  flex-shrink: 0;
+}
+
 .sfx-undo-toast {
   align-items: center;
   gap: var(--space-4);

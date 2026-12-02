@@ -24,12 +24,12 @@ import {
   Square,
   Upload,
   Wand2,
-  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { revealInExplorer, saveToLibraryFolder } from "../api";
 import { useHostAccess } from "../hostAccess";
+import { ErrorToast } from "../components/ErrorToast";
 import { KeyHints } from "../components/KeyHints";
 import { SpectrumMeter } from "../components/SpectrumMeter";
 import { FolderEntry, SearchHit } from "../types";
@@ -375,9 +375,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [savingToLibrary, setSavingToLibrary] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string>("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  // Errors show as a toast (ErrorToast), not in the status line too.
   const reportError = useCallback((msg: string) => {
     setErrMsg(msg);
-    setStatusMsg(msg);
   }, []);
   /** Which output dialog is open; it acts on the current page's output. */
   const [saveDlg, setSaveDlg] = useState<"save" | "download" | null>(null);
@@ -3161,9 +3161,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 { keys: "← →", label: "Nudge (Shift: 10 ms)" },
               ]
             : []),
-          { keys: "1 2 C", label: "Edit / Create" },
+          { keys: "C", label: "Edit / Create" },
           { keys: "Ctrl+Z", label: "Undo" },
-          { keys: "3 4 5", label: "Loop / Variations / Split" },
           { keys: "Ctrl+S", label: "Save" },
           { keys: "Alt+1", label: "Library" },
           { keys: "Scroll", label: "Zoom" },
@@ -3558,23 +3557,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
       )}
 
       {/* Studio Footer Status Bar */}
+      {errMsg && active && <ErrorToast message={errMsg} onDismiss={() => setErrMsg(null)} />}
+
       <footer className="sfx-statusbar">
-        {errMsg ? (
-          <span className="ds-tnum sfx-status-err">
-            {errMsg}
-            <button
-              type="button"
-              className="sfx-similar-exit"
-              aria-label="Dismiss error"
-              onClick={() => setErrMsg(null)}
-            >
-              <X size={11} />
-              dismiss
-            </button>
-          </span>
-        ) : (
-          <span className="ds-tnum">{statusMsg}</span>
-        )}
+        <span className="ds-tnum">{statusMsg}</span>
         <KeyHints hints={keyHints} />
       </footer>
 
