@@ -107,7 +107,7 @@ The cost/quality split that worked for review-and-fix loops in this repo:
 | [Build Spec](build_spec.md) | Full functional specification, schemas, CLI, API, MCP, and milestones |
 | [Architecture Overview](docs/architecture/overview.md) | System structure, key components, data flow, and constraints |
 | [ADR Log](docs/adr/) | Architecture decisions and their rationale |
-| [Roadmap](docs/ROADMAP.md) | Milestones M1-M4, verification items, and status |
+| [Roadmap](docs/ROADMAP.md) | Open features and their status (done rows are deleted) |
 | [Git Strategy](docs/git-strategy.md) | Branching, merging, commit rules, and CI expectations |
 | [PICKUP](PICKUP.md) | What to do next and why (overwrite-only; not status, not the backlog) |
 | [Keyboard Contract](docs/testing/keyboard-contract.md) | Expected keyboard/focus behavior, rule IDs mirrored by `web/e2e/` tests |
