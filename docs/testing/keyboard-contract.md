@@ -29,7 +29,7 @@ Global principles:
 | L2 | results shown | Space | Play/pause the selected row at its best-chunk offset. Starting another row stops the first. |
 | L3 | results shown | Enter | Toggle the inspector panel. |
 | L4 | results shown | F | Toggle favorite on the selected row. |
-| L5 | results shown | R | Reveal the selected file. On failure the footer shows an error. |
+| L5 | results shown | R | Reveal the selected file. On failure an error toast says so. |
 | L6 | anywhere outside a text field | `/` | Focus the search box. |
 | L7 | search box focused | Escape | Blur the search box; library shortcuts work again. |
 | L8 | results shown | E | Load the selected row into the Studio and switch to the Studio tab; library audio stops. See T4/T5 for what happens to work already in the Studio. |
@@ -43,7 +43,7 @@ Global principles:
 | L16 | Library modal open | Escape | Close the modal; focus returns to the button that opened it. Library shortcuts are inert while open. |
 | L17 | Remove root / Rebuild all | click | First click arms ("Confirm …") for ~3 s; only a second click acts. Remove is disabled while a scan runs. |
 | L18 | Play from best match switch, Favorites only checkbox | Tab, then Space / Enter | Reachable by Tab and toggled by keyboard; exposes role and checked state. |
-| L19 | transient footer error (e.g. reveal failed) | — | Clears after ~5 s. The "Similar to …" chip in the search bar is not transient and has an "Exit similarity view" button. |
+| L19 | an error in the Library or the Studio (e.g. reveal failed, render failed) | click × | Errors show as the kit's toast (danger dot, what failed, why), the same in both tabs, above the status bar; one stays until its × dismisses it or a newer error replaces it, and is not repeated in the status line. Status messages (e.g. "Finding sounds similar to …") stay in the status line and clear after ~5 s. The "Similar to …" chip in the search bar is not transient and has an "Exit similarity view" button. |
 | L20 | Library modal / first-run screen | click / Enter | "Add folder…" opens the native picker and adds the pick. "or enter a path" reveals an empty, focused path field (no placeholder); Enter adds and hides it; Cancel hides it and returns focus to "or enter a path". |
 | L21 | UI opened from another machine on the LAN (`/api/library` reports `is_local: false`) | R | Does nothing (no reveal request). Reveal, Copy path, Add folder, Remove, Scan and Rebuild controls are not rendered; the Folders list is read-only. Search, playback, favorites, Studio and save-to-library work as usual. |
 
