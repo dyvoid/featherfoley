@@ -186,3 +186,35 @@ test.describe("Studio, Tone & EQ", () => {
     await expect(node(app, "mid")).toHaveAttribute("aria-valuetext", /Q 1\.12/);
   });
 });
+
+test.describe("Studio, EQ graph of a low sample rate file", () => {
+  test.use({ apiOptions: { audioSampleRate: 8000 } });
+
+  test("the response stops at Nyquist: no images of a bell above it", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "EQ");
+    await app.locator(".sfx-eq-module").waitFor();
+    await app.getByRole("button", { name: "Select Mid band" }).click();
+    await typeValue(app, "Mid frequency", "400");
+    await typeValue(app, "Mid gain", "12");
+    // Without the fix the bell's images (8 kHz ± 400 Hz, 16 kHz ± 400 Hz) reach +12 dB.
+    const curvePixelsAboveNyquist = await app.locator(".sfx-eq-graph-canvas").evaluate((el) => {
+      const cv = el as HTMLCanvasElement;
+      const g = cv.getContext("2d");
+      if (!g) return -1;
+      const dpr = cv.width / cv.clientWidth;
+      const [left, right, top, bottom] = [30, 10, 8, 20].map((v) => v * dpr);
+      const pw = cv.width - left - right;
+      const ratio = (hz: number) => (Math.log10(hz) - Math.log10(20)) / (Math.log10(20000) - Math.log10(20));
+      const x0 = Math.ceil(left + ratio(4400) * pw);
+      const data = g.getImageData(x0, top, cv.width - right - x0, cv.height - top - bottom).data;
+      let hits = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, gr, b] = [data[i], data[i + 1], data[i + 2]];
+        if (r > 180 && r - b > 90 && gr > 100) hits++; // the warm --accent-1 curve
+      }
+      return hits;
+    });
+    expect(curvePixelsAboveNyquist).toBe(0);
+  });
+});

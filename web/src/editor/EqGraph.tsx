@@ -102,6 +102,7 @@ interface Palette {
   specIn: string;
   specOut: string;
   specOutFill: string;
+  aboveNyquist: string;
 }
 
 function readPalette(): Palette {
@@ -114,6 +115,7 @@ function readPalette(): Palette {
     specIn: readTokenColor("--accent-2-600", "#3a8597"),
     specOut: readTokenColor("--accent-2-400", "#58b5c9"),
     specOutFill: readTokenColor("--accent-2-muted-bg", "rgba(88, 181, 201, 0.16)"),
+    aboveNyquist: readTokenColor("--surface-sunken", "rgba(0, 0, 0, 0.35)"),
   };
 }
 
@@ -212,13 +214,35 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     g.stroke();
 
     const response = eqResponseCurveDb(eq, CURVE_FREQS, sampleRate);
+    // Nothing exists above Nyquist, and a digital filter's response repeats there (a bell
+    // would show images of itself): every curve stops at Nyquist, the rest is dimmed.
+    const nyquist = sampleRate / 2;
+    let n = CURVE_POINTS;
+    while (n > 2 && CURVE_FREQS[n - 1] > nyquist) {
+      n--;
+    }
+    if (nyquist < EQ_MAX_HZ) {
+      const xn = px + freqToRatio(nyquist) * pw;
+      g.save();
+      g.globalAlpha = 0.7;
+      g.fillStyle = pal.aboveNyquist;
+      g.fillRect(xn, py, px + pw - xn, ph);
+      g.restore();
+      g.fillStyle = pal.text;
+      const khz = +(nyquist / 1000).toFixed(nyquist < 1000 ? 2 : 1);
+      const lbl = `Above Nyquist (${khz} kHz)`;
+      const lw = g.measureText(lbl).width;
+      if (px + pw - xn > lw + 8) {
+        g.fillText(lbl, xn + 4, py + 12);
+      }
+    }
 
     // Spectra: input as a dim outline, output (input + EQ) filled.
     const input = liveRef.current ?? averageDb;
     if (input) {
       if (eq.on) {
         g.beginPath();
-        for (let i = 0; i < CURVE_POINTS; i++) {
+        for (let i = 0; i < n; i++) {
           const y = ySpec(input[i], i);
           if (i === 0) {
             g.moveTo(xAt(i), y);
@@ -232,15 +256,15 @@ export const EqGraph: React.FC<EqGraphProps> = ({
       }
       g.beginPath();
       g.moveTo(px, py + ph);
-      for (let i = 0; i < CURVE_POINTS; i++) {
+      for (let i = 0; i < n; i++) {
         g.lineTo(xAt(i), ySpec(input[i] + response[i], i));
       }
-      g.lineTo(px + pw, py + ph);
+      g.lineTo(xAt(n - 1), py + ph);
       g.closePath();
       g.fillStyle = pal.specOutFill;
       g.fill();
       g.beginPath();
-      for (let i = 0; i < CURVE_POINTS; i++) {
+      for (let i = 0; i < n; i++) {
         const y = ySpec(input[i] + response[i], i);
         if (i === 0) {
           g.moveTo(xAt(i), y);
@@ -259,10 +283,10 @@ export const EqGraph: React.FC<EqGraphProps> = ({
       const own = eqBandResponseCurveDb(eq, selected, CURVE_FREQS, sampleRate);
       g.beginPath();
       g.moveTo(px, yGain(0));
-      for (let i = 0; i < CURVE_POINTS; i++) {
+      for (let i = 0; i < n; i++) {
         g.lineTo(xAt(i), yGain(own[i]));
       }
-      g.lineTo(px + pw, yGain(0));
+      g.lineTo(xAt(n - 1), yGain(0));
       g.closePath();
       g.fillStyle = pal.bandFill;
       g.fill();
@@ -270,7 +294,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
 
     // Composite response
     g.beginPath();
-    for (let i = 0; i < CURVE_POINTS; i++) {
+    for (let i = 0; i < n; i++) {
       const y = yGain(response[i]);
       if (i === 0) {
         g.moveTo(xAt(i), y);
