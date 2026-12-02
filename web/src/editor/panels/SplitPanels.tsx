@@ -9,6 +9,9 @@ interface SplitPanelsProps {
   setSpec: React.Dispatch<React.SetStateAction<SplitSpec>>;
   onReset: () => void;
   segments: SplitSegment[];
+  /** Per piece: false when it is left out of Download and Save. */
+  included: boolean[];
+  onToggleIncluded: (idx: number) => void;
   stems: string[];
   joinedCount: number;
   /** Cuts placed or moved by hand. */
@@ -66,6 +69,7 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
   const set = <K extends keyof SplitSpec>(key: K) => (v: SplitSpec[K]) =>
     p.setSpec((s) => ({ ...s, [key]: v }));
   const L = SPLIT_LIMITS;
+  const leftOut = p.included.filter((on) => !on).length;
   return (
     <div className="sfx-split-grid">
       <section className="sfx-rack-card">
@@ -125,6 +129,7 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
           <span className="ds-panel-title">Pieces</span>
           <span className="sfx-rack-hint ds-tnum">
             {p.segments.length} piece{p.segments.length === 1 ? "" : "s"}
+            {leftOut > 0 ? ` · ${leftOut} left out` : ""}
             {p.joinedCount > 0 ? ` · ${p.joinedCount} joined` : ""}
             {p.addedCount > 0 ? ` · ${p.addedCount} placed by hand` : ""}
           </span>
@@ -158,12 +163,33 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
             {p.segments.map((seg, i) => {
               const playing = p.playingSegment === i;
               const active = p.activeSegment === i;
+              const on = p.included[i] !== false;
               return (
                 <li
                   key={`${seg.start}-${seg.end}`}
-                  className={`sfx-split-row ${active ? "active" : ""}`}
+                  className={`sfx-split-row ${active ? "active" : ""} ${on ? "" : "left-out"}`}
                   onClick={() => p.onSelect(i)}
                 >
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={on}
+                    aria-label={`Include piece ${i + 1}`}
+                    title={
+                      on
+                        ? "Included in Download and Save (click to leave it out)"
+                        : "Left out of Download and Save (click to include it)"
+                    }
+                    className="ds-switch-item sfx-module-switch sfx-split-include"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      p.onToggleIncluded(i);
+                    }}
+                  >
+                    <span className={`ds-switch-track ${on ? "on" : ""}`}>
+                      <span className="ds-switch-thumb" />
+                    </span>
+                  </button>
                   <button
                     type="button"
                     className={`sfx-icon-btn ${playing ? "playing" : ""}`}

@@ -181,6 +181,32 @@ test.describe("split page", () => {
     await expect(zipBox).toHaveAttribute("aria-checked", "false");
   });
 
+  test("P10 a piece switched off is left out of Download, keeping the other names", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    const include2 = app.getByRole("switch", { name: "Include piece 2" });
+    await expect(include2).toHaveAttribute("aria-checked", "true");
+    await include2.click();
+    await expect(include2).toHaveAttribute("aria-checked", "false");
+    await expect(pieces(app).nth(1)).toHaveClass(/left-out/);
+    await expect(app.getByText("· 1 left out")).toBeVisible();
+    await expect(pieces(app)).toHaveCount(4); // still listed
+
+    await app.getByRole("button", { name: "Download 3 files" }).click();
+    const dlg = app.getByRole("dialog", { name: "Download pieces" });
+    await expect(dlg.getByRole("list", { name: "Files" }).getByRole("listitem")).toHaveCount(3);
+    const download = app.waitForEvent("download");
+    await dlg.getByRole("button", { name: "Download zip (3 files)" }).click();
+    const buf = fs.readFileSync(await (await download).path());
+    expect(zipNames(buf)).toEqual(["snd0_01.wav", "snd0_03.wav", "snd0_04.wav"]);
+
+    // Back in: all four again.
+    await include2.click();
+    await expect(app.getByRole("button", { name: "Download 4 files" })).toBeVisible();
+  });
+
   test("P10 Save to Library saves every piece as its own file", async ({ app, api }) => {
     await openSplit(app);
     await expect(pieces(app)).toHaveCount(4);

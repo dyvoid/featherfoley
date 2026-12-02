@@ -288,6 +288,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [splitSpec, setSplitSpec] = useState<SplitSpec>(DEFAULT_SPLIT_SPEC);
   /** Pause midpoints joined by hand; a join holds while its pause contains the sample. */
   const [joinedCuts, setJoinedCuts] = useState<ReadonlySet<number>>(() => new Set());
+  /**
+   * Split pieces left out of the output, by a sample inside each (a piece is left out while it
+   * contains one): survives setting changes that move the piece edges, as joins do.
+   */
+  const [leftOutAt, setLeftOutAt] = useState<ReadonlySet<number>>(() => new Set());
   /** Cuts placed or moved by hand on the Split page. */
   const [manualCuts, setManualCuts] = useState<readonly ManualCut[]>([]);
   const nextCutId = useRef(1);
@@ -1497,7 +1502,32 @@ export const StudioView: React.FC<StudioViewProps> = ({
   useEffect(() => {
     setJoinedCuts(new Set());
     setManualCuts([]);
+    setLeftOutAt(new Set());
   }, [processedChannels]);
+  const splitIncluded = useMemo(
+    () =>
+      splitPlan.segments.map(
+        (seg) => ![...leftOutAt].some((a) => a >= seg.start && a < seg.end)
+      ),
+    [splitPlan.segments, leftOutAt]
+  );
+  /** Include piece `idx` in the output, or leave it out. */
+  const toggleIncluded = useCallback(
+    (idx: number) => {
+      const seg = splitPlan.segments[idx];
+      if (!seg) {
+        return;
+      }
+      setLeftOutAt((prev) => {
+        const inside = [...prev].filter((a) => a >= seg.start && a < seg.end);
+        if (inside.length > 0) {
+          return new Set([...prev].filter((a) => !inside.includes(a)));
+        }
+        return new Set(prev).add(Math.floor((seg.start + seg.end) / 2));
+      });
+    },
+    [splitPlan.segments]
+  );
   const pieceCount = splitPlan.segments.length;
   useEffect(() => {
     setSplitActive((i) => Math.max(0, Math.min(i, pieceCount - 1)));
@@ -1651,8 +1681,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
 
   const splitOverlay = useMemo(
-    () => ({ segments: splitPlan.segments, cuts: splitPlan.cuts, activeSegment: splitActive }),
-    [splitPlan, splitActive]
+    () => ({
+      segments: splitPlan.segments,
+      cuts: splitPlan.cuts,
+      activeSegment: splitActive,
+      included: splitIncluded,
+    }),
+    [splitPlan, splitActive, splitIncluded]
   );
 
   // ----- Output: each page saves and downloads its own result -----
@@ -1682,15 +1717,30 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     if (page === "split") {
       const chs = processedChannels ?? [];
-      return splitPlan.segments.map((seg, i) => ({
-        id: `split:${seg.start}-${seg.end}`,
-        name: splitStems[i],
-        channels: chs.map((ch) => ch.subarray(seg.start, seg.end)),
-        sampleRate,
-      }));
+      // Left-out pieces are not written; the rest keep the names the list shows.
+      return splitPlan.segments.flatMap((seg, i) =>
+        splitIncluded[i]
+          ? [
+              {
+                id: `split:${seg.start}-${seg.end}`,
+                name: splitStems[i],
+                channels: chs.map((ch) => ch.subarray(seg.start, seg.end)),
+                sampleRate,
+              },
+            ]
+          : []
+      );
     }
     return null;
-  }, [page, selectedTakes, processedChannels, splitPlan.segments, splitStems, sampleRate]);
+  }, [
+    page,
+    selectedTakes,
+    processedChannels,
+    splitPlan.segments,
+    splitIncluded,
+    splitStems,
+    sampleRate,
+  ]);
   const multiCount = multiOutputs?.length ?? 0;
 
   const handleFindSimilarEdited = useCallback(() => {
@@ -3344,6 +3394,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     setSpec={setSplitSpec}
                     onReset={() => setSplitSpec(DEFAULT_SPLIT_SPEC)}
                     segments={splitPlan.segments}
+                    included={splitIncluded}
+                    onToggleIncluded={toggleIncluded}
                     stems={splitStems}
                     joinedCount={joinedCount}
                     addedCount={manualCuts.length}

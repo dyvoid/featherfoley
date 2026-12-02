@@ -3318,7 +3318,7 @@ button.ds-check:focus-visible {
 
 .sfx-split-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 5em 4.5em 7.5em;
+  grid-template-columns: auto auto minmax(0, 1fr) 5em 4.5em 7.5em;
   align-items: center;
   gap: var(--space-3);
   padding: 2px var(--space-2);
@@ -3335,6 +3335,20 @@ button.ds-check:focus-visible {
 .sfx-split-row.active {
   border-color: var(--accent-3-500);
   background: var(--accent-3-muted-bg);
+}
+
+/* A piece left out of Download and Save: still listed (and playable), dimmed. */
+.sfx-split-row.left-out .sfx-split-name,
+.sfx-split-row.left-out .sfx-split-time {
+  opacity: 0.45;
+}
+
+.sfx-split-row.left-out .sfx-split-name {
+  text-decoration: line-through;
+}
+
+.sfx-split-include {
+  padding: 0;
 }
 
 .sfx-split-row .sfx-icon-btn.playing {
