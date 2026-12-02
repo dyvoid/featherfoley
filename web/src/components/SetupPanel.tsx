@@ -65,7 +65,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         <p className="ds-empty-desc">
           {isLocal
             ? "Choose the folders that hold your sound library. Search is ready as soon as the first sounds have been scanned."
-            : "No sound library is set up yet. Add folders in sfx-search on the machine that hosts it."}
+            : "No sound library is set up yet. Add folders in FeatherFoley on the machine that hosts it."}
         </p>
         <div className="sfx-empty-actions">
           <AddFolderControl onBrowse={onBrowse} onAddPath={onAddPath} primary />

@@ -34,7 +34,7 @@ A local, fully offline librarian-plus-workbench for personal SFX collections. Un
 
 ## Brand Commitments
 
-- Name: `sfx-search`
+- Name: FeatherFoley
 - Visual identity: dyvoided.2 (see DESIGN.md) — graphite neutrals, category-assigned accents
 - Voice: literal, terse, technical; mono micro-labels; no emoji, no exclamation points
 

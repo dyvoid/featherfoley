@@ -12,17 +12,17 @@ import numpy.typing as npt
 import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
+from featherfoley.api import create_app
+from featherfoley.config import Config, LibraryConfig, PathsConfig, StudioConfig
+from featherfoley.fx import dsp
+from featherfoley.fx.chain import ChainSpec, ModuleSpec, Superseded, clamp_region, render
+from featherfoley.fx.modules import MODULES, EqParams, eq_stages
+from featherfoley.fx.routes import encode_audio
+from featherfoley.fx.store import FxStore
+from featherfoley.indexer import run_indexer
+from featherfoley.scan import compute_file_id
+from featherfoley.store import SfxStore
 from pydantic import ValidationError
-from sfxsearch.api import create_app
-from sfxsearch.config import Config, LibraryConfig, PathsConfig, StudioConfig
-from sfxsearch.fx import dsp
-from sfxsearch.fx.chain import ChainSpec, ModuleSpec, Superseded, clamp_region, render
-from sfxsearch.fx.modules import MODULES, EqParams, eq_stages
-from sfxsearch.fx.routes import encode_audio
-from sfxsearch.fx.store import FxStore
-from sfxsearch.indexer import run_indexer
-from sfxsearch.scan import compute_file_id
-from sfxsearch.store import SfxStore
 
 from .conftest import FakeEmbedder
 
@@ -660,12 +660,12 @@ def test_output_gain_applies_after_every_module() -> None:
 
 
 def test_e2e_registry_snapshot_is_current() -> None:
-    from sfxsearch.fx.snapshot import snapshot_text
+    from featherfoley.fx.snapshot import snapshot_text
 
     path = Path(__file__).parent.parent / "web" / "e2e" / "fxModules.json"
     assert path.read_text(encoding="utf-8") == snapshot_text(), (
         "web/e2e/fxModules.json is stale: "
-        "uv run python -m sfxsearch.fx.snapshot web/e2e/fxModules.json"
+        "uv run python -m featherfoley.fx.snapshot web/e2e/fxModules.json"
     )
 
 

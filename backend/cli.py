@@ -1,4 +1,4 @@
-"""Typer CLI entry points for sfx-search."""
+"""Typer CLI entry points for FeatherFoley."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from .search import SearchEngine, SearchHit, SearchMode
 from .store import ModelMismatchError, SearchFilters, SfxStore
 
 app = typer.Typer(
-    name="sfxsearch",
+    name="featherfoley",
     help="Local semantic and hybrid search engine for sound-effects libraries.",
     add_completion=False,
 )
@@ -324,7 +324,7 @@ def cmd_serve(
 
     fastapi_app = create_app(config=cfg)
     console.print(
-        f"[bold green]Starting sfx-search server on http://{bind_host}:{bind_port}[/bold green]"
+        f"[bold green]Starting FeatherFoley server on http://{bind_host}:{bind_port}[/bold green]"
     )
     uvicorn.run(fastapi_app, host=bind_host, port=bind_port, log_level="info")
 
@@ -491,7 +491,7 @@ def cmd_stats(
         sys.stdout.write(json.dumps(stats, indent=2, ensure_ascii=False) + "\n")
         return
 
-    table = Table(title="sfx-search Library Statistics")
+    table = Table(title="FeatherFoley Library Statistics")
     table.add_column("Metric", style="cyan")
     table.add_column("Value", style="white")
     table.add_row("Database path", str(cfg.db_dir))

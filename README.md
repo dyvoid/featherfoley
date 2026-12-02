@@ -1,6 +1,6 @@
-# sfx-search
+# FeatherFoley
 
-[![CI](https://github.com/dyvoid/sfx-search/actions/workflows/ci.yml/badge.svg)](https://github.com/dyvoid/sfx-search/actions/workflows/ci.yml)
+[![CI](https://github.com/dyvoid/featherfoley/actions/workflows/ci.yml/badge.svg)](https://github.com/dyvoid/featherfoley/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)
 ![CUDA](https://img.shields.io/badge/CUDA-fp16%20CLAP-76B900?logo=nvidia&logoColor=white)
@@ -71,25 +71,25 @@ uv sync --extra dev
 Copy-Item config.example.toml config.toml
 
 # 3. Index one or more sound library folders from the CLI
-uv run sfxsearch index "D:/SFX"
+uv run featherfoley index "D:/SFX"
 
 # 4. Search from the CLI
-uv run sfxsearch search "slow wooden floor creak, large empty house" -k 20
-uv run sfxsearch search "metallic clang dur:0.5-4 -voice" --mode hybrid
-uv run sfxsearch similar <file_id-or-path>
+uv run featherfoley search "slow wooden floor creak, large empty house" -k 20
+uv run featherfoley search "metallic clang dur:0.5-4 -voice" --mode hybrid
+uv run featherfoley similar <file_id-or-path>
 
 # 5. View library statistics
-uv run sfxsearch stats
+uv run featherfoley stats
 
 # 6. Run evaluation harness
-uv run sfxsearch eval eval/queries.example.yaml -v hybrid -v audio_only -v keyword_only --show-misses
+uv run featherfoley eval eval/queries.example.yaml -v hybrid -v audio_only -v keyword_only --show-misses
 
 # 7. Build frontend and serve Web UI + HTTP API on http://127.0.0.1:8765
 cd web
 npm install
 npm run build
 cd ..
-uv run sfxsearch serve
+uv run featherfoley serve
 ```
 
 ### Using the UI from another machine on your LAN
@@ -98,7 +98,7 @@ Run the server on the machine that holds the library, bound to all interfaces, a
 through its firewall:
 
 ```powershell
-uv run sfxsearch serve --host 0.0.0.0
+uv run featherfoley serve --host 0.0.0.0
 ```
 
 Open `http://<that-machine's-IP>:8765` (e.g. `http://192.168.1.10:8765`) from the other computer;
@@ -113,10 +113,10 @@ host-only and hidden there. There is no authentication, so use this on a trusted
 
 ```powershell
 # Stdio transport (for Claude Desktop / Windsurf / Devin / Cursor MCP clients)
-uv run sfxsearch serve --mcp --mcp-transport stdio
+uv run featherfoley serve --mcp --mcp-transport stdio
 
 # Streamable HTTP transport
-uv run sfxsearch serve --mcp --mcp-transport streamable-http --host 127.0.0.1 --port 8766
+uv run featherfoley serve --mcp --mcp-transport streamable-http --host 127.0.0.1 --port 8766
 ```
 
 ## Verification & Testing
@@ -136,14 +136,14 @@ npm run test:e2e
 
 ## Troubleshooting
 
-- **Model mismatch error on index/search:** `sfx-search` refuses to mix embeddings from different checkpoints in one database. Pass `--reindex` to `sfxsearch index` (or click **Rebuild all** in the Folders modal) to rebuild the tables with the new model, or point `paths.data_dir` in `config.toml` to a new directory.
+- **Model mismatch error on index/search:** FeatherFoley refuses to mix embeddings from different checkpoints in one database. Pass `--reindex` to `featherfoley index` (or click **Rebuild all** in the Folders modal) to rebuild the tables with the new model, or point `paths.data_dir` in `config.toml` to a new directory.
 - **Browser cannot play high-bit-depth WAV / multichannel / AIFF files:** The `/api/audio/{file_id}` endpoint automatically detects non-browser-native formats and transcodes them on the fly to a cached 48 kHz 16-bit PCM WAV stream with full HTTP `Range` support.
 
 ## Project Structure
 
 ```
 .github/workflows/  GitHub Actions CI (Python lint/type/test, web build and e2e on main & PRs)
-backend/            Python package `sfxsearch`
+backend/            Python package `featherfoley`
   fx/               Studio effects chain: modules, chain executor, stage cache, /api/fx routes
   cli.py            Typer CLI: index, search, similar, serve, eval, stats
   config.py         Pydantic settings loaded from config.toml + persisted settings.json

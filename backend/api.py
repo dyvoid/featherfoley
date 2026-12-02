@@ -1,4 +1,4 @@
-"""FastAPI HTTP server for sfx-search."""
+"""FastAPI HTTP server for FeatherFoley."""
 
 from __future__ import annotations
 
@@ -461,7 +461,7 @@ def _require_local(request: Request) -> None:
     if not _is_local_client(request):
         raise HTTPException(
             status_code=403,
-            detail="This action is only available on the machine running sfx-search",
+            detail="This action is only available on the machine running FeatherFoley",
         )
 
 
@@ -502,7 +502,7 @@ def create_app(
     engine = SearchEngine(config=cfg, store=st, embedder=embedder)
     index_mgr = BackgroundIndexManager(config=cfg, store=st, engine=engine)
 
-    app = FastAPI(title="sfx-search API", version="0.1.0")
+    app = FastAPI(title="FeatherFoley API", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -1266,7 +1266,7 @@ def create_app(
     def api_folders() -> dict[str, Any]:
         return {"folders": st.get_folder_index()}
 
-    web_dist_env = os.environ.get("SFXSEARCH_WEB_DIST")
+    web_dist_env = os.environ.get("FEATHERFOLEY_WEB_DIST")
     web_dist = (
         Path(web_dist_env).resolve()
         if web_dist_env

@@ -3,7 +3,7 @@ requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sfxsearch"
+name = "featherfoley"
 version = "0.1.0"
 description = "Local semantic and hybrid search engine for sound-effects libraries"
 readme = "README.md"
@@ -44,15 +44,15 @@ dev = [
 ]
 
 [project.scripts]
-sfxsearch = "sfxsearch.cli:app"
+featherfoley = "featherfoley.cli:app"
 
 [tool.setuptools]
-packages = ["sfxsearch", "sfxsearch.eval", "sfxsearch.fx"]
+packages = ["featherfoley", "featherfoley.eval", "featherfoley.fx"]
 
 [tool.setuptools.package-dir]
-sfxsearch = "backend"
-"sfxsearch.eval" = "backend/eval"
-"sfxsearch.fx" = "backend/fx"
+featherfoley = "backend"
+"featherfoley.eval" = "backend/eval"
+"featherfoley.fx" = "backend/fx"
 
 [tool.uv.sources]
 torch = [
