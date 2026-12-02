@@ -11,6 +11,7 @@ full.** Do not commit, branch, or merge from partial recollection of the rules.
 
 At session start read only what the task needs, in this order: `PICKUP.md`; the overview section the
 task touches and the ADRs it links; for review work, [Review Decisions](docs/review-decisions.md).
+UI or visual work: read [DESIGN](DESIGN.md) in full first and use dyvoided components and tokens; check every element against it before handoff.
 
 ## AI Instructions
 - Needs human review before it lands: the list in [Git Strategy](docs/git-strategy.md#code-review),
