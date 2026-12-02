@@ -18,12 +18,10 @@ A local, offline search engine for large personal sound-effects libraries (30–
   - Continuous anti-aliased mirror-envelope mini-waveforms with pointer-drag scrubbing, best-window highlights on long files, and a real-time 16-band Web Audio FFT spectrum & peak-hold meter.
   - Instant HTTP `Range` (`206 Partial Content`) playback starting at the best-matching 10s window offset, with on-the-fly `ffmpeg` WAV transcoding and disk caching for non-browser-native formats (AIFF, multichannel, 32-bit float).
   - Keyboard-first workflow (<kbd>↑</kbd>/<kbd>↓</kbd> navigate, <kbd>Space</kbd> play/pause, <kbd>R</kbd> reveal in Explorer, <kbd>F</kbd> toggle favorite, <kbd>Enter</kbd> toggle inspector, <kbd>/</kbd> focus search, <kbd>E</kbd> edit in Studio) and drag-and-drop reference audio matching.
-- **Studio (non-destructive, in-browser DSP):** Library and Studio are tabs (<kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd>) that each keep their state. Send a result to the Studio with **Edit in Studio** (<kbd>E</kbd>), or open or drop any audio file there, to work on a decoded copy through a real-time processing chain:
-  - **Edit page** — **Trim & Gain** (draggable IN/OUT crop handles, boundary fades, a soft clipper that shaves stray peaks before normalizing (4x oversampled, or a fast draft mode for quick edits), with the clipped part shown on the waveform, gain, normalize) and **Tone & EQ** (biquad EQ chain with a live frequency-response graph). Edits apply live; each module has a Reset.
-  - **Loop** (<kbd>3</kbd>, opens over the edit page) — loop-point editor on the edited sound with zoom-to-seam, zero-crossing snapping, adjustable crossfade, an automatic loop-candidate finder in a Web Worker, and a seam oscilloscope with continuity metrics.
-  - **Variations** (<kbd>4</kbd>, opens over the edit page) — round-robin takes from the edited sound with pitch/volume modulation curves in Foley or Melodic mode; audition, re-roll and select takes.
-  - **Split** (<kbd>5</kbd>, opens over the edit page) — cut a long recording (e.g. a dialogue session) into pieces at its pauses: threshold, minimum pause, padding and minimum piece length, with every cut shown on the waveform; click a cut (or <kbd>J</kbd>) to join pieces where a pause was inside a line, <kbd>P</kbd> plays one piece. Several files (pieces or takes) download as one zip by default.
-  - Each page **saves to a library folder** (`/api/library/save`, indexed like any other file) or **downloads** its own output: the edit, the loop with its crossfade baked in, or the selected takes. **Replace source** turns a loop or take into the file being edited, with Undo.
+- **Studio:** Library and Studio are tabs (<kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd>) that each keep their state. Send a result there with **Edit in Studio** (<kbd>E</kbd>), or open or drop any audio file. Edits are non-destructive and rendered by the backend's effects chain ([ADR 0011](docs/adr/0011-backend-effects-chain.md)); the browser plays, displays and runs the Create tools.
+  - **Edit tab** — trim with IN/OUT markers and fields (plus Trim silence), then a free-order **effects chain**: Gain, Normalize (with presets), Clipper, Fades, Reverse, Utility (DC offset, polarity, channel swap, stereo width), a five-band EQ with a live spectrum, and Pitch (semitones and cents, length kept). Add, bypass, drag to reorder, collapse and remove modules; knobs reset with double-click or Ctrl+click; an Output fader with a live meter; undo / redo. Select a module to see its own output on the waveform, with its input faintly behind it, or switch to the final output.
+  - **Create tab** — **Loop**: a seamless loop with a crossfaded seam (pre-roll, post-roll or internal), an automatic loop-point finder and a seam scope. **Variations**: round-robin takes with pitch and volume curves, in Foley or Melodic mode. **Split**: cut a long recording into pieces at its pauses; join pieces, add and move cuts by hand, and switch pieces off to leave them out.
+  - **Output** — every page **saves into a library folder** (indexed like any other file) or **downloads** (WAV, FLAC, MP3, Ogg Vorbis or Opus; several files as one zip). **Replace source** makes a loop or take the file being edited, with Undo.
 - **First-Run Folder Setup & Live Background Indexing:** Add or remove library folders directly from the UI (with native Windows folder picker support); files are decoded and embedded in the background and search unlocks automatically as soon as the first batch commits.
 - **MCP Server:** Exposes `search_sounds`, `batch_search`, `find_similar`, `get_sound`, and `library_stats` over `stdio` and `streamable-http`.
 
@@ -129,9 +127,10 @@ uv run --extra dev black --check backend tests
 uv run --extra dev mypy backend tests
 uv run --extra dev pytest -v -p no:cacheprovider
 
-# Frontend TypeScript check and production bundle build
+# Frontend TypeScript check and production bundle build, then the e2e suite
 cd web
 npm run build
+npm run test:e2e
 ```
 
 ## Troubleshooting
@@ -142,8 +141,9 @@ npm run build
 ## Project Structure
 
 ```
-.github/workflows/  GitHub Actions CI (Python lint/type/test + Web build on main & PRs)
+.github/workflows/  GitHub Actions CI (Python lint/type/test, web build and e2e on main & PRs)
 backend/            Python package `sfxsearch`
+  fx/               Studio effects chain: modules, chain executor, stage cache, /api/fx routes
   cli.py            Typer CLI: index, search, similar, serve, eval, stats
   config.py         Pydantic settings loaded from config.toml + persisted settings.json
   scan.py           Library walker, Windows long/unicode paths, manifest diffing
@@ -159,8 +159,10 @@ backend/            Python package `sfxsearch`
   eval/harness.py   Evaluation harness (Recall@10/50, MRR, nDCG@20, variant comparison)
 web/                React + TypeScript + Vite + dyvoided.2 design system SPA
   src/components/   MiniWaveform, SpectrumMeter, DetailPanel, FolderTree, DsSelect/DsRange
-  src/editor/       Studio: StudioView, EditorWaveform, SeamScope, in-browser DSP
-                    (decode/dspChain/loopdsp/variations) + search Web Worker
+  src/editor/       Studio: StudioView, EditorWaveform, SeamScope, the chain UI (chain/),
+                    the backend client (audio/fxClient), loop / variations / split DSP and
+                    the loop-search Web Worker
+  e2e/              Playwright tests against a mocked API (the Keyboard Contract)
 tests/              Unit and integration test suite
 docs/               Architecture, ADRs, roadmap, and git workflow
 start.bat           Windows one-step install, build, and launch script
