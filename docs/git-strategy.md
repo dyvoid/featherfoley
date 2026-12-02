@@ -22,15 +22,30 @@ fix/windows-long-path-hash
 
 ## Merging
 
-- **Fast-forward only** -- no merge commits, keeps history linear
-- **Rebase onto `main`** before merging, never merge `main` into your branch
+- **Bring the branch up to date with `main`** before landing it:
+  - Not pushed yet: rebase it onto `main`, which keeps history linear.
+  - Already pushed: merge `main` into it. Never rewrite pushed commits (no rebase, amend or force
+    push); one merge commit costs less than a diverged branch.
 - **No squashing** -- each atomic commit is a meaningful unit; squashing destroys the audit trail
 
 ---
 
 ## Commits
 
-One commit = one AI task or prompt session. Keep commits atomic and scoped.
+One commit = one reviewable concern, not one task or prompt session. A session that touches several
+unrelated things (a bug fix, a perf change, a docs migration, a new dependency) produces several
+commits, in the order a reviewer would want to read them.
+
+**Split when any of these is true:**
+
+- You can't describe the commit in one sentence without "and"
+- The changes touch unrelated files or concerns, even if they landed in the same session
+- Reverting one part shouldn't force reverting the other
+- The change mixes categories that have their own prefix below (`feat` + `fix` + `docs`)
+
+**Keep together** what only makes sense as one unit: a behavior change and the test that pins it, a
+rename applied across the files it touches, a refactor and the call sites it requires. Each commit
+should leave the tree in a working state (lints, type checks and tests pass).
 
 AI-generated code has no inherent intent -- the commit message is the only record of *why* this code
 exists. Use [Conventional Commits](https://www.conventionalcommits.org):
@@ -41,13 +56,8 @@ fix(decode): handle extended-length Windows paths in ffprobe call
 chore(deps): lock Python dependencies with uv
 ```
 
-Annotate AI-assisted commits in the body, not the subject, to keep the subject readable:
-
-```
-feat(search): implement reciprocal rank fusion over chunks and BM25
-
-ai-assisted: <model>
-```
+AI-assisted commits are marked by the agent's `Co-Authored-By` trailer; add nothing else to flag
+them.
 
 ---
 
@@ -82,11 +92,12 @@ CI is load-bearing for trunk-based development -- slow or weak pipelines break t
 
 Before anything merges to `main`:
 
-- Linting, formatting, and type checks must pass (`ruff`, `black --check`, `mypy` for Python; `eslint`, `tsc --noEmit` for Web)
+- Linting, formatting, and type checks must pass (`ruff`, `black --check`, `mypy` for Python; `npm run build`, which type-checks with `tsc -b`, and `npm run typecheck:e2e` for Web)
 - All existing `pytest` tests must pass (including window determinism, manifest diffing, and path normalization)
 - The web e2e suite (`npm run test:e2e`, Playwright against a mocked API) must pass; it encodes the [Keyboard Contract](testing/keyboard-contract.md)
 - New code must be covered by tests -- AI optimizes for code that *looks* correct, not code that *is* correct
 - Build must succeed
+- `PICKUP.md` stays within its cap and allowed sections (`scripts/check-pickup.sh`)
 
 ---
 
@@ -98,11 +109,13 @@ Enforce the strategy at the repo level on GitHub:
   - Non-functional changes (documentation, comments, formatting) that touch no runtime behavior
   - The user has explicitly authorized a direct commit to `main` for this change
 - Neither exception is a standing default -- re-evaluate every time. When in doubt, branch.
-- Require fast-forward / rebase-based merges
+- Remote agent sessions push only to the branch they were assigned. Local agent sessions (on the
+  user's machine) never push; the user pushes.
+- Never delete branches automatically; the user prunes them.
 - Require CI to pass before merge
 
 ---
 
 ## Versioning
 
-Tag meaningful milestones (`v0.1.0-m1`, `v0.2.0-m2`, etc.) aligned with the milestones in `build_spec.md` and `docs/ROADMAP.md`.
+Tag meaningful milestones (`v0.1.0-m1`, `v0.2.0-m2`, etc.) aligned with the milestones in `build_spec.md`.

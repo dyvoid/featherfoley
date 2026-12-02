@@ -12,7 +12,7 @@ Sound designers and game-audio practitioners — solo professionals managing a l
 
 ## Product Purpose
 
-Find the right sound in a large local library by describing it or by audio similarity — then shape it into a production-ready asset (trim, EQ, seamless loop, round-robin variations) without leaving the browser. Success means: type a phrase, audition candidates instantly, tweak or generate takes, and drag the result straight into the DAW.
+Find the right sound in a large local library by describing it or by audio similarity — then shape it into a production-ready asset (trim, effects chain, seamless loop, round-robin variations) without leaving the browser. Success means: type a phrase, audition candidates instantly, tweak or generate takes, and save or download the result for the DAW.
 
 ## Positioning
 
@@ -20,15 +20,15 @@ A local, fully offline librarian-plus-workbench for personal SFX collections. Un
 
 ## Operating Context
 
-- Local Windows workstation, NVIDIA GPU (~8 GB VRAM), `ffmpeg` on PATH; library lives on local drives
-- Keyboard-first auditioning in the library; module-based DSP rack in the studio
-- Drag-to-DAW is the delivery ritual; edited files save back into the indexed library
+- Local Windows workstation, NVIDIA GPU (~8 GB VRAM), ffmpeg bundled with the Python environment; library lives on local drives
+- Keyboard-first auditioning in the library; module-based effects chain in the studio
+- Results leave by Save to Library (indexed like any other file) or Download; browsers cannot drag a file out to the file system
 - Also reachable via CLI and MCP server for LLM clients
 
 ## Capabilities and Constraints
 
 - Hybrid retrieval (CLAP embeddings + BM25, RRF), inline query syntax, similarity search, background indexing
-- In-browser DSP studio: Trim & Gain, Tone & EQ, Seamless Loop (auto candidates, crossfade, seam scope), Variations round-robin takes; bake/download and save-to-library
+- Studio: trim plus a backend-rendered effects chain (Gain, Normalize, Clipper, Fades, Reverse, Utility, EQ), Seamless Loop (auto candidates, crossfade, seam scope), Variations round-robin takes, Split at pauses; bake/download and save-to-library
 - Dark-only UI, dyvoided.2 design system, compact density for power use
 - Confirmed durable constraint: **offline, personal, free** — local-first is a commitment, not just current architecture; no cloud services, accounts, telemetry, or paid features
 
