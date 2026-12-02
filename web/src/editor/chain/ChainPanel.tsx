@@ -1,14 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from "lucide-react";
-import { DsRange } from "../../components/DsRange";
 import type { FxModuleInfo } from "../audio/fxClient";
 import { CARDS } from "./cards";
 import { ModuleControls } from "./ModuleControls";
-import { OutputMeter } from "./OutputMeter";
+import { OutputStrip } from "./OutputStrip";
 import {
   newModuleId,
-  OUTPUT_GAIN_MAX_DB,
-  OUTPUT_GAIN_MIN_DB,
   type ChainAction,
   type ChainDoc,
   type ChainModule,
@@ -292,7 +289,6 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   };
 
   const outputSelected = selected === OUTPUT_ID;
-  const over = peakDbfs > 0.0001;
 
   return (
     <div className="sfx-chain">
@@ -504,35 +500,14 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
         <header className="sfx-module-card-head">
           <span className="sfx-module-card-title">Output</span>
         </header>
-        <div className="sfx-output-body">
-          <div className="sfx-output-fader">
-            <DsRange
-              aria-label="Output gain (dB)"
-              aria-orientation="vertical"
-              min={OUTPUT_GAIN_MIN_DB}
-              max={OUTPUT_GAIN_MAX_DB}
-              step={0.5}
-              value={doc.outputGainDb}
-              onChange={(e) =>
-                dispatch({ kind: "outputGain", db: Number(e.target.value) }, "outputGain")
-              }
-              onDoubleClick={() => dispatch({ kind: "outputGain", db: 0 })}
-              onReset={() => dispatch({ kind: "outputGain", db: 0 })}
-            />
-          </div>
-          <OutputMeter
-            getMeters={getMeters}
-            channels={channels}
-            playing={playing}
-            renderedPeakDbfs={peakDbfs}
-          />
-        </div>
-        <div className="sfx-output-readout ds-tnum">
-          <span>{`${doc.outputGainDb > 0 ? "+" : ""}${doc.outputGainDb.toFixed(1)} dB`}</span>
-          <span className={over ? "over" : ""} title="Peak of the rendered output (dBFS)">
-            Peak {peakDbfs.toFixed(1)}
-          </span>
-        </div>
+        <OutputStrip
+          gainDb={doc.outputGainDb}
+          onGain={(db, burst) => dispatch({ kind: "outputGain", db }, burst ? "outputGain" : undefined)}
+          renderedPeakDbfs={peakDbfs}
+          getMeters={getMeters}
+          channels={channels}
+          playing={playing}
+        />
       </section>
     </div>
   );

@@ -86,14 +86,19 @@ test("P12 the Output fader sets the level after every module; Ctrl+click resets 
   await openStudio(app);
   const fader = studioShell(app).getByLabel("Output gain (dB)");
   await fader.focus();
-  for (let i = 0; i < 12; i++) await app.keyboard.press("ArrowUp"); // +6 dB in 0.5 dB steps
+  await app.keyboard.press("End"); // the master range tops out at +6 dB
+  await expect(fader).toHaveAttribute("aria-valuetext", "+6.0 dB");
   await expect.poll(() => peakDb(app)).toBeCloseTo(-6.2, 0);
   const box = (await fader.boundingBox())!;
   await app.keyboard.down("Control");
   await app.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await app.keyboard.up("Control");
-  await expect(fader).toHaveValue("0");
+  await expect(fader).toHaveAttribute("aria-valuetext", "0.0 dB");
   await expect.poll(() => peakDb(app)).toBeCloseTo(-12.2, 0);
+  await fader.focus();
+  await app.keyboard.press("Home"); // the bottom is -inf: silence
+  await expect(fader).toHaveAttribute("aria-valuetext", "-∞ dB");
+  await expect.poll(() => peakDb(app)).toBeLessThan(-80);
 });
 
 test("P12 a knob resets with Ctrl+click and double-click", async ({ app }) => {

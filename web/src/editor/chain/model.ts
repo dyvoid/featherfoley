@@ -5,6 +5,7 @@
  */
 
 import type { FxChainSpec } from "../audio/fxClient";
+import { OUTPUT_GAIN_MAX_DB, OUTPUT_GAIN_SILENT_DB } from "./outputScale";
 import { defaultParams, type ModuleDef } from "./registry";
 
 export interface ChainModule {
@@ -29,8 +30,6 @@ export const EMPTY_CHAIN: ChainDoc = {
   outputGainDb: 0,
 };
 
-export const OUTPUT_GAIN_MIN_DB = -24;
-export const OUTPUT_GAIN_MAX_DB = 24;
 
 export type ChainAction =
   | { kind: "add"; def: ModuleDef; after: string | null; id: string }
@@ -92,7 +91,7 @@ export function applyChainAction(doc: ChainDoc, a: ChainAction): ChainDoc {
         modules: mods.map((m) => (m.id === a.id ? { ...m, params: a.params } : m)),
       };
     case "outputGain": {
-      const db = Math.max(OUTPUT_GAIN_MIN_DB, Math.min(OUTPUT_GAIN_MAX_DB, a.db));
+      const db = Math.max(OUTPUT_GAIN_SILENT_DB, Math.min(OUTPUT_GAIN_MAX_DB, a.db));
       return db === doc.outputGainDb ? doc : { ...doc, outputGainDb: db };
     }
     case "trim":

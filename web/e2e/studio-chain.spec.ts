@@ -243,15 +243,15 @@ test.describe("Studio chain", () => {
     await expect(rowNames(app)).toHaveCount(1);
   });
 
-  test("P12 the Output meter follows playback live and lights on clipping", async ({ app }) => {
+  test("P12 the Output meter follows playback live; its peak box lights on clipping and holds until clicked", async ({ app }) => {
     const bar = studioShell(app).locator(".sfx-output-meter-rms").first();
     const height = async () => bar.evaluate((el) => parseFloat((el as HTMLElement).style.height) || 0);
-    const clip = studioShell(app).locator(".sfx-output-meter-clip");
+    const clip = studioShell(app).locator(".sfx-output-peak");
     // The mocked sine peaks at -12.2 dBFS.
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await expect.poll(async () => height(), { timeout: 3000 }).toBeGreaterThan(50);
-    await expect(clip).not.toHaveClass(/\bon\b/);
+    await expect.poll(async () => height(), { timeout: 3000 }).toBeGreaterThan(30); // the sine's RMS, about -15 dB, sits at 36%
+    await expect(clip).not.toHaveClass(/\bclip\b/);
 
     await app.keyboard.press("Space"); // stop, then push the level over 0 dBFS
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
@@ -260,10 +260,16 @@ test.describe("Studio chain", () => {
     await renderSettled(app);
     await studioPlayButton(app).click();
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await expect(clip).toHaveClass(/\bon\b/, { timeout: 3000 });
+    await expect(clip).toHaveClass(/\bclip\b/, { timeout: 3000 });
 
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
+    // The clip box holds until clicked, even once the level is back down.
+    await setKnob(app, "Gain", "Gain", "0");
+    await renderSettled(app);
+    await expect(clip).toHaveClass(/\bclip\b/);
+    await clip.click();
+    await expect(clip).not.toHaveClass(/\bclip\b/);
     await expect.poll(async () => height(), { timeout: 5000 }).toBeLessThan(1);
   });
 

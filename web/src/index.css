@@ -3815,63 +3815,110 @@ button.ds-check:focus-visible {
   font-size: var(--font-size-xs);
 }
 
-/* Right: the Output strip, always in view. */
+/* Right: the Output strip, always in view: a master fader channel. Tunables: card width here,
+   the fader's side padding on .sfx-output-body, bar width on .sfx-output-meter-bar. */
 .sfx-output-card {
-  width: 112px;
+  width: 96px;
 }
 
+/* Peak box: the highest live peak (the rendered peak until something plays); red from a clip,
+   until clicked. */
+.sfx-output-peak {
+  flex: none;
+  height: 24px;
+  margin: var(--space-3) var(--space-2) 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.sfx-output-peak.clip {
+  background: var(--danger-500);
+  color: var(--text-on-accent);
+}
+
+/* Scale, fader and meter in one row, centered on its visible edges: the scale column is only as
+   wide as its labels, so the margins left of the labels and right of the bars match. */
 .sfx-output-body {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 22px auto;
   justify-content: center;
-  align-items: stretch;
-  gap: var(--space-3);
+  column-gap: var(--space-1);
   flex: 1;
   min-height: 0;
-  padding: var(--space-3) var(--space-2);
+  padding: var(--space-5) var(--space-2) var(--space-4);
 }
 
-/* A vertical fader: the kit's slider turned upright inside a box of its height. */
+.sfx-output-scale {
+  position: relative;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* The widest label sizes the column; the rest are placed by their dB on the shared taper. */
+.sfx-output-scale::before {
+  content: "-30";
+  visibility: hidden;
+}
+
+.sfx-output-scale span {
+  position: absolute;
+  right: 0;
+  transform: translateY(50%);
+}
+
+/* A vertical fader: the kit's slider turned upright inside a box of its height (the box is a size
+   container, so the track is exactly as long as the scale beside it). */
 .sfx-output-fader {
   position: relative;
-  width: 24px;
+  container-type: size;
 }
 
-/* The panel has a fixed height, so the fader has a fixed length that fills the card. */
 .sfx-output-fader .ds-slider-track {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 236px;
+  width: 100cqh;
   max-width: none;
   transform: translate(-50%, -50%) rotate(-90deg);
 }
 
+.sfx-output-tick {
+  position: absolute;
+  left: 0;
+  width: 5px;
+  height: 1px;
+  background: var(--border-strong, var(--text-tertiary));
+  opacity: 0.7;
+}
+
+.sfx-output-tick.unity {
+  width: 8px;
+  background: var(--text-secondary);
+  opacity: 1;
+}
+
 .sfx-output-meter {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-/* Lights after a live sample over 0 dBFS, and holds a moment. */
-.sfx-output-meter-clip {
-  height: 6px;
-  border-radius: var(--radius-xs);
-  background: var(--surface-sunken);
-}
-
-.sfx-output-meter-clip.on {
-  background: var(--danger-500);
+  margin-left: var(--space-2);
 }
 
 .sfx-output-meter-bars {
   display: flex;
-  gap: 3px;
+  gap: 2px;
   flex: 1;
 }
 
 .sfx-output-meter-bar {
   position: relative;
-  width: 8px;
+  width: 6px;
   border-radius: var(--radius-xs);
   background: var(--surface-sunken);
   overflow: hidden;
@@ -3914,13 +3961,28 @@ button.ds-check:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 0 var(--space-2) var(--space-2);
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
+  gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-3);
 }
 
-.sfx-output-readout .over {
-  background: none;
+.sfx-output-value {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2) 0;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-align: center;
+}
+
+.sfx-output-caption {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 /* DsKnob: a rotary control built from kit tokens. */

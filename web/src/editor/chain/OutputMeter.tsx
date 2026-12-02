@@ -1,10 +1,13 @@
 import React, { useEffect, useRef } from "react";
+import { dbToPos, OUTPUT_GAIN_SILENT_DB } from "./outputScale";
 
 /**
  * The Output strip's level meter: live while the Studio plays, one bar per channel, like a
- * DAW's master meter. Peak bars attack at once and fall at 24 dB/s; a hold line stays 1.5 s;
- * the RMS fill is smoothed over ~300 ms; a clip light holds 2 s after a sample over 0 dBFS.
- * Stopped, the bars fall back and a faint tick marks the rendered output's peak.
+ * DAW's master meter, on the fader's scale (outputScale.ts). Peak bars attack at once and fall at
+ * 24 dB/s; a hold line stays 1.5 s; the RMS fill is smoothed over ~300 ms. The highest live peak
+ * is reported through `onHoldChange` for the strip's peak box, which clears it (`clearToken`);
+ * it also clears when playback starts. Stopped, the bars fall back and a faint tick marks the
+ * rendered output's peak.
  */
 
 interface OutputMeterProps {
@@ -14,15 +17,18 @@ interface OutputMeterProps {
   playing: boolean;
   /** Peak of the rendered output (dBFS), for the tick shown when stopped. */
   renderedPeakDbfs: number;
+  /** The highest live peak (dBFS) since playback started or the last clear; -Infinity after. */
+  onHoldChange: (db: number) => void;
+  /** Change it to clear the held peak. */
+  clearToken: number;
 }
 
-const FLOOR_DB = -60;
+const FLOOR_DB = OUTPUT_GAIN_SILENT_DB;
 const FALL_DB_PER_S = 24;
 const HOLD_S = 1.5;
-const CLIP_HOLD_S = 2;
 const RMS_TAU_S = 0.3;
 
-const toPct = (db: number) => Math.max(0, Math.min(100, ((db - FLOOR_DB) / -FLOOR_DB) * 100));
+const toPct = (db: number) => dbToPos(db) * 100;
 const toDb = (lin: number) => (lin > 1e-6 ? 20 * Math.log10(lin) : -120);
 
 export const OutputMeter: React.FC<OutputMeterProps> = ({
@@ -30,14 +36,29 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
   channels,
   playing,
   renderedPeakDbfs,
+  onHoldChange,
+  clearToken,
 }) => {
   const n = Math.max(1, Math.min(2, channels));
   const peakEls = useRef<(HTMLSpanElement | null)[]>([]);
   const rmsEls = useRef<(HTMLSpanElement | null)[]>([]);
   const holdEls = useRef<(HTMLSpanElement | null)[]>([]);
-  const clipEl = useRef<HTMLSpanElement | null>(null);
   const getMetersRef = useRef(getMeters);
   getMetersRef.current = getMeters;
+  const onHoldRef = useRef(onHoldChange);
+  onHoldRef.current = onHoldChange;
+  const heldDb = useRef(-Infinity);
+
+  useEffect(() => {
+    if (playing) {
+      heldDb.current = -Infinity;
+      onHoldRef.current(-Infinity);
+    }
+  }, [playing]);
+  useEffect(() => {
+    heldDb.current = -Infinity;
+    onHoldRef.current(-Infinity);
+  }, [clearToken]);
 
   useEffect(() => {
     const state = Array.from({ length: n }, () => ({
@@ -46,7 +67,6 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
       hold: FLOOR_DB,
       holdAt: 0,
     }));
-    let clipAt = -Infinity;
     const buf = new Float32Array(2048);
     let last = performance.now();
     let raf = 0;
@@ -70,15 +90,16 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
           }
           peakDb = toDb(peak);
           rmsDb = toDb(Math.sqrt(sum / buf.length));
-          if (peak > 1) {
-            clipAt = now;
+          if (peakDb > FLOOR_DB && peakDb > heldDb.current + 0.05) {
+            heldDb.current = peakDb;
+            onHoldRef.current(peakDb);
           }
         }
-        s.peak = peakDb >= s.peak ? peakDb : Math.max(peakDb, s.peak - FALL_DB_PER_S * dt);
+        s.peak = peakDb >= s.peak ? peakDb : Math.max(FLOOR_DB, peakDb, s.peak - FALL_DB_PER_S * dt);
         const k = 1 - Math.exp(-dt / RMS_TAU_S);
         s.rms = Math.max(FLOOR_DB, s.rms + (Math.max(FLOOR_DB, rmsDb) - s.rms) * k);
         if (s.peak >= s.hold || (now - s.holdAt) / 1000 > HOLD_S) {
-          s.hold = Math.max(s.peak, s.hold - FALL_DB_PER_S * dt);
+          s.hold = Math.max(FLOOR_DB, s.peak, s.hold - FALL_DB_PER_S * dt);
           if (s.peak >= s.hold) {
             s.holdAt = now;
           }
@@ -93,10 +114,7 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
           he.style.opacity = s.hold > FLOOR_DB + 0.5 ? "1" : "0";
         }
       }
-      if (clipEl.current) {
-        clipEl.current.classList.toggle("on", (now - clipAt) / 1000 < CLIP_HOLD_S);
-      }
-      const settled = !playing && state.every((s) => s.peak <= FLOOR_DB && s.rms <= FLOOR_DB + 0.1);
+      const settled = !playing && state.every((s) => s.peak <= FLOOR_DB && s.hold <= FLOOR_DB && s.rms <= FLOOR_DB + 0.1);
       if (!settled) {
         raf = requestAnimationFrame(draw);
       }
@@ -107,7 +125,6 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
 
   return (
     <div className="sfx-output-meter" aria-hidden="true">
-      <span className="sfx-output-meter-clip" ref={clipEl} />
       <div className="sfx-output-meter-bars">
         {Array.from({ length: n }, (_, c) => (
           <div key={c} className="sfx-output-meter-bar">
