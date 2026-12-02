@@ -22,10 +22,13 @@ fix/windows-long-path-hash
 
 ## Merging
 
-- **Bring the branch up to date with `main`** before landing it:
-  - Not pushed yet: rebase it onto `main`, which keeps history linear.
-  - Already pushed: merge `main` into it. Never rewrite pushed commits (no rebase, amend or force
-    push); one merge commit costs less than a diverged branch.
+- **Fast-forward only** -- no merge commits, history stays linear. Never merge `main` into a branch.
+- **Rebase onto `main`** before landing, pushed or not. A pushed branch that fell behind `main` is
+  rebased and force-pushed (`--force-with-lease`) by whoever owns it; branches are short-lived and
+  single-owner, so this rewrites nothing anyone else holds. An agent that cannot force-push asks
+  the user to rebase it.
+- **Land locally**: fast-forward `main` to the branch and push. GitHub's merge button makes a merge
+  commit, so don't use it.
 - **No squashing** -- each atomic commit is a meaningful unit; squashing destroys the audit trail
 
 ---
