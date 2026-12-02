@@ -159,6 +159,19 @@ test.describe("Studio chain", () => {
       .toBe(true);
   });
 
+  test("P12 the Pitch card: semitones and fine add up, shown as the total shift", async ({
+    app,
+  }) => {
+    await addModule(app, "Pitch");
+    const card = moduleCard(app, "Pitch");
+    await expect(card).toContainText("No shift");
+    await setKnob(app, "Pitch", "Semitones", "-5");
+    await setKnob(app, "Pitch", "Fine", "25");
+    await expect(card).toContainText("-4.75 st · ×0.760");
+    await renderSettled(app);
+    await expect(card.locator(".sfx-level-info")).not.toContainText("–");
+  });
+
   test("P12 drag a row to reorder the chain", async ({ app }) => {
     for (const l of ["Gain", "Fades", "Reverse"]) await addModule(app, l);
     await moduleRow(app, "Reverse").dragTo(moduleRow(app, "Gain"), {

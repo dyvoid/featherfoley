@@ -395,6 +395,42 @@
         "title": "EqParams",
         "type": "object"
       }
+    },
+    {
+      "type": "pitch",
+      "version": 1,
+      "label": "Pitch",
+      "description": "Shift the pitch without changing the length.",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "semitones": {
+            "default": 0.0,
+            "description": "Shifts the pitch by this many semitones (12 is an octave) without changing the length.",
+            "maximum": 24.0,
+            "minimum": -24.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Semitones",
+            "type": "number",
+            "unit": "st"
+          },
+          "cents": {
+            "default": 0.0,
+            "description": "Fine pitch in cents (100 cents is a semitone), added to the semitones.",
+            "maximum": 100.0,
+            "minimum": -100.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Fine",
+            "type": "number",
+            "unit": "ct"
+          }
+        },
+        "title": "PitchParams",
+        "type": "object"
+      }
     }
   ]
 }

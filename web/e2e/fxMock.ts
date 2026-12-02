@@ -1,8 +1,9 @@
 // Mock of the backend effects chain (/api/fx/*, ADR 0011) for the e2e suite.
 //
 // The real modules are tested in tests/test_fx.py; this renders close enough for the UI
-// tests: exact gain, normalize, reverse, DC and fades, the app's own biquads for the EQ, and
-// the soft clip curve without oversampling. Bodies are float32 (the page runs on localhost).
+// tests: exact gain, normalize, reverse, DC and fades, the app's own biquads for the EQ, the
+// soft clip curve without oversampling, and Pitch as a pass-through. Bodies are float32 (the
+// page runs on localhost).
 import type { Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
@@ -125,6 +126,9 @@ function renderModule(
     }
     case "eq":
       return applyEq(chs, sr, eqSpecOf(p));
+    case "pitch":
+      // Not shifted: the real module is tested in tests/test_fx.py; the length is kept, as there.
+      return chs.map((ch) => ch.slice());
     case "clipper": {
       const t = peakOf(chs) * Math.pow(10, -Math.min(12, num(p, "reduction_db", 3)) / 20);
       const k = t * (1 - 0.6 * Math.max(0, Math.min(1, num(p, "knee", 0.5))));
