@@ -1453,35 +1453,7 @@ export const App: React.FC = () => {
     userSearchReqRef.current = reqId;
     setLoading(true);
     try {
-      const hits = await findSimilarById(fileId, undefined, 40);
-      if (reqId !== searchReqRef.current) {
-        return;
-      }
-      setResults(hits);
-      setTotalResults(hits.length);
-      showSimilarResults(`Similar to ${filename ?? fileId.slice(0, 8)}`);
-    } catch (err) {
-      if (reqId === searchReqRef.current) {
-        reportLibError("Similarity search failed", err);
-      }
-    } finally {
-      if (userSearchReqRef.current === reqId) {
-        userSearchReqRef.current = 0;
-        setLoading(false);
-      }
-    }
-  };
-
-  const handleFindSimilarChunk = async (
-    fileId: string,
-    chunkIdx: number,
-    filename?: string
-  ) => {
-    const reqId = ++searchReqRef.current;
-    userSearchReqRef.current = reqId;
-    setLoading(true);
-    try {
-      const hits = await findSimilarById(fileId, chunkIdx, 40);
+      const hits = await findSimilarById(fileId, 40);
       if (reqId !== searchReqRef.current) {
         return;
       }
@@ -2684,7 +2656,6 @@ export const App: React.FC = () => {
               onClose={() => setDetailOpen(false)}
               onOpenEditor={() => editInStudio(selectedIndex)}
               onFindSimilarFile={handleFindSimilarFile}
-              onFindSimilarChunk={handleFindSimilarChunk}
               onToggleFavorite={() => void toggleFavoriteFile(selectedHit)}
               onUserUpdated={handleUserUpdated}
             />

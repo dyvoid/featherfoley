@@ -709,17 +709,15 @@ def create_app(
     def api_similar(
         file_id: str,
         k: int = Query(30, ge=1, le=500),
-        chunk: int | None = Query(None),
     ) -> dict[str, Any]:
         try:
-            hits = engine.find_similar(file_id_or_path=file_id, k=k, chunk_idx=chunk)
+            hits = engine.find_similar(file_id_or_path=file_id, k=k)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
             "source_file_id": file_id,
-            "chunk_idx": chunk,
             "count": len(hits),
             "results": [h.to_dict() for h in hits],
         }
@@ -774,7 +772,6 @@ def create_app(
         fid = str(f_row["file_id"])
         u_map = st.get_user_data_map([fid])
         u_rec = u_map.get(fid, UserDataRecord(file_id=fid))
-        chunks = st.get_chunks_for_file(fid, include_vec=False)
         try:
             tags_dict = json.loads(str(f_row.get("tags_json") or "{}"))
         except Exception:
@@ -816,14 +813,6 @@ def create_app(
             "favorite": u_rec.favorite,
             "user_tags": u_rec.user_tags,
             "note": u_rec.note,
-            "chunks": [
-                {
-                    "chunk_idx": int(c["chunk_idx"]),
-                    "start_s": round(float(c["start_s"]), 3),
-                    "end_s": round(float(c["end_s"]), 3),
-                }
-                for c in chunks
-            ],
         }
 
     @app.get("/api/audio/{file_id}")
