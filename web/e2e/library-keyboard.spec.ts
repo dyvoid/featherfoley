@@ -130,15 +130,15 @@ test.describe("results navigation and actions", () => {
     await app.keyboard.press("ArrowDown");
     await app.keyboard.press("r");
     await expect.poll(() => api.callsTo("POST /api/files/f1/reveal").length).toBe(1);
-    await expect(statusbar(app)).not.toContainText(/reveal.*(failed|could not)|could not reveal/i);
+    await expect(app.getByRole("alert")).toHaveCount(0);
   });
 
   test.describe("reveal fails", () => {
     test.use({ apiOptions: { failReveal: true } });
-    test("L5 a failed reveal shows an error in the footer", async ({ app, api }) => {
+    test("L5 a failed reveal shows an error toast", async ({ app, api }) => {
       await app.keyboard.press("r");
       await expect.poll(() => api.callsTo("POST /api/files/f0/reveal").length).toBe(1);
-      await expect(statusbar(app)).toContainText("Reveal failed");
+      await expect(app.getByRole("alert").locator(".ds-toast-title")).toHaveText("Reveal failed");
     });
   });
 
@@ -630,18 +630,24 @@ test.describe("switches and checkboxes", () => {
 test.describe("transient footer messages", () => {
   test.describe("reveal fails", () => {
     test.use({ apiOptions: { failReveal: true } });
-    test("L19 a footer error clears after ~5 s", async ({ page, api, pageErrors }) => {
+    test("L19 an error toast stays until dismissed; the status line keeps its own text", async ({
+      page,
+      api,
+      pageErrors,
+    }) => {
       void pageErrors;
       await loadWithClock(page);
       await page.keyboard.press("r");
       await expect.poll(() => api.callsTo("POST /api/files/f0/reveal").length).toBe(1);
-      await expect(statusbar(page)).toContainText("Reveal failed");
-
-      await page.clock.runFor(4000);
-      await expect(statusbar(page)).toContainText("Reveal failed");
-      await page.clock.runFor(1500);
+      const toast = page.getByRole("alert").filter({ hasText: "Reveal failed" });
+      await expect(toast).toBeVisible();
       await expect(statusbar(page)).not.toContainText("Reveal failed");
       await expect(statusbar(page)).toContainText(/Showing \d+ of \d+ sounds/);
+
+      await page.clock.runFor(10_000);
+      await expect(toast).toBeVisible();
+      await toast.getByRole("button", { name: "Dismiss error" }).click();
+      await expect(toast).toHaveCount(0);
     });
   });
 

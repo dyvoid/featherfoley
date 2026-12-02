@@ -206,7 +206,9 @@ error, each Studio module, each dialog).
    nothing in it yet (the Library's first run and startup, the empty Studio) uses one look,
    `EmptyState`: a framed area filling the tab with the content centred, icon above the title,
    then the description, a centred action row and an optional hint. The Studio's frame is
-   dashed because a file can be dropped on it; the Library's is solid.
+   dashed because a file can be dropped on it; the Library's is solid. Errors in either tab use
+   one toast, `ErrorToast` (the kit's toast with a danger dot: what failed, then why), above
+   the status bar until dismissed or replaced; the status line is for status, not errors.
 2. **No fake values.** No example data in fields or placeholders (`D:/SFX`, sample names). An
    empty field is empty; the label says what goes in it.
 3. **No insider vocabulary.** Users never see implementation names: RRF, BM25, CLAP, chunk,

@@ -47,6 +47,7 @@ import { DsSelect } from "./components/DsSelect";
 import { FolderTree } from "./components/FolderTree";
 import { LibraryModal } from "./components/LibraryModal";
 import { EmptyState } from "./components/EmptyState";
+import { ErrorToast } from "./components/ErrorToast";
 import { SetupPanel } from "./components/SetupPanel";
 import { MiniWaveform } from "./components/MiniWaveform";
 import { SpectrumMeter } from "./components/SpectrumMeter";
@@ -619,6 +620,13 @@ export const App: React.FC = () => {
   // The query behind the current results ("" = browsing); drives the match column.
   const [committedQuery, setCommittedQuery] = useState<string>("");
   const [statusLabel, setStatusLabel] = useState<string>("");
+  /** The Library's last error, shown as a toast (ErrorToast) until dismissed or replaced. */
+  const [libError, setLibError] = useState<string | null>(null);
+  /** "What failed: why" when the error says why. */
+  const reportLibError = useCallback((what: string, err?: unknown) => {
+    const why = err instanceof Error ? err.message.trim() : "";
+    setLibError(why && why !== what ? `${what}: ${why}` : what);
+  }, []);
 
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [tab, setTab] = useState<AppTab>("library");
@@ -769,7 +777,7 @@ export const App: React.FC = () => {
       } catch (err) {
         // Keep the last good page on failure; committed params still match it.
         if (reqId === searchReqRef.current && !preserveView) {
-          setStatusLabel(err instanceof Error ? err.message : "Search failed");
+          reportLibError("Search failed", err);
         }
       } finally {
         // A non-preserve request owns `loading` while it is the newest user
@@ -1345,7 +1353,7 @@ export const App: React.FC = () => {
         const currentHit = results[selectedIndex];
         if (currentHit && isLocal) {
           revealInExplorer(currentHit.file_id).catch(() =>
-            setStatusLabel("Reveal failed")
+            reportLibError("Reveal failed")
           );
         }
       } else if (
@@ -1384,7 +1392,7 @@ export const App: React.FC = () => {
         await handleAddRoot(picked);
       }
     } catch (err) {
-      setStatusLabel(err instanceof Error ? err.message : "Add folder failed");
+      // The add-folder control shows it, next to the button that failed.
       throw err;
     }
   };
@@ -1407,7 +1415,7 @@ export const App: React.FC = () => {
         runSearch(committed?.q, committed?.f, committed?.s);
       }
     } catch (err) {
-      setStatusLabel(err instanceof Error ? err.message : "Failed to remove folder");
+      reportLibError("Remove folder failed", err);
     }
   };
 
@@ -1418,7 +1426,7 @@ export const App: React.FC = () => {
       setIndexing(res.indexing);
       void refreshLibraryState();
     } catch (err) {
-      setStatusLabel(err instanceof Error ? err.message : "Rescan failed");
+      reportLibError("Rescan failed", err);
     }
   };
 
@@ -1453,7 +1461,7 @@ export const App: React.FC = () => {
       showSimilarResults(`Similar to ${filename ?? fileId.slice(0, 8)}`);
     } catch (err) {
       if (reqId === searchReqRef.current) {
-        setStatusLabel(err instanceof Error ? err.message : "Similarity search failed");
+        reportLibError("Similarity search failed", err);
       }
     } finally {
       if (userSearchReqRef.current === reqId) {
@@ -1481,7 +1489,7 @@ export const App: React.FC = () => {
       showSimilarResults(`Similar to ${filename ?? fileId.slice(0, 8)}`);
     } catch (err) {
       if (reqId === searchReqRef.current) {
-        setStatusLabel(err instanceof Error ? err.message : "Similarity search failed");
+        reportLibError("Similarity search failed", err);
       }
     } finally {
       if (userSearchReqRef.current === reqId) {
@@ -1506,7 +1514,7 @@ export const App: React.FC = () => {
       showSimilarResults(`Similar to ${file.name}`);
     } catch (err) {
       if (reqId === searchReqRef.current) {
-        setStatusLabel(err instanceof Error ? err.message : "Upload failed");
+        reportLibError("Upload failed", err);
       }
     } finally {
       if (userSearchReqRef.current === reqId) {
@@ -1521,7 +1529,7 @@ export const App: React.FC = () => {
     try {
       await revealInExplorer(hit.file_id);
     } catch {
-      setStatusLabel(`Could not reveal '${hit.filename}'`);
+      reportLibError(`Could not reveal '${hit.filename}'`);
     }
   };
 
@@ -1628,7 +1636,7 @@ export const App: React.FC = () => {
         updated.note
       );
     } catch (err) {
-      setStatusLabel(err instanceof Error ? err.message : "Favorite update failed");
+      reportLibError("Favorite update failed", err);
     } finally {
       favPendingRef.current.delete(hit.file_id);
     }
@@ -1788,7 +1796,7 @@ export const App: React.FC = () => {
                   })
                 )
               )
-              .catch(() => setStatusLabel("Dropped audio URL failed to load"));
+              .catch(() => reportLibError("Dropped audio URL failed to load"));
           }
         } catch {
           // not a URL payload — nothing to do
@@ -1809,7 +1817,7 @@ export const App: React.FC = () => {
         onError={() => {
           setIsPlaying(false);
           setPlayingFileId(null);
-          setStatusLabel("Audio playback failed");
+          reportLibError("Audio playback failed");
         }}
       />
 
@@ -2749,6 +2757,10 @@ export const App: React.FC = () => {
             )
         )}
       </div>
+
+      {libError && tab === "library" && (
+        <ErrorToast message={libError} onDismiss={() => setLibError(null)} />
+      )}
 
       {studioToast && (
         <div className="sfx-toast-host">
