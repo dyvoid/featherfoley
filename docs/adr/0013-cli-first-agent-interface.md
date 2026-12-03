@@ -177,6 +177,27 @@ web UI's saves). How the two are kept apart:
   export that fails midway takes back its copies.
 - Sounds can be piped in: `-` reads file_ids or paths from stdin, as UTF-8 with any BOM removed.
 
+## Resolved in CLI4
+
+- **A chain file is the Studio's chain document without `region` and `stop_after`**: the
+  `ChainSpec` of [ADR 0011](0011-backend-effects-chain.md) (`version`, `modules` with each
+  module's `type`, `version`, `enabled`, `params`, and `output_gain_db`). The trim is per sound
+  and the module view is a Studio state, so a chain file that sets either is refused. Module
+  parameters of older versions are migrated on load; `featherfoley fx modules --json` carries
+  the chain file's schema and every module's parameter schema. The Studio's Save / Load (the UI
+  half on the roadmap) uses the same format.
+- **Rendering runs in the calling process**, never on the server: it needs neither the search
+  model nor the index, and a batch would hold a server request open for minutes.
+- **Output:** the ADR 0006 formats and options, plus resampling (`sample_rate`, limited per
+  format). A file that exists is never overwritten: `fx render` refuses, `fx apply` names the copy
+  ` (2)`. Each file is written through a temporary file, so a failure leaves nothing behind.
+- **Batches report per file.** One file that cannot be decoded or rendered is listed with its
+  error and the rest go on; only a batch with nothing written is an error.
+- **Saving into the library is indexing.** Outputs written inside a library root are indexed with
+  `index_files`, a library write (so through the server serving the library, with its model). The
+  CLI does this after rendering unless `--no-index`; an indexing failure leaves the files written
+  and is reported on stderr, not as the command's error.
+
 ## Sources (2026-12-01)
 
 - Unity: [Unity CLI as the replacement for the in-Editor MCP server](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli.md),

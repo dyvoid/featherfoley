@@ -9,10 +9,11 @@ What to do next and why.
 
 ## Next task
 
-Agents CLI4, audio commands ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
-[Roadmap](docs/ROADMAP.md)): `fx modules`, `fx render`, `fx apply` over files, folders or search
-results, chains as JSON files. Saving results into the library is a library write: route it like
-the CLI3 writes (`writes=True`, through the server serving the library). Then CLI5 and CLI6.
+Agents CLI5, agent skill and docs ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
+[Roadmap](docs/ROADMAP.md)): `SKILL.md` with task-first recipes, `featherfoley skill install
+<agent>`, and a command reference generated from `COMMANDS` and `describe_registry()`. The CLI
+names do not all match the command names (`roots add` runs `roots_add`, `roots list` runs
+`status`), so the generator needs the mapping from the Typer app, not a guess. Then CLI6.
 
 ## Open work
 

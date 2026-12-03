@@ -96,6 +96,11 @@ uv run featherfoley paths <sound>...
 uv run featherfoley export <sound>... --to D:/Picks   # or --zip D:/picks.zip; never overwrites
 # '-' reads sounds from stdin, one per line:
 #   uv run featherfoley search wind | jq -r '.searches[].results[].file_id' | uv run featherfoley export - --to picks
+# Effects chains (the Studio's modules) over files, folders or search results
+uv run featherfoley fx modules                    # modules, parameters, chain file format (--json)
+uv run featherfoley fx render chain.json <sound> -o out.flac --bit-depth 24
+uv run featherfoley fx apply chain.json D:/SFX/Raw --to D:/SFX/Processed --suffix _clean
+# Outputs written inside a library folder are indexed right away (--no-index to skip).
 # While `serve` runs, library changes go through it (it is the library's one writer), and
 # `index` is refused there: use `rescan`.
 
