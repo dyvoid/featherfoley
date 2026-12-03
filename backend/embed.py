@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import threading
 import warnings
 from collections import OrderedDict
@@ -15,6 +16,7 @@ import numpy as np
 import numpy.typing as npt
 import torch
 from transformers import ClapModel, ClapProcessor
+from transformers.utils import logging as hf_logging
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +208,40 @@ def resolve_device(requested: str | None = None) -> str:
     return "cuda"
 
 
+#: The Hub's logger for warnings the server sends back with a response (e.g. "set a HF_TOKEN").
+_HUB_HTTP_LOGGER = "huggingface_hub.utils._http"
+#: Transformers' switch for its safetensors conversion bot (see `_from_pretrained`).
+_NO_CONVERSION_ENV = "DISABLE_SAFETENSORS_CONVERSION"
+
+
+def _from_pretrained(loader: Any, model_id: str, **kwargs: Any) -> Any:
+    """`loader.from_pretrained(model_id)`, from the local Hugging Face cache when the model is
+    there, so loading a cached model makes no network request (none of the Hub's "set a HF_TOKEN"
+    notices, no wait on the network, works offline). Only a model that is not cached yet is
+    downloaded; the Hub's rate-limit notices are kept out of that one-time download too.
+    Transformers' "Loading weights" bar is turned off: the load takes well under a second and
+    the bar's redraws are noise in piped CLI output.
+
+    Transformers' safetensors conversion bot is turned off as well: for a checkpoint stored as
+    `pytorch_model.bin` (laion/larger_clap_general is one) it starts a background thread on every
+    load that asks the Hub for a converted copy, ignoring `local_files_only`. Those requests are
+    what printed the "set a HF_TOKEN" notice, twice per load."""
+    os.environ.setdefault(_NO_CONVERSION_ENV, "1")
+    hf_logging.disable_progress_bar()
+    try:
+        return loader.from_pretrained(model_id, local_files_only=True, **kwargs)
+    except OSError:
+        pass
+    logger.warning("Downloading the model %s (first use only)...", model_id)
+    hub_logger = logging.getLogger(_HUB_HTTP_LOGGER)
+    level = hub_logger.level
+    hub_logger.setLevel(logging.ERROR)
+    try:
+        return loader.from_pretrained(model_id, **kwargs)
+    finally:
+        hub_logger.setLevel(level)
+
+
 class ClapEmbedder:
     """CLAP model wrapper enforcing deterministic 48 kHz window preprocessing."""
 
@@ -233,13 +269,13 @@ class ClapEmbedder:
             else torch.float32
         )
 
-        self.processor = ClapProcessor.from_pretrained(model_id)
+        self.processor = _from_pretrained(ClapProcessor, model_id)
         self.feature_extractor = self.processor.feature_extractor
         self.tokenizer = self.processor.tokenizer
 
         self._assert_preprocessor_config()
 
-        loaded_model: Any = ClapModel.from_pretrained(model_id, torch_dtype=self.dtype)
+        loaded_model: Any = _from_pretrained(ClapModel, model_id, torch_dtype=self.dtype)
         loaded_model.eval()
         loaded_model.to(self.device)
         self.model: Any = loaded_model

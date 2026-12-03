@@ -780,3 +780,40 @@ def test_unsupported_gpu_logs_one_line_and_no_torch_warnings(
     assert caught == []
     assert len(caplog.records) == 1
     assert "Running CLAP on the CPU" in caplog.records[0].getMessage()
+
+
+class _FakeLoader:
+    """Stands in for a transformers class: records each from_pretrained call."""
+
+    def __init__(self, cached: bool) -> None:
+        self.cached = cached
+        self.calls: list[dict[str, object]] = []
+
+    def from_pretrained(self, model_id: str, **kwargs: object) -> str:
+        self.calls.append(dict(kwargs))
+        if kwargs.get("local_files_only") and not self.cached:
+            raise OSError(f"{model_id} is not in the cache")
+        return f"loaded {model_id}"
+
+
+def test_model_loads_from_cache_without_network() -> None:
+    from featherfoley.embed import _from_pretrained
+
+    loader = _FakeLoader(cached=True)
+    assert _from_pretrained(loader, "m", torch_dtype="x") == "loaded m"
+    assert loader.calls == [{"local_files_only": True, "torch_dtype": "x"}]
+    # Transformers' conversion bot would still ask the Hub from a background thread.
+    assert os.environ.get("DISABLE_SAFETENSORS_CONVERSION") == "1"
+
+
+def test_model_not_cached_is_downloaded_once(caplog: pytest.LogCaptureFixture) -> None:
+    from featherfoley.embed import _HUB_HTTP_LOGGER, _from_pretrained
+
+    loader = _FakeLoader(cached=False)
+    hub_logger = logging.getLogger(_HUB_HTTP_LOGGER)
+    before = hub_logger.level
+    with caplog.at_level(logging.WARNING, logger="featherfoley.embed"):
+        assert _from_pretrained(loader, "m") == "loaded m"
+    assert loader.calls == [{"local_files_only": True}, {}]
+    assert "first use" in caplog.text
+    assert hub_logger.level == before
