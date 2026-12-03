@@ -73,10 +73,11 @@ Copy-Item config.example.toml config.toml
 # 3. Index one or more sound library folders from the CLI
 uv run featherfoley index "D:/SFX"
 
-# 4. Search from the CLI
+# 4. Search from the CLI (JSON when piped; --json / --no-json to choose)
 uv run featherfoley search "slow wooden floor creak, large empty house" -k 20
-uv run featherfoley search "metallic clang dur:0.5-4 -voice" --mode hybrid
+uv run featherfoley search "metallic clang dur:0.5-4 -voice" "door slam" --mode hybrid
 uv run featherfoley similar <file_id-or-path>
+uv run featherfoley detail <file_id-or-path>
 
 # 5. View library statistics
 uv run featherfoley stats
@@ -145,7 +146,8 @@ npm run test:e2e
 .github/workflows/  GitHub Actions CI (Python lint/type/test, web build and e2e on main & PRs)
 backend/            Python package `featherfoley`
   fx/               Studio effects chain: modules, chain executor, stage cache, /api/fx routes
-  cli.py            Typer CLI: index, search, similar, serve, eval, stats
+  cli.py            Typer CLI: index, search, similar, detail, stats, eval, serve
+  commands.py       Shared command layer behind the CLI (and MCP): params, results, errors
   config.py         Pydantic settings loaded from config.toml + persisted settings.json
   scan.py           Library walker, Windows long/unicode paths, manifest diffing
   ffmpeg.py         Which ffmpeg runs (bundled, or a configured override)

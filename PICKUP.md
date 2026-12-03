@@ -9,10 +9,12 @@ What to do next and why.
 
 ## Next task
 
-CLI-first agent interface ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md), milestones
-CLI1-CLI6 in the [Roadmap](docs/ROADMAP.md)): the CLI becomes the primary interface for agents and
-scripts on one shared command layer, and MCP becomes a thin generated adapter. The ADR is Proposed;
-CLI1 starts once the user accepts it.
+Agents CLI2, server-backed execution ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
+[Roadmap](docs/ROADMAP.md)): the CLI uses a running local `featherfoley serve` and falls back to
+in-process. Every command already goes through `run_command` in `backend/commands.py`, so the
+server side can be one generic endpoint that runs a command by name. Each in-process call pays the
+torch import and, for text queries, the CLAP load; measure cold vs warm per command on the Windows
+machine. Then CLI3 to CLI6 in order.
 
 ## Open work
 
@@ -32,7 +34,5 @@ CLI1 starts once the user accepts it.
 
 ## Open questions
 
-- ADR 0013, CLI1 details: JSON by default when stdout is not a terminal, and the exact exit-code
-  table.
 - ADR 0012 (bundled ffmpeg) is implemented. A `config.toml` copied from the old example says
   `ffmpeg = "ffmpeg"`, which keeps a PATH install in use; set `"auto"` for the bundled build.

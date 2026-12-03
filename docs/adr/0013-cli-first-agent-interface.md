@@ -1,6 +1,6 @@
 # ADR 0013: CLI-First Agent Interface; MCP as a Thin Adapter
 
-- **Status:** Proposed (documented only; no code changed)
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Amends:** [Build Spec](../../build_spec.md) §4.6 (CLI) and §8 (MCP Server)
 
@@ -109,6 +109,22 @@ roadmap.
 - Not decided here: whether the web UI also moves onto the command layer (only where it fits),
   packaging the CLI as a standalone install, and auth for remote agents beyond
   [ADR 0008](0008-lan-access-from-other-machines.md).
+
+## Resolved in CLI1
+
+The points item 3 left to CLI1:
+
+- JSON is the default when stdout is not a terminal (agents and scripts always pipe);
+  `--no-json` forces the human view, `--json` forces JSON on a terminal.
+- Under JSON an error goes to stdout as `{"error": {"code", "message"}}`, so stdout always holds
+  exactly one JSON document; a one-line message also goes to stderr. Command-line parse errors
+  follow the same rule.
+- Error codes are finer than exit codes: `usage` and `invalid_argument` exit 2, `not_found` 3,
+  `model_mismatch` 4, `backend_unavailable` 5, `failed` and `internal` 1
+  (`EXIT_CODES` in `backend/commands.py`).
+- Invalid input is an error, never silently corrected: `k` outside its range, a blank query, an
+  unknown eval variant, a `--config` path that does not exist.
+- stdout and stderr are UTF-8 whatever the console code page.
 
 ## Sources (2026-12-01)
 

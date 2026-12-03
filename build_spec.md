@@ -139,14 +139,20 @@ The embedder consumes fixed windows so that every part of a long file contribute
 
 ### 4.6 CLI
 ```
-featherfoley index <root> [<root> ...] [--limit N] [--reindex] [--model ID] [--fp16/--fp32]
-featherfoley search "query" [-k 20] [--min-dur S] [--max-dur S] [--json]
-featherfoley similar <path-or-file_id> [-k 20]
-featherfoley serve [--host 127.0.0.1] [--port 8765]
-featherfoley eval <queries.yaml> [--config-variant NAME]
+featherfoley index [<root> ...] [--limit N] [--reindex] [--model ID] [--fp16/--fp32]
+featherfoley search "query" ["query" ...] [-k N] [--mode M] [filters] [--detail]
+featherfoley similar <path-or-file_id> [-k N] [--detail]
+featherfoley detail <file_id-or-path>
 featherfoley stats
+featherfoley eval <queries.yaml> [--config-variant NAME ...] [--output-dir DIR]
+featherfoley serve [--host 127.0.0.1] [--port 8765]
 ```
-`index` prints throughput (files/min, audio-hours/min), ETA, error counts, and GPU memory use.
+Every command except `serve` is defined once in the shared command layer (`backend/commands.py`)
+and follows the output contract of [ADR 0013](docs/adr/0013-cli-first-agent-interface.md):
+`--json/--no-json` (JSON by default when stdout is not a terminal), results on stdout, logs and
+progress on stderr, JSON errors and documented exit codes. Search hits are compact by default
+(`--detail` adds every stored field and the full tag set). `index` reports throughput, ETA, error
+counts and GPU memory on stderr.
 
 ---
 
@@ -221,7 +227,7 @@ Tools exposed over MCP (stdio and local HTTP transports):
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `search_sounds` | `query`, `k`, `mode`, filters | Ranked list: `file_id`, `path`, `duration_s`, tags summary, scores, `best_offset_s` |
+| `search_sounds` | `query`, `k`, `mode`, filters | Ranked list of compact hits (the CLI's: `file_id`, `path`, `filename`, `duration_s`, a summary of the descriptive tags, scores, `best_offset_s`) |
 | `batch_search` | `queries: string[]`, shared filters, `k` | One ranked list per query |
 | `find_similar` | `file_id` or `path`, `k` | Ranked list |
 | `get_sound` | `file_id` | Full metadata |
