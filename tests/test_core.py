@@ -26,7 +26,12 @@ from featherfoley.features import (
     extract_features,
 )
 from featherfoley.indexer import run_indexer
-from featherfoley.metadata import extract_metadata, parse_wav_chunks, tokenize_identifier
+from featherfoley.metadata import (
+    clean_tag_text,
+    extract_metadata,
+    parse_wav_chunks,
+    tokenize_identifier,
+)
 from featherfoley.scan import (
     ScannedFile,
     compute_file_id,
@@ -737,3 +742,16 @@ def test_keyword_only_hits_carry_bm25_scores(tmp_path: Path) -> None:
     )
     assert len(hits) == 1
     assert hits[0].bm25_score is not None and hits[0].bm25_score > 0.0
+
+
+def test_tag_text_is_cleaned_at_index_time(tmp_path: Path) -> None:
+    assert clean_tag_text("  Door� slam\x00\x07 ") == "Door slam"
+    assert clean_tag_text("line one\nline two\tend") == "line one\nline two\tend"
+
+    wav = write_sine_wav(tmp_path / "x.wav", freq_hz=200.0, duration_s=0.5)
+    tags_json, search_text = extract_metadata(
+        wav, root=tmp_path, probe_tags={"title": "Caf� door", "�": "junk", "x": "�"}
+    )
+    tags = json.loads(tags_json)
+    assert tags == {"title": "Caf door"}
+    assert "�" not in search_text

@@ -247,6 +247,19 @@ def _parse_ixml_bytes(data: bytes, out: dict[str, str]) -> None:
                 out[key] = val
 
 
+_KEEP_CONTROL = {"\n", "\t"}
+
+
+def clean_tag_text(text: str) -> str:
+    """Tag text fit to store and print: drops U+FFFD (left by undecodable bytes) and control
+    characters other than newline and tab, and trims whitespace."""
+    return "".join(
+        ch
+        for ch in text
+        if ch != "\ufffd" and (ch in _KEEP_CONTROL or unicodedata.category(ch) != "Cc")
+    ).strip()
+
+
 def extract_metadata(
     path: str | Path,
     root: str | Path | None = None,
@@ -259,14 +272,16 @@ def extract_metadata(
     merged_tags: dict[str, str] = {}
     if probe_tags:
         for k, v in probe_tags.items():
-            if v and str(v).strip():
-                merged_tags[str(k)] = str(v).strip()
+            key, val = clean_tag_text(str(k)), clean_tag_text(str(v)) if v else ""
+            if key and val:
+                merged_tags[key] = val
 
     if p.suffix.lower() in (".wav", ".bwf"):
         wav_tags = parse_wav_chunks(path)
         for k, v in wav_tags.items():
-            if v and k not in merged_tags:
-                merged_tags[k] = v
+            key, val = clean_tag_text(k), clean_tag_text(v) if v else ""
+            if key and val and key not in merged_tags:
+                merged_tags[key] = val
 
     filename_tokens = tokenize_identifier(stem)
 
