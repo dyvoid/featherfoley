@@ -18,6 +18,10 @@ UI or visual work: read [DESIGN](DESIGN.md) in full first and use dyvoided compo
   plus anything touching secrets. Flag those files when you change them.
 - Build for where the project is going, not the prototype: rework a bad structure properly rather
   than patching around it, and ask before widening a change beyond its root cause.
+- Scope check: every proposal or plan shown to the user splits scope in the message itself into
+  "What you asked for" and "Extras I'd add (not built unless you say yes)". Extras default to out;
+  approving the proposal never approves an extra that was not listed separately. Never build UI,
+  settings screens or features that were not asked for, even when a brief mentions them; ask first.
 
 ### What docs hold
 Docs carry what a reader cannot get by opening the code; write for someone extending the system
