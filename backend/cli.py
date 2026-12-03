@@ -552,10 +552,13 @@ _FILE_ID = re.compile(r"[0-9a-f]{24}")
 def _absolute_reference(reference: str) -> str:
     """A relative path made absolute against this shell's working directory, since a server has
     its own. abspath, not resolve: following links would change which indexed path it names.
-    A file_id stays as it is; so does a path to a file that no longer exists (still indexed)."""
-    if not reference.strip() or _FILE_ID.fullmatch(reference) or os.path.isabs(reference):
+    Only path-like text is touched (a separator, an extension, or an existing file), so a file_id
+    or a mistyped id stays as it was typed; an indexed file that is gone still resolves by path."""
+    text = reference.strip()
+    if not text or _FILE_ID.fullmatch(text) or os.path.isabs(text):
         return reference
-    return os.path.abspath(reference)
+    looks_like_path = "/" in text or "\\" in text or bool(Path(text).suffix) or Path(text).exists()
+    return os.path.abspath(text) if looks_like_path else reference
 
 
 def _open_browser_when_ready(host: str, port: int) -> None:

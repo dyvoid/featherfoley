@@ -249,6 +249,8 @@ def test_relative_paths_reach_the_server_absolute(
     fid = compute_file_id(library["wind"])
     run("detail", fid)
     assert sent[2]["sound"] == fid
+    run("detail", "nope")  # not path-like: left as typed, so the error names what was typed
+    assert sent[3]["sound"] == "nope"
 
 
 def test_an_answer_of_another_version_falls_back(
