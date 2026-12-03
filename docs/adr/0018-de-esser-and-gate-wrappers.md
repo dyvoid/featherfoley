@@ -53,6 +53,17 @@ batch 1 do not map onto such units directly:
    machinery (`chain/dynamics.ts`) and the curve, meter and marked moment
    (`chain/cards/DynamicsParts.tsx`); each module brings its settings and trace function.
 
+5. **The De-esser gets a live card too.** Its settings are hard to judge by ear alone, like the
+   dynamics modules'. `web/src/editor/chain/deesser.ts` runs the filter's per-sample arithmetic
+   at the module's options (and copies its Hz and Intensity mapping; a pytest checks the copy);
+   against backend renders at 22.05, 44.1, 48 and 96 kHz, three settings each, its output matched
+   to float32 precision. The card shows the spectrum of the sound reaching it with the band above
+   the split, and what comes out at the moment shown, drawing the split as a one-pole crossover at
+   its measured -3 dB point (an approximation of the filter's alternating-sample split; the
+   reduction amounts are exact). Listen to removed stays a parameter of the module but has no
+   control on the card: auditioning what a module takes out belongs to a control every card can
+   share.
+
 ## Consequences
 
 - The de-esser's time constants are per sample at the reference rate, so at 96 kHz it reacts
