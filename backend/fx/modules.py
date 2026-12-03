@@ -12,7 +12,7 @@ from pydantic import Field, model_validator
 
 from . import dsp, pitch
 from .ffmpeg_modules import FILTER_MODULES
-from .moduledef import CATEGORIES, ModuleDef, ModuleInfo, Params, Processed
+from .moduledef import CATEGORIES, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
 
 __all__ = ["CATEGORIES", "MODULES", "ModuleDef", "ModuleInfo", "Params", "Processed"]
@@ -294,6 +294,42 @@ def _eq(x: dsp.Audio, sr: int, p: EqParams) -> Processed:
     return Processed(dsp.apply_biquads(x, eq_stages(p, sr)))
 
 
+_EQ = EqParams()
+
+
+def _band(band: Params, **changes: Any) -> dict[str, Any]:
+    """A whole band: the EQ's own default for it with `changes`. Bands are always sent whole,
+    as a band model's class defaults differ from the EQ's defaults for that band."""
+    return band.model_copy(update=changes).model_dump()
+
+
+EQ_PRESETS = (
+    Preset(
+        "De-Rumble",
+        {
+            "hp": _band(_EQ.hp, on=True, freq_hz=110.0, slope=24),
+            "low": _band(_EQ.low, on=True, gain_db=-3.0),
+        },
+    ),
+    Preset(
+        "Warm Ambience",
+        {
+            "hp": _band(_EQ.hp, on=True, freq_hz=60.0, slope=12),
+            "high": _band(_EQ.high, on=True, gain_db=-6.0),
+            "lp": _band(_EQ.lp, on=True, freq_hz=2400.0, slope=12),
+        },
+    ),
+    Preset(
+        "Radio Comms",
+        {
+            "hp": _band(_EQ.hp, on=True, freq_hz=420.0, slope=24),
+            "mid": _band(_EQ.mid, freq_hz=1400.0, gain_db=6.0, q=1.8),
+            "lp": _band(_EQ.lp, on=True, freq_hz=3400.0, slope=24),
+        },
+    ),
+)
+
+
 MODULES: dict[str, ModuleDef] = {
     m.kind: m
     for m in [
@@ -353,6 +389,7 @@ MODULES: dict[str, ModuleDef] = {
             EqParams,
             _eq,
             category="Tone",
+            presets=EQ_PRESETS,
         ),
         ModuleDef(
             "pitch",

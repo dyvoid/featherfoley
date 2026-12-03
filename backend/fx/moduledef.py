@@ -54,11 +54,22 @@ def num_field(
     if step is not None:
         extra["step"] = step
     if quick_values:
-        # Common values offered as buttons beside the control (this one parameter).
+        # Common values offered as buttons beside the control (one parameter; a module's
+        # presets, which set all of them, are ModuleDef.presets).
         extra["quick_values"] = quick_values
     return Field(
         default=default, ge=ge, le=le, title=title, description=tip or None, json_schema_extra=extra
     )
+
+
+@dataclass(frozen=True)
+class Preset:
+    """A named starting point for a module: a menu entry on its card that sets every
+    parameter. `params` may be partial; whatever it leaves out takes the parameter's default,
+    so a preset sounds the same whatever the module held before."""
+
+    name: str
+    params: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -74,10 +85,23 @@ class ModuleDef:
     changes_length: bool = False
     #: migrations[v] turns version-v params into version v+1 params.
     migrations: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = field(default_factory=dict)
+    #: Named settings offered in the card's Presets menu, in menu order (ADR 0022). Only for
+    #: modules with enough interacting controls that a starting point saves real work.
+    presets: tuple[Preset, ...] = ()
 
     def __post_init__(self) -> None:
         if self.category not in CATEGORIES:
             raise ValueError(f"{self.kind}: unknown category {self.category!r}")
+        names = [p.name for p in self.presets]
+        if len(set(names)) != len(names):
+            raise ValueError(f"{self.kind}: duplicate preset names")
+        for preset in self.presets:
+            # A preset outside the current ranges fails at import, not when someone picks it.
+            self.params.model_validate(preset.params)
+
+    def preset_params(self, preset: Preset) -> dict[str, Any]:
+        """Every parameter of `preset`, defaults filled in, as JSON values."""
+        return self.params.model_validate(preset.params).model_dump(mode="json")
 
     def parse_params(self, version: int, raw: dict[str, Any]) -> Params:
         if version > self.version or version < 1:
@@ -99,4 +123,5 @@ class ModuleDef:
             "category": self.category,
             "changes_length": self.changes_length,
             "params": self.params.model_json_schema(),
+            "presets": [{"name": p.name, "params": self.preset_params(p)} for p in self.presets],
         }

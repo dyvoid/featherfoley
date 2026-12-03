@@ -16,7 +16,7 @@ from pydantic import ConfigDict, Field
 
 from . import dsp
 from .ffmpeg_filter import run_filter
-from .moduledef import ModuleDef, Params, Processed
+from .moduledef import ModuleDef, Params, Preset, Processed
 from .moduledef import num_field as _num
 
 
@@ -414,6 +414,87 @@ def _gate(x: dsp.Audio, sr: int, p: GateParams) -> Processed:
     return Processed(run_filter(x, sr, gate_graph(p)))
 
 
+# ----- Presets -----
+# Common studio starting points, set by ear from there. Thresholds are absolute levels, so they
+# suit sound that peaks near 0 dBFS; quieter sound needs a lower threshold.
+
+
+def _comp(
+    threshold_db: float,
+    ratio: float,
+    attack_ms: float,
+    release_ms: float,
+    knee_db: float,
+    detection: str,
+    mix_pct: float = 100.0,
+) -> dict[str, object]:
+    return {
+        "threshold_db": threshold_db,
+        "ratio": ratio,
+        "attack_ms": attack_ms,
+        "release_ms": release_ms,
+        "knee_db": knee_db,
+        "mix_pct": mix_pct,
+        "auto_makeup": True,
+        "detection": detection,
+    }
+
+
+COMPRESSOR_PRESETS = (
+    Preset("Vocal smooth", _comp(-24.0, 3.0, 25.0, 300.0, 9.0, "rms")),
+    Preset("Vocal fast", _comp(-18.0, 4.0, 1.0, 60.0, 3.0, "peak")),
+    Preset("Punch", _comp(-24.0, 4.0, 30.0, 120.0, 3.0, "peak")),
+    Preset("Sustain", _comp(-40.0, 6.0, 0.5, 80.0, 6.0, "peak")),
+    Preset("Pumping", _comp(-30.0, 10.0, 5.0, 180.0, 0.0, "peak")),
+    Preset("Parallel", _comp(-36.0, 10.0, 1.0, 100.0, 0.0, "peak", mix_pct=40.0)),
+)
+
+
+def _gate_p(
+    threshold_db: float,
+    ratio: float,
+    range_db: float,
+    attack_ms: float,
+    release_ms: float,
+    knee_db: float,
+) -> dict[str, object]:
+    return {
+        "threshold_db": threshold_db,
+        "ratio": ratio,
+        "range_db": range_db,
+        "attack_ms": attack_ms,
+        "release_ms": release_ms,
+        "knee_db": knee_db,
+    }
+
+
+GATE_PRESETS = (
+    Preset("Gentle expander", _gate_p(-50.0, 2.0, 12.0, 2.0, 200.0, 6.0)),
+    Preset("Dialogue", _gate_p(-45.0, 4.0, 20.0, 1.0, 150.0, 6.0)),
+    Preset("Tight hits", _gate_p(-30.0, 20.0, 60.0, 0.1, 50.0, 0.0)),
+    Preset("Hard gate", _gate_p(-40.0, 20.0, 80.0, 0.5, 120.0, 0.0)),
+)
+
+
+def _deess_p(
+    intensity_pct: float, max_reduction_db: float, frequency_hz: float
+) -> dict[str, object]:
+    return {
+        "intensity_pct": intensity_pct,
+        "max_reduction_db": max_reduction_db,
+        "frequency_hz": frequency_hz,
+    }
+
+
+# Frequency is where the reduced range starts, so it sits below the sibilance itself.
+DEESSER_PRESETS = (
+    Preset("Gentle", _deess_p(30.0, 6.0, 5000.0)),
+    Preset("Lower voice", _deess_p(50.0, 10.0, 4000.0)),
+    Preset("Higher voice", _deess_p(50.0, 10.0, 5500.0)),
+    Preset("Strong", _deess_p(75.0, 18.0, 4500.0)),
+)
+
+
 FILTER_MODULES: list[ModuleDef] = [
     ModuleDef(
         "compressor",
@@ -423,6 +504,7 @@ FILTER_MODULES: list[ModuleDef] = [
         CompressorParams,
         _compressor,
         category="Dynamics",
+        presets=COMPRESSOR_PRESETS,
     ),
     ModuleDef(
         "de_esser",
@@ -432,6 +514,7 @@ FILTER_MODULES: list[ModuleDef] = [
         DeEsserParams,
         _deesser,
         category="Cleanup",
+        presets=DEESSER_PRESETS,
     ),
     ModuleDef(
         "gate",
@@ -441,5 +524,6 @@ FILTER_MODULES: list[ModuleDef] = [
         GateParams,
         _gate,
         category="Dynamics",
+        presets=GATE_PRESETS,
     ),
 ]

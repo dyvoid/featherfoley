@@ -745,3 +745,54 @@ def test_every_module_has_a_known_category() -> None:
     reg = describe_registry()
     assert reg["categories"] == list(CATEGORIES)
     assert {m["category"] for m in reg["modules"]} <= set(CATEGORIES)
+
+
+def test_presets_are_whole_valid_and_distinct() -> None:
+    from featherfoley.fx.modules import describe_registry
+
+    with_presets = set()
+    for m in describe_registry()["modules"]:
+        mod = MODULES[m["type"]]
+        names = [p["name"] for p in m["presets"]]
+        assert len(set(names)) == len(names)
+        sent = [json.dumps(p["params"], sort_keys=True) for p in m["presets"]]
+        assert len(set(sent)) == len(sent), f"{m['type']}: two presets with the same settings"
+        for p in m["presets"]:
+            # Every parameter is sent, so picking one sets the whole module.
+            assert set(p["params"]) == set(m["params"]["properties"])
+            assert mod.params.model_validate(p["params"]).model_dump(mode="json") == p["params"]
+        if names:
+            with_presets.add(m["type"])
+    assert {"compressor", "gate", "de_esser", "eq"} <= with_presets
+
+
+def test_preset_left_out_params_take_defaults() -> None:
+    from featherfoley.fx.moduledef import Preset
+
+    comp = MODULES["compressor"]
+    full = comp.preset_params(Preset("x", {"ratio": 2.0}))
+    assert full["ratio"] == 2.0
+    assert full["threshold_db"] == comp.params().threshold_db
+
+
+def test_out_of_range_preset_fails_at_definition() -> None:
+    import dataclasses
+
+    from featherfoley.fx.moduledef import Preset
+
+    gate = MODULES["gate"]
+    with pytest.raises(ValidationError):
+        dataclasses.replace(gate, presets=(Preset("Too far", {"range_db": 500.0}),))
+    with pytest.raises(ValueError, match="duplicate"):
+        dataclasses.replace(gate, presets=(Preset("A"), Preset("A")))
+
+
+def test_eq_presets_keep_band_defaults() -> None:
+    eq = MODULES["eq"]
+    by_name = {p.name: eq.preset_params(p) for p in eq.presets}
+    rumble = by_name["De-Rumble"]
+    assert rumble["hp"] == {"on": True, "freq_hz": 110.0, "slope": 24}
+    # The low band keeps the EQ's own corner and Q, not the band model's class defaults.
+    assert rumble["low"]["freq_hz"] == EqParams().low.freq_hz
+    assert rumble["low"]["q"] == EqParams().low.q
+    assert rumble["low"]["gain_db"] == -3.0
