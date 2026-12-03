@@ -48,7 +48,9 @@ import {
 import { detectSilenceTrimMs, measureSignalStats, SignalStats } from "./audio/levels";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
 import { CompressorCard } from "./chain/cards/CompressorCard";
-import { compressorSettings, useCompressorTrace } from "./chain/compressor";
+import type { DynamicsLive } from "./chain/cards/DynamicsParts";
+import { compressorSettings, compressorTrace } from "./chain/compressor";
+import { useDynamicsTrace, type TraceFn } from "./chain/dynamics";
 import { summarizeChain } from "./chain/describe";
 import { eqParamsFromSpec, eqSpecFromParams } from "./chain/eqParams";
 import {
@@ -166,6 +168,17 @@ interface StudioViewProps {
   onSavedToLibrary: (newHit: SearchHit) => void;
   onStatus: (status: StudioStatus) => void;
 }
+
+/** The dynamics modules: their settings and trace (the gain reduction drawn over the waveform),
+ * and how many dB of reduction reach the middle of the waveform. */
+const DYNAMICS: Readonly<
+  Record<string, { settings: (m: ChainModule) => unknown; trace: TraceFn<unknown>; waveRangeDb: number }>
+> = {
+  compressor: { settings: compressorSettings, trace: compressorTrace as TraceFn<unknown>, waveRangeDb: 24 },
+};
+const NO_TRACE: TraceFn<unknown> = () => {
+  throw new Error("no dynamics module is viewed");
+};
 
 export const StudioView: React.FC<StudioViewProps> = ({
   source,
@@ -887,21 +900,28 @@ export const StudioView: React.FC<StudioViewProps> = ({
       : null;
   const viewFades =
     moduleOnWave && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
-  // A viewed Compressor draws its gain reduction over the waveform, following its knobs at once
-  // (the same trace its card's meter reads, ADR 0017).
-  const viewedCompressor =
-    moduleOnWave && viewedModule?.type === "compressor" && viewedModule.enabled ? viewedModule : null;
-  const viewCompTrace = useCompressorTrace(
-    viewedCompressor && moduleView ? moduleView.input : null,
+  // A viewed dynamics module draws its gain reduction over the waveform, following its knobs at
+  // once (the same trace its card's meter reads, ADR 0017).
+  const viewedDynamics =
+    moduleOnWave && viewedModule?.enabled && viewedModule.type in DYNAMICS ? viewedModule : null;
+  const viewedKind = viewedDynamics ? DYNAMICS[viewedDynamics.type] : null;
+  const viewDynTrace = useDynamicsTrace<unknown>(
+    viewedKind?.trace ?? NO_TRACE,
+    viewedDynamics && moduleView ? moduleView.input : null,
     sampleRate,
-    viewedCompressor ? compressorSettings(viewedCompressor) : null
+    viewedDynamics && viewedKind ? viewedKind.settings(viewedDynamics) : null
   );
   const viewReduction = useMemo(
     () =>
-      viewCompTrace && moduleView
-        ? { db: viewCompTrace.gainDb, hop: viewCompTrace.hop, offset: moduleView.region[0] }
+      viewDynTrace && moduleView && viewedKind
+        ? {
+            db: viewDynTrace.gainDb,
+            hop: viewDynTrace.hop,
+            offset: moduleView.region[0],
+            rangeDb: viewedKind.waveRangeDb,
+          }
         : null,
-    [viewCompTrace, moduleView]
+    [viewDynTrace, moduleView, viewedKind]
   );
   // The trimmed source, for a module card's input when its own input is not loaded.
   const regionInput = useMemo(
@@ -3261,13 +3281,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     m.type === "eq" ? <EqCardHead setEq={eqSetter(m.id)} isPlaying={isPlaying} /> : null;
 
   /** A module card the Studio builds itself, as it owns the sound and the playhead they show. */
-  const moduleCardBody = (m: ChainModule): React.ReactNode | null =>
-    eqCardBody(m) ?? compressorCardBody(m);
+  const moduleCardBody = (m: ChainModule): React.ReactNode | null => eqCardBody(m) ?? dynamicsCardBody(m);
 
-  /** The Compressor's card, with the sound reaching it and the playhead for its live readouts. */
-  const compressorCardBody = (m: ChainModule): React.ReactNode | null => {
+  /** A dynamics module's card, with the sound reaching it and the playhead for its live readouts. */
+  const dynamicsCardBody = (m: ChainModule): React.ReactNode | null => {
     const def = moduleDefs?.find((d) => d.type === m.type);
-    if (m.type !== "compressor" || !def) {
+    if (!(m.type in DYNAMICS) || !def) {
       return null;
     }
     const at = doc.modules.findIndex((x) => x.id === m.id);
@@ -3286,25 +3305,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
           return p === null ? null : p - viewed.region[0];
         }
       : () => eqInputPosition(reversed, true);
-    return (
-      <CompressorCard
-        def={def}
-        module={m}
-        onChange={(params, key) =>
-          dispatchChain({ kind: "params", id: m.id, params }, `params:${m.id}:${key}`)
-        }
-        info={renderInfo[m.id]}
-        channels={processedChannels?.length ?? 1}
-        inputSeconds={(cropEndSamples - cropStartSamples) / Math.max(1, sampleRate)}
-        live={{
-          input: viewed ? viewed.input : first ? regionInput : null,
-          hint: selectedModule === m.id ? undefined : "Select the Compressor to measure the sound reaching it.",
-          sampleRate,
-          position,
-          playing: isPlaying,
-        }}
-      />
-    );
+    const live: DynamicsLive = {
+      input: viewed ? viewed.input : first ? regionInput : null,
+      hint: selectedModule === m.id ? undefined : `Select the ${def.label} to measure the sound reaching it.`,
+      sampleRate,
+      position,
+      playing: isPlaying,
+    };
+    const props = {
+      def,
+      module: m,
+      onChange: (params: Record<string, unknown>, key: string) =>
+        dispatchChain({ kind: "params", id: m.id, params }, `params:${m.id}:${key}`),
+      info: renderInfo[m.id],
+      channels: processedChannels?.length ?? 1,
+      inputSeconds: (cropEndSamples - cropStartSamples) / Math.max(1, sampleRate),
+      live,
+    };
+    return <CompressorCard {...props} />;
   };
 
   /** The EQ module's card body: the graph and band editor, on that module's parameters. */

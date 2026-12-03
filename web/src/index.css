@@ -4342,8 +4342,9 @@ button.ds-check:focus-visible {
   stroke-linejoin: round;
 }
 
-/* The Compressor's card: transfer curve, the sound's level on it, and its gain reduction. */
-.sfx-comp-curve {
+/* The dynamics cards (Compressor, Gate): transfer curve, the sound's level on it, and its gain
+   reduction. */
+.sfx-dyn-curve {
   width: 144px;
   height: 144px;
 }
@@ -4364,15 +4365,15 @@ button.ds-check:focus-visible {
   fill: var(--accent-2-400);
 }
 
-.sfx-comp-meter {
+.sfx-dyn-meter {
   width: 144px;
 }
 
-.sfx-comp-meter .ds-progress-label {
+.sfx-dyn-meter .ds-progress-label {
   white-space: nowrap;
 }
 
-.sfx-comp-meter-value {
+.sfx-dyn-meter-value {
   /* Fixed width: the card keeps its size as the value changes. */
   display: inline-block;
   width: 8ch;
@@ -4381,15 +4382,15 @@ button.ds-check:focus-visible {
 }
 
 /* The kit's progress bar; reduction is processing, so it takes the processing accent. */
-.sfx-comp-meter-fill {
+.sfx-dyn-meter-fill {
   background: var(--accent-1-400);
 }
 
-.sfx-comp-side {
+.sfx-dyn-side {
   align-items: flex-start;
 }
 
-.sfx-comp-hint {
+.sfx-dyn-hint {
   width: 144px;
 }
 

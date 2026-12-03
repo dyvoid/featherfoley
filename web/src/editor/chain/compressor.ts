@@ -11,8 +11,7 @@
  * the one it reports (makeup) is the same formula.
  */
 
-import { useMemo } from "react";
-import { useSettled } from "../liveParams";
+import { hermite, traceHop, useDynamicsTrace, type DynamicsTrace } from "./dynamics";
 import type { ChainModule } from "./model";
 
 /** Mirrors AUTO_MAKEUP_SHARE in backend/fx/ffmpeg_modules.py. */
@@ -83,26 +82,9 @@ export function transferDb(levelDb: number, s: CompressorSettings): number {
   return levelDb + mixedGainDb(wet, s.mix);
 }
 
-export interface CompressorTrace {
-  /** Samples per value. */
-  hop: number;
-  /** The detector's level (dB) per hop: the highest in the hop. */
-  levelDb: Float32Array;
-  /** What the compressor takes off (dB, <= 0) per hop, the most in the hop: the gain with the
-   * Mix's dry part added back, before makeup (makeup is a separate, fixed gain). */
-  gainDb: Float32Array;
-  /** The most taken off anywhere (dB, <= 0), and where (hop index). */
-  minGainDb: number;
-  minAt: number;
-}
-
-function hermite(x: number, x0: number, x1: number, p0: number, p1: number, m0: number, m1: number): number {
-  const width = x1 - x0;
-  const t = (x - x0) / width;
-  const a = m0 * width;
-  const b = m1 * width;
-  return (2 * p0 + a - 2 * p1 + b) * t ** 3 + (-3 * p0 - 2 * a + 3 * p1 - b) * t ** 2 + a * t + p0;
-}
+/** The compressor's trace: `gainDb` is what it takes off with the Mix's dry part added back,
+ * before makeup (makeup is a separate, fixed gain). */
+export type CompressorTrace = DynamicsTrace;
 
 /** The gain the compressor applies over `channels`, one value per `hop` samples (about 1 ms). */
 export function compressorTrace(
@@ -112,7 +94,7 @@ export function compressorTrace(
 ): CompressorTrace {
   const n = channels[0]?.length ?? 0;
   const nCh = Math.max(1, channels.length);
-  const hop = Math.max(1, Math.round(sampleRate / 1000));
+  const hop = traceHop(sampleRate);
   const count = Math.ceil(n / hop);
   const levelDb = new Float32Array(count).fill(-180);
   const gainDb = new Float32Array(count);
@@ -174,80 +156,11 @@ export function compressorTrace(
   return { hop, levelDb, gainDb, minGainDb, minAt };
 }
 
-/** Inputs longer than this (frames) trace once the settings and the input settle, not every
- * step of a drag: a trace costs about 2 ms per second of stereo, too much per frame on long
- * sounds. */
-export const LIVE_TRACE_MAX_FRAMES = 5 * 48000;
-
-let nextInputId = 1;
-const inputIds = new WeakMap<object, number>();
-const inputId = (x: object): number => {
-  let id = inputIds.get(x);
-  if (id === undefined) {
-    id = nextInputId++;
-    inputIds.set(x, id);
-  }
-  return id;
-};
-
-/** The last few traces, so the card and the waveform share one computation (no WeakMap: the
- * Studio empties superseded channel lists rather than dropping them, which would keep their
- * traces alive). */
-const traceCache: { input: number; key: string; trace: CompressorTrace }[] = [];
-const TRACE_CACHE_SIZE = 2;
-
-export function cachedTrace(
-  channels: readonly Float32Array[],
-  sampleRate: number,
-  s: CompressorSettings
-): CompressorTrace {
-  const key = `${sampleRate}|${JSON.stringify(s)}`;
-  // By the input's id, so the cache holds no audio (an old source can be collected).
-  const input = inputId(channels);
-  const hit = traceCache.find((e) => e.input === input && e.key === key);
-  if (hit) {
-    return hit.trace;
-  }
-  const trace = compressorTrace(channels, sampleRate, s);
-  traceCache.unshift({ input, key, trace });
-  traceCache.length = Math.min(traceCache.length, TRACE_CACHE_SIZE);
-  return trace;
-}
-
-/** The trace of `input` (null without one): follows the settings and the input at once on short
- * sounds, and once both settle on long ones (LIVE_TRACE_MAX_FRAMES). */
+/** The trace of `input` (null without one), shared with the waveform (chain/dynamics.ts). */
 export function useCompressorTrace(
   input: readonly Float32Array[] | null,
   sampleRate: number,
   s: CompressorSettings | null
 ): CompressorTrace | null {
-  const usable = input && input[0]?.length && s ? input : null;
-  const live = usable && s ? `${inputId(usable)}|${sampleRate}|${JSON.stringify(s)}` : "";
-  const long = (usable?.[0]?.length ?? 0) > LIVE_TRACE_MAX_FRAMES;
-  // Short sounds: the value is also the flush key, so it passes through with no timer.
-  const { settled } = useSettled(live, long ? "long" : live);
-  const inputs = useMemo(() => new Map<string, readonly Float32Array[]>(), []);
-  if (usable && !inputs.has(live)) {
-    // The inputs a pending key may still name; a few is enough, as the key only lags behind.
-    inputs.set(live, usable);
-    for (const k of inputs.keys()) {
-      if (inputs.size <= 4) {
-        break;
-      }
-      inputs.delete(k);
-    }
-  }
-  const key = long ? settled : live;
-  return useMemo(() => {
-    const src = key ? inputs.get(key) : undefined;
-    if (!src || !src[0]?.length) {
-      return null;
-    }
-    // The key is `${input id}|${sample rate}|${settings JSON}`: use its own rate, not the
-    // current one, which may already belong to a newer source.
-    const a = key.indexOf("|");
-    const b = key.indexOf("|", a + 1);
-    return cachedTrace(src, Number(key.slice(a + 1, b)), JSON.parse(key.slice(b + 1)) as CompressorSettings);
-    // `key` names the input and the settings; the rest is looked up by it.
-  }, [key, inputs]);
+  return useDynamicsTrace(compressorTrace, input, sampleRate, s);
 }

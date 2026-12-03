@@ -671,7 +671,7 @@ test.describe("Compressor card", () => {
     expect(before).toBeGreaterThan(1);
     // Hold every render: what follows must not wait for one.
     await app.route("**/api/fx/render**", () => undefined);
-    const curve = card.locator(".sfx-comp-curve polyline");
+    const curve = card.locator(".sfx-dyn-curve polyline");
     const curveBefore = await curve.getAttribute("points");
     await setKnob(app, "Compressor", "Threshold", "-36");
     await expect(curve).not.toHaveAttribute("points", curveBefore ?? "");

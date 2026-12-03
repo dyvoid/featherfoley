@@ -39,6 +39,15 @@ export function isShown(p: CardProps, s: ParamSchema): boolean {
   return Object.entries(s.shown_when ?? {}).every(([key, want]) => valueOf(p, key, undefined) === want);
 }
 
+/** The module's parameters with the schema's defaults filled in (an older chain may lack one). */
+export function paramsWithDefaults(p: CardProps): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(p.def.params.properties)) {
+    out[k] = p.module.params[k] ?? schemaOf(p.def, k).default;
+  }
+  return out;
+}
+
 export function setParam(p: CardProps, key: string, v: unknown): void {
   p.onChange({ ...p.module.params, [key]: v }, key);
 }

@@ -74,7 +74,7 @@ interface EditorWaveformProps {
    * it reaches beyond the shown sound (the module view). */
   ghost?: Float32Array[] | null;
   /** A dynamics module's gain reduction (dB, <= 0) every `hop` samples from `offset`: drawn
-   * as a line hanging from the top, 0 dB at the edge and REDUCTION_RANGE_DB at mid-height. */
+   * as a line hanging from the top, 0 dB at the edge and `rangeDb` at mid-height. */
   reduction?: ReductionTrace | null;
 }
 
@@ -82,10 +82,9 @@ export interface ReductionTrace {
   db: Float32Array;
   hop: number;
   offset: number;
+  /** The line's scale: this many dB of reduction reach the middle of the waveform. */
+  rangeDb: number;
 }
-
-/** The reduction line's scale: this many dB of reduction reach the middle of the waveform. */
-export const REDUCTION_RANGE_DB = 24;
 
 const OVERVIEW_BUCKETS = 4096;
 const MIN_VIEW_SAMPLES = 256;
@@ -834,7 +833,7 @@ export const EditorWaveform = React.forwardRef<
         if (st.reduction) {
           // Gain reduction is processing: the fades' accent, hanging from the top edge.
           const r = st.reduction;
-          const scale = wh / 2 / REDUCTION_RANGE_DB;
+          const scale = wh / 2 / r.rangeDb;
           // The most reduction per pixel column, kept while the trace and the view stay (the
           // playhead redraws every frame during playback).
           const c = reductionCols.current;
@@ -868,7 +867,7 @@ export const EditorWaveform = React.forwardRef<
               started = false;
               continue;
             }
-            const y = 1 + Math.min(REDUCTION_RANGE_DB, -most) * scale;
+            const y = 1 + Math.min(r.rangeDb, -most) * scale;
             if (started) {
               g.lineTo(x + 0.5, y);
             } else {
@@ -879,7 +878,7 @@ export const EditorWaveform = React.forwardRef<
           g.stroke();
           // Its name and scale, on a pill at the top right so the line can pass under it.
           g.font = '500 12px "Geist", ui-sans-serif, system-ui, sans-serif';
-          const label = `Gain reduction (top 0 dB, middle -${REDUCTION_RANGE_DB} dB)`;
+          const label = `Gain reduction (top 0 dB, middle -${r.rangeDb} dB)`;
           const tw = g.measureText(label).width;
           const lx = w - tw - 48; // clear of an OUT marker at the end
           g.fillStyle = COLORS.pillBg;
