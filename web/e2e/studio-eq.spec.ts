@@ -1,4 +1,4 @@
-// The EQ module's card: keyboard rules S14-S17 and mouse rule P7.
+// The EQ module's card: keyboard rules S14-S17 and S25, mouse rule P7.
 // Spec: docs/testing/keyboard-contract.md
 import type { Page } from "@playwright/test";
 import {
@@ -16,7 +16,10 @@ import {
 const node = (page: Page, band: string) => page.locator(`[data-band="${band}"]`);
 const powerSwitch = (page: Page, name: string) =>
   page.getByRole("switch", { name: `${name} band on` });
-const editorTitle = (page: Page) => page.locator(".sfx-eq-editor .ds-panel-title");
+/** The open band popover (one at a time). */
+const popover = (page: Page) => page.locator(".sfx-eq-pop");
+const bandButton = (page: Page, name: string) =>
+  page.getByRole("button", { name: `Select ${name} band` });
 const peak = (page: Page) => studioFront(page).locator(".sfx-signal-meters strong").first();
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 
@@ -24,13 +27,17 @@ async function freqOf(page: Page, band: string): Promise<number> {
   return Number(await node(page, band).getAttribute("aria-valuenow"));
 }
 
-/** Type an exact value into a band setting via its click-to-type readout. */
-async function typeValue(page: Page, label: string, value: string): Promise<void> {
-  await page.getByRole("button", { name: new RegExp(`^${label}:`) }).click();
-  const input = page.getByRole("textbox", { name: label });
+/** Type an exact value into the open popover's knob (Freq, Cutoff, Gain, Q) via its readout. */
+async function typeValue(page: Page, knob: string, value: string): Promise<void> {
+  await popover(page).getByRole("button", { name: `${knob} value, type to set` }).click();
+  const input = popover(page).getByRole("textbox", { name: `${knob} value` });
   await input.fill(value);
   await input.press("Enter");
 }
+
+type Box = { x: number; y: number; width: number; height: number };
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 test.describe("Studio, Tone & EQ", () => {
   test.beforeEach(async ({ app }) => {
@@ -43,7 +50,7 @@ test.describe("Studio, Tone & EQ", () => {
     app,
   }) => {
     await node(app, "mid").focus();
-    await expect(editorTitle(app)).toHaveText("Mid band");
+    await expect(popover(app)).toHaveAccessibleName("Mid band");
     const f0 = await freqOf(app, "mid");
     expect(await keydownPrevented(app, { key: "ArrowRight", code: "ArrowRight" })).toBe(true);
     expect(await freqOf(app, "mid")).toBeGreaterThan(f0);
@@ -132,18 +139,26 @@ test.describe("Studio, Tone & EQ", () => {
     expect(await freqOf(app, "hp")).toBe(110);
   });
 
-  test("P7 pills select and switch bands; the global switch bypasses the EQ", async ({
+  test("P7 the strip opens a band's popover and switches bands; the global switch bypasses the EQ", async ({
     app,
   }) => {
-    await app.getByRole("button", { name: "Select High band" }).click();
-    await expect(editorTitle(app)).toHaveText("High band");
-    // The power toggle switches the band without selecting it.
+    await expect(popover(app)).toHaveCount(0);
+    await bandButton(app, "High").click();
+    await expect(popover(app)).toHaveAccessibleName("High band");
+    await expect(bandButton(app, "High")).toHaveAttribute("aria-pressed", "true");
+    // The power toggle switches a band without opening it.
     await powerSwitch(app, "Low-Pass").click();
     await expect(powerSwitch(app, "Low-Pass")).toHaveAttribute("aria-checked", "true");
     await expect(node(app, "lp")).toHaveClass(/\bon\b/);
-    await expect(editorTitle(app)).toHaveText("High band");
+    await expect(popover(app)).toHaveAccessibleName("High band");
     await powerSwitch(app, "Mid").click();
     await expect(node(app, "mid")).toHaveClass(/\boff\b/);
+    // The popover's own toggle is the same switch.
+    await popover(app).getByRole("switch", { name: "Band on" }).click();
+    await expect(powerSwitch(app, "High")).toHaveAttribute("aria-checked", "true");
+    // A second press on the band's name closes it.
+    await bandButton(app, "High").click();
+    await expect(popover(app)).toHaveCount(0);
 
     // The card's on/off switch is the module's: it bypasses all bands.
     const eqSwitch = moduleCard(app, "EQ").getByRole("switch", { name: "EQ on" });
@@ -151,13 +166,107 @@ test.describe("Studio, Tone & EQ", () => {
     await expect(eqSwitch).toHaveAttribute("aria-checked", "false");
   });
 
+  test("P7 the popover sits by its node, never covers it, and follows a drag", async ({ app }) => {
+    for (const band of ["hp", "low", "mid", "high", "lp"]) {
+      await node(app, band).click();
+      await expect(popover(app)).toBeVisible();
+      const p = (await popover(app).boundingBox())!;
+      const n = (await node(app, band).boundingBox())!;
+      const g = (await app.locator(".sfx-eq-graph").boundingBox())!;
+      expect(overlaps(p, n), `${band} popover covers its node`).toBe(false);
+      expect(p.x).toBeGreaterThanOrEqual(g.x - 0.5);
+      expect(p.x + p.width).toBeLessThanOrEqual(g.x + g.width + 0.5);
+    }
+    // Hover alone opens nothing; a click on blank graph closes it.
+    await app.mouse.click(5, 5);
+    await expect(popover(app)).toHaveCount(0);
+    const m = (await node(app, "mid").boundingBox())!;
+    await app.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+    await app.mouse.move(m.x + m.width / 2 + 200, m.y + m.height / 2 + 200);
+    await expect(popover(app)).toHaveCount(0);
+
+    // Drag the node: the popover moves with it and still leaves it uncovered.
+    await app.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+    await app.mouse.down();
+    await expect(popover(app)).toBeVisible();
+    const p0 = (await popover(app).boundingBox())!;
+    await app.mouse.move(m.x + m.width / 2 + 90, m.y + m.height / 2 + 30, { steps: 6 });
+    const p1 = (await popover(app).boundingBox())!;
+    expect(p1.x).toBeGreaterThan(p0.x + 40);
+    expect(overlaps(p1, (await node(app, "mid").boundingBox())!)).toBe(false);
+    await app.mouse.up();
+    await expect(popover(app)).toBeVisible();
+  });
+
+  test("S25 Tab goes from the node into its popover and on; Escape closes it from anywhere", async ({
+    app,
+  }) => {
+    await node(app, "mid").focus();
+    await expect(popover(app)).toHaveAccessibleName("Mid band");
+    // Mid has no type choice: Band on, then the knobs (dial, value) in order.
+    await app.keyboard.press("Tab");
+    await expect(popover(app).getByRole("switch", { name: "Band on" })).toBeFocused();
+    await app.keyboard.press("Shift+Tab");
+    await expect(node(app, "mid")).toBeFocused();
+    await expect(popover(app)).toHaveAccessibleName("Mid band");
+    await app.keyboard.press("Tab");
+    await app.keyboard.press("Tab");
+    const freq = popover(app).getByRole("slider", { name: "Freq" });
+    await expect(freq).toBeFocused();
+    // Arrows on a knob move it (S7), not the node's own keys.
+    const f0 = await freqOf(app, "mid");
+    await app.keyboard.press("ArrowUp");
+    expect(await freqOf(app, "mid")).toBeGreaterThan(f0);
+
+    // Escape from inside: closes, focus back on the node, nothing else acts on it.
+    await app.keyboard.press("Escape");
+    await expect(popover(app)).toHaveCount(0);
+    await expect(node(app, "mid")).toBeFocused();
+    await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
+    await expect(moduleCard(app, "EQ")).toHaveClass(/\bselected\b/);
+
+    // Escape on the node itself: closes, focus stays.
+    await node(app, "low").focus();
+    await expect(popover(app)).toHaveAccessibleName("Low band");
+    await app.keyboard.press("Escape");
+    await expect(popover(app)).toHaveCount(0);
+    await expect(node(app, "low")).toBeFocused();
+
+    // From the strip: closes, focus stays on the band's name.
+    await bandButton(app, "High").focus();
+    await app.keyboard.press("Enter");
+    await expect(popover(app)).toHaveAccessibleName("High band");
+    await app.keyboard.press("Escape");
+    await expect(popover(app)).toHaveCount(0);
+    await expect(bandButton(app, "High")).toBeFocused();
+
+    // Typing a knob value: the first Escape cancels the typing only.
+    await node(app, "mid").focus();
+    await popover(app).getByRole("button", { name: "Gain value, type to set" }).click();
+    await app.keyboard.type("6");
+    await app.keyboard.press("Escape");
+    await expect(popover(app)).toHaveAccessibleName("Mid band");
+    await expect(node(app, "mid")).toHaveAttribute("aria-valuetext", /, 0\.0 dB/);
+  });
+
+  test("S25 Tab from the popover's last control goes on to the next node", async ({ app }) => {
+    await node(app, "mid").focus();
+    await popover(app).getByRole("button", { name: "Q value, type to set", exact: true }).focus();
+    await app.keyboard.press("Tab");
+    await expect(node(app, "high")).toBeFocused();
+    await expect(popover(app)).toHaveAccessibleName("High band");
+    // Focus leaving the card closes it.
+    await app.getByRole("button", { name: "Presets" }).focus();
+    await expect(popover(app)).toHaveCount(0);
+  });
+
   test("P7 the audio follows typed values, a node drag and the band switch", async ({ app }) => {
     // The test tone is a 440 Hz sine: a Mid bell on it changes the peak level.
     const before = await peak(app).textContent();
-    await app.getByRole("button", { name: "Select Mid band" }).click();
-    await typeValue(app, "Mid frequency", "440");
+    await bandButton(app, "Mid").click();
+    await typeValue(app, "Freq", "440");
     expect(await freqOf(app, "mid")).toBe(440);
-    await typeValue(app, "Mid gain", "12");
+    await typeValue(app, "Gain", "12");
     await expect(peak(app)).not.toHaveText(before ?? "");
     const boosted = Number((await peak(app).textContent())?.replace(/[^\d.-]/g, ""));
 
@@ -194,9 +303,9 @@ test.describe("Studio, EQ graph of a low sample rate file", () => {
     await openStudio(app);
     await addModule(app, "EQ");
     await app.locator(".sfx-eq-module").waitFor();
-    await app.getByRole("button", { name: "Select Mid band" }).click();
-    await typeValue(app, "Mid frequency", "400");
-    await typeValue(app, "Mid gain", "12");
+    await bandButton(app, "Mid").click();
+    await typeValue(app, "Freq", "0.4k");
+    await typeValue(app, "Gain", "12");
     // Without the fix the bell's images (8 kHz ± 400 Hz, 16 kHz ± 400 Hz) reach +12 dB.
     const curvePixelsAboveNyquist = await app.locator(".sfx-eq-graph-canvas").evaluate((el) => {
       const cv = el as HTMLCanvasElement;
@@ -228,8 +337,8 @@ test.describe("Studio, EQ graph of a low sample rate file", () => {
     await expect(node(app, "high")).toHaveAttribute("aria-valuenow", "3600");
     await expect(node(app, "lp")).toHaveAttribute("aria-valuemax", "3920");
     // Typed and key edits stop at the limit.
-    await app.getByRole("button", { name: "Select Mid band" }).click();
-    await typeValue(app, "Mid frequency", "6000");
+    await bandButton(app, "Mid").click();
+    await typeValue(app, "Freq", "6000");
     await expect(node(app, "mid")).toHaveAttribute("aria-valuenow", "3600");
     await node(app, "mid").focus();
     await app.keyboard.press("ArrowRight");

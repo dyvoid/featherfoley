@@ -26,7 +26,8 @@ export const EQ_BAND_NAMES: Record<EqBandId, string> = {
   lp: "Low-Pass",
 };
 
-const NODE_LABELS: Record<EqBandId, string> = {
+/** Short band names: the node labels and the band strip. */
+export const EQ_BAND_SHORT: Record<EqBandId, string> = {
   hp: "HP",
   low: "L",
   mid: "M",
@@ -85,7 +86,9 @@ const Q_STEP_RATIO = Math.pow(2, 1 / 6);
 interface EqGraphProps {
   eq: EqSpec;
   setEq: React.Dispatch<React.SetStateAction<EqSpec>>;
-  selected: EqBandId;
+  /** The band whose settings are open, if any: its node is highlighted and its shape shaded. */
+  selected: EqBandId | null;
+  /** A node was focused or pressed. */
   onSelect: (id: EqBandId) => void;
   sampleRate: number;
   inputChannels: readonly Float32Array[] | null;
@@ -286,8 +289,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     }
 
     // The selected band's own shape, shaded against 0 dB.
-    const band = eq[selected];
-    if (eq.on && band.on) {
+    if (selected && eq.on && eq[selected].on) {
       const own = eqBandResponseCurveDb(eq, selected, CURVE_FREQS, sampleRate);
       g.beginPath();
       g.moveTo(px, yGain(0));
@@ -549,7 +551,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
               onFocus={() => onSelect(id)}
               onKeyDown={(e) => onNodeKeyDown(e, id)}
             >
-              {NODE_LABELS[id]}
+              {EQ_BAND_SHORT[id]}
             </div>
           );
         })}

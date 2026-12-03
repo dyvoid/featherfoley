@@ -24,6 +24,8 @@ export interface DsKnobProps {
   onChange: (v: number) => void;
   /** The value as text, e.g. "-3.0 dB". */
   format: (v: number) => string;
+  /** Reads a typed value; null rejects it. Default: the number in the text, units ignored. */
+  parse?: (text: string) => number | null;
   disabled?: boolean;
 }
 
@@ -70,6 +72,7 @@ export const DsKnob: React.FC<DsKnobProps> = ({
   defaultValue,
   onChange,
   format,
+  parse,
   disabled = false,
 }) => {
   const log = scale === "log" && min > 0;
@@ -137,8 +140,10 @@ export const DsKnob: React.FC<DsKnobProps> = ({
       return;
     }
     if (typing !== null) {
-      const v = Number(typing.replace(",", ".").replace(/[^\d.+-eE]/g, ""));
-      if (Number.isFinite(v) && typing.trim() !== "") {
+      const v = parse
+        ? parse(typing)
+        : Number(typing.replace(",", ".").replace(/[^\d.+-eE]/g, ""));
+      if (v !== null && Number.isFinite(v) && typing.trim() !== "") {
         set(v);
       }
     }

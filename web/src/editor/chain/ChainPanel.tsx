@@ -32,6 +32,8 @@ export interface ChainPanelProps {
   onToggleCollapsed: (id: string) => void;
   /** The body of a module whose controls are hand-built (the EQ), or null for generated ones. */
   customBody: (m: ChainModule) => React.ReactNode | null;
+  /** Extra header content of a hand-built card, between its title and its switch, or null. */
+  customHead?: (m: ChainModule) => React.ReactNode | null;
   /** What each module reported in the last render, by module id. */
   info: Record<string, FxModuleInfo>;
   /** Length (s) of the sound the chain works on (the trimmed region). */
@@ -90,6 +92,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   collapsed,
   onToggleCollapsed,
   customBody,
+  customHead,
   peakDbfs,
   info,
   inputSeconds,
@@ -411,6 +414,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                   </button>
                   {React.createElement(moduleIcon(m.type), { size: 16, className: "sfx-module-icon", "aria-hidden": true })}
                   <span className="sfx-module-card-title">{labelOf(m)}</span>
+                  {customHead?.(m)}
                   <Switch
                     on={m.enabled}
                     label={`${labelOf(m)} on`}

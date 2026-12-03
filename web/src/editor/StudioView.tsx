@@ -118,7 +118,7 @@ import { OutputDialog } from "./OutputDialog";
 import { LoopPanels, LoopSearchMode } from "./panels/LoopPanels";
 import { SplitPanels } from "./panels/SplitPanels";
 import { TakesPanel } from "./panels/TakesPanel";
-import { ToneEqPanels } from "./panels/ToneEqPanels";
+import { EqCardHead, ToneEqPanels } from "./panels/ToneEqPanels";
 import { VariationControls } from "./panels/VariationControls";
 import {
   DerivedSource,
@@ -3256,6 +3256,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "Ctrl+S", label: "Save" },
         ];
 
+  /** The EQ card's header extras: the spectrum legend and Presets. */
+  const eqCardHead = (m: ChainModule): React.ReactNode | null =>
+    m.type === "eq" ? <EqCardHead setEq={eqSetter(m.id)} isPlaying={isPlaying} /> : null;
+
   /** A module card the Studio builds itself, as it owns the sound and the playhead they show. */
   const moduleCardBody = (m: ChainModule): React.ReactNode | null =>
     eqCardBody(m) ?? compressorCardBody(m);
@@ -3304,6 +3308,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
   };
 
   /** The EQ module's card body: the graph and band editor, on that module's parameters. */
+  /** Edits an EQ module's settings as an EqSpec (its switch is the spec's `on`). */
+  const eqSetter =
+    (id: string) =>
+    (next: EqSpec | ((s: EqSpec) => EqSpec)): void => {
+      const cur = docRef.current.modules.find((x) => x.id === id);
+      if (!cur) {
+        return;
+      }
+      const before = eqSpecFromParams(cur.params, cur.enabled);
+      const after = typeof next === "function" ? next(before) : next;
+      if (after.on !== before.on) {
+        dispatchChain({ kind: "enable", id, enabled: after.on });
+      }
+      dispatchChain({ kind: "params", id, params: eqParamsFromSpec(after) }, `params:${id}:eq`);
+    };
+
   const eqCardBody = (m: ChainModule): React.ReactNode | null => {
     if (m.type !== "eq") {
       return null;
@@ -3316,21 +3336,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
     // the chain's output, so the playhead maps back through the Reverse modules in between.
     const viewed = moduleViewActive && moduleView?.id === m.id ? moduleView : null;
     const reversed = viewed ? flips(doc.modules.slice(at + 1)) : flips(doc.modules);
-    const setEq = (next: EqSpec | ((s: EqSpec) => EqSpec)) => {
-      const cur = docRef.current.modules.find((x) => x.id === m.id);
-      if (!cur) {
-        return;
-      }
-      const before = eqSpecFromParams(cur.params, cur.enabled);
-      const after = typeof next === "function" ? next(before) : next;
-      if (after.on !== before.on) {
-        dispatchChain({ kind: "enable", id: m.id, enabled: after.on });
-      }
-      dispatchChain({ kind: "params", id: m.id, params: eqParamsFromSpec(after) }, `params:${m.id}:eq`);
-    };
+    const setEq = eqSetter(m.id);
     return (
       <ToneEqPanels
-        embedded
         eq={spec}
         setEq={setEq}
         sampleRate={sampleRate}
@@ -3418,6 +3426,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 collapsed={collapsedModules}
                 onToggleCollapsed={toggleCollapsed}
                 customBody={moduleCardBody}
+                customHead={eqCardHead}
                 peakDbfs={signalStats.peakDbfs}
                 info={renderInfo}
                 inputSeconds={(cropEndSamples - cropStartSamples) / Math.max(1, sampleRate)}
