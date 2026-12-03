@@ -182,9 +182,14 @@ PICKUP.md           Session handoff state
 - [Roadmap](docs/ROADMAP.md)
 - [Git Strategy](docs/git-strategy.md)
 
+## Credits
+
+FeatherFoley stands on a lot of good open source work: LAION's CLAP model for search, LanceDB,
+PyTorch and Transformers, FFmpeg and libsndfile for audio in and out, FastAPI, React, Vite, Lucide
+icons, and the Geist, Familjen Grotesk and JetBrains Mono fonts. Thank you to everyone behind them.
+[Third-Party Notices](THIRD_PARTY_NOTICES.md) lists each one with its license.
+
 ## License
 
-[MIT](LICENSE). Third-party parts keep their own licenses: the bundled fonts are under the SIL Open
-Font License (texts in `web/public/fonts/`), and the ffmpeg executable that `imageio-ffmpeg`
-downloads is a GPL v3 build, run as a separate program ([ADR 0012](docs/adr/0012-bundled-ffmpeg.md)
-covers what shipping it in an installer would require).
+[MIT](LICENSE). Third-party parts keep their own licenses; see
+[Third-Party Notices](THIRD_PARTY_NOTICES.md).

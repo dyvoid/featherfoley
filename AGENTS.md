@@ -103,4 +103,5 @@ Each fact has one home. Link to it; do not copy it into a second file.
 | Keyboard/focus rules (each has an e2e test) | [Keyboard Contract](docs/testing/keyboard-contract.md) |
 | Findings deliberately not fixed | [Review Decisions](docs/review-decisions.md) |
 | Product intent and visual identity | [PRODUCT](PRODUCT.md), [DESIGN](DESIGN.md) |
+| Third-party licenses and credits (add a row with each new dependency or vendored file) | [Third-Party Notices](THIRD_PARTY_NOTICES.md) |
 | What to do next and why | [PICKUP](PICKUP.md) |
