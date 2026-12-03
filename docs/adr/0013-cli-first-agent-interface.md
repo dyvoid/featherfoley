@@ -122,8 +122,11 @@ The points item 3 left to CLI1:
 - Error codes are finer than exit codes: `usage` and `invalid_argument` exit 2, `not_found` 3,
   `model_mismatch` 4, `backend_unavailable` 5, `failed` and `internal` 1
   (`EXIT_CODES` in `backend/commands.py`).
-- Invalid input is an error, never silently corrected: `k` outside its range, a blank query, an
-  unknown eval variant, a `--config` path that does not exist.
+- Invalid input is an error, never silently corrected: `k` outside its range, a blank query,
+  non-finite or reversed filter ranges, an unknown eval variant, a `--config` path that does not
+  exist.
+- `search` takes its query as unquoted words (one query); further queries of a batch use
+  `-q/--query`, so a forgotten pair of quotes never splits one search into several.
 - stdout and stderr are UTF-8 whatever the console code page.
 
 ## Sources (2026-12-01)

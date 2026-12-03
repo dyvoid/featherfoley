@@ -75,7 +75,7 @@ uv run featherfoley index "D:/SFX"
 
 # 4. Search from the CLI (JSON when piped; --json / --no-json to choose)
 uv run featherfoley search "slow wooden floor creak, large empty house" -k 20
-uv run featherfoley search "metallic clang dur:0.5-4 -voice" "door slam" --mode hybrid
+uv run featherfoley search "metallic clang dur:0.5-4 -voice" -q "door slam" --mode hybrid
 uv run featherfoley similar <file_id-or-path>
 uv run featherfoley detail <file_id-or-path>
 

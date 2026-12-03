@@ -140,7 +140,7 @@ The embedder consumes fixed windows so that every part of a long file contribute
 ### 4.6 CLI
 ```
 featherfoley index [<root> ...] [--limit N] [--reindex] [--model ID] [--fp16/--fp32]
-featherfoley search "query" ["query" ...] [-k N] [--mode M] [filters] [--detail]
+featherfoley search <query words> [-q "another query" ...] [-k N] [--mode M] [filters] [--detail]
 featherfoley similar <path-or-file_id> [-k N] [--detail]
 featherfoley detail <file_id-or-path>
 featherfoley stats
