@@ -2210,16 +2210,33 @@ body.sfx-resizing-x {
   border-top-color: var(--accent-2-400);
 }
 
-.sfx-eq-menu-wrap {
+/* A card's Presets menu (chain/ModulePresets.tsx), in the header before the switch. */
+.sfx-preset-menu-wrap {
   position: relative;
+  min-width: 0;
 }
 
-.sfx-eq-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 20;
+/* Shows the matching preset's name; a long one is cut, its full name is in the tooltip. */
+.sfx-preset-trigger {
+  max-width: 180px;
+}
+
+.sfx-preset-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Placed by ModulePresets from the trigger's position (fixed: the card row clips overflow). */
+.sfx-preset-menu {
+  position: fixed;
+  z-index: 40;
   min-width: 170px;
+}
+
+.sfx-preset-current {
+  color: var(--primary-400);
 }
 
 .sfx-eq-graph {

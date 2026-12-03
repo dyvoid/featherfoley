@@ -5,6 +5,7 @@ import { CARDS } from "./cards";
 import { ModuleControls } from "./ModuleControls";
 import { moduleIcon } from "./moduleIcons";
 import { ModulePicker } from "./ModulePicker";
+import { ModulePresets } from "./ModulePresets";
 import { OutputStrip } from "./OutputStrip";
 import {
   newModuleId,
@@ -439,6 +440,14 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                   {React.createElement(moduleIcon(m.type), { size: 16, className: "sfx-module-icon", "aria-hidden": true })}
                   <span className="sfx-module-card-title">{labelOf(m)}</span>
                   {customHead?.(m)}
+                  {def && def.presets.length > 0 && (
+                    <ModulePresets
+                      def={def}
+                      params={m.params}
+                      // Its own undo step, whatever was changed just before.
+                      onPick={(params) => dispatch({ kind: "params", id: m.id, params })}
+                    />
+                  )}
                   <Switch
                     on={m.enabled}
                     label={`${labelOf(m)} on`}

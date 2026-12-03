@@ -3311,9 +3311,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "Ctrl+S", label: "Save" },
         ];
 
-  /** The EQ card's header extras: the spectrum legend and Presets. */
+  /** The EQ card's header extra: the spectrum legend. */
   const eqCardHead = (m: ChainModule): React.ReactNode | null =>
-    m.type === "eq" ? <EqCardHead setEq={eqSetter(m.id)} isPlaying={isPlaying} /> : null;
+    m.type === "eq" ? <EqCardHead isPlaying={isPlaying} /> : null;
 
   /** A module card the Studio builds itself, as it owns the sound and the playhead they show. */
   const moduleCardBody = (m: ChainModule): React.ReactNode | null => eqCardBody(m) ?? dynamicsCardBody(m);

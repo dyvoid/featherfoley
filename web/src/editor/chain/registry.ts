@@ -26,6 +26,11 @@ export interface ParamSchema {
   properties?: Record<string, ParamSchema>;
 }
 
+export interface ModulePreset {
+  name: string;
+  params: Record<string, unknown>;
+}
+
 export interface ModuleDef {
   type: string;
   version: number;
@@ -34,6 +39,8 @@ export interface ModuleDef {
   /** Where the module picker files it; one of the registry's `categories`. */
   category: string;
   changes_length: boolean;
+  /** Named settings for the card's Presets menu, every parameter filled in (ADR 0022). */
+  presets: ModulePreset[];
   params: {
     title?: string;
     properties: Record<string, ParamSchema>;

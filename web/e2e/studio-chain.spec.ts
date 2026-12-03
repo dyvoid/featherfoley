@@ -832,6 +832,120 @@ test.describe("Compressor card", () => {
     await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
   });
 
+  test("P19 Presets set every knob, name the match until a knob moves, and undo in one step", async ({
+    app,
+  }) => {
+    await openStudio(app);
+    await addModule(app, "Gain");
+    // A module with too few controls to need presets has no menu.
+    await expect(moduleCard(app, "Gain").getByRole("button", { name: "Presets" })).toHaveCount(0);
+    await addModule(app, "Compressor");
+    const card = moduleCard(app, "Compressor");
+    const knob = (name: string) => card.getByRole("button", { name: `${name} value, type to set` });
+    const trigger = card.getByRole("button", { name: /^Presets/ });
+    await expect(trigger).toHaveText("Presets");
+
+    // Mouse: pick from the menu.
+    await trigger.click();
+    const menu = card.getByRole("menu", { name: "Compressor presets" });
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      "Vocal smooth",
+      "Vocal fast",
+      "Punch",
+      "Sustain",
+      "Pumping",
+      "Parallel",
+    ]);
+    await menu.getByRole("menuitem", { name: "Vocal fast" }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toHaveText("Vocal fast");
+    await expect(trigger).toHaveAccessibleName("Presets: Vocal fast");
+    await expect(knob("Attack")).toContainText("1.0 ms");
+    await expect(knob("Ratio")).toContainText("4.0:1");
+    await expect(card.getByRole("group", { name: "Detection" }).getByRole("button", { name: "Peak" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // A second pick replaces everything, including a setting the first one set.
+    await trigger.click();
+    await expect(menu.getByRole("menuitem", { name: "Vocal fast" })).toBeFocused(); // opens on the current one
+    await menu.getByRole("menuitem", { name: "Parallel" }).click();
+    await expect(knob("Mix")).toContainText("40");
+    await setKnob(app, "Compressor", "Ratio", "8");
+    await expect(trigger).toHaveText("Presets");
+
+    // Undo: the knob, then the whole preset at once, then the first preset.
+    await trigger.focus();
+    await app.keyboard.press("Control+z");
+    await expect(trigger).toHaveText("Parallel");
+    await app.keyboard.press("Control+z");
+    await expect(trigger).toHaveText("Vocal fast");
+    await expect(knob("Mix")).toContainText("100");
+    await app.keyboard.press("Control+z");
+    await expect(trigger).toHaveText("Presets");
+    await expect(knob("Attack")).toContainText("10.0 ms");
+
+    // Keyboard: Escape closes only the menu; a pick returns focus to the trigger.
+    await app.keyboard.press("Enter");
+    await expect(menu.getByRole("menuitem").first()).toBeFocused();
+    await app.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(moduleCard(app, "Compressor")).toBeVisible();
+    await app.keyboard.press("Enter");
+    await app.keyboard.press("End");
+    await app.keyboard.press("Enter");
+    await expect(trigger).toHaveText("Parallel");
+    await expect(trigger).toBeFocused();
+  });
+
+  test("P19 on a short window the Presets menu is whole and stays by its trigger", async ({ app }) => {
+    await app.setViewportSize({ width: 1024, height: 560 });
+    await openStudio(app);
+    await addModule(app, "Compressor");
+    const card = moduleCard(app, "Compressor");
+    const trigger = card.getByRole("button", { name: /^Presets/ });
+    await trigger.click();
+    const menu = card.getByRole("menu", { name: "Compressor presets" });
+    const m = (await menu.boundingBox())!;
+    const t = (await trigger.boundingBox())!;
+    expect(m.y).toBeGreaterThanOrEqual(0);
+    expect(m.y + m.height).toBeLessThanOrEqual(560);
+    expect(Math.abs(m.x + m.width - (t.x + t.width))).toBeLessThan(2);
+    // Every item can be clicked: none is hidden under the card row's edge.
+    await menu.getByRole("menuitem", { name: "Parallel" }).click();
+    await expect(trigger).toHaveText("Parallel");
+    // A press on the menu's own padding keeps it open and Escape with it.
+    await trigger.click();
+    await menu.click({ position: { x: 2, y: 2 } });
+    await app.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+
+  test("P19 every module with presets offers them; the Gate and De-esser menus set their knobs", async ({
+    app,
+  }) => {
+    await openStudio(app);
+    await addModule(app, "Gate");
+    const gate = moduleCard(app, "Gate");
+    await gate.getByRole("button", { name: /^Presets/ }).click();
+    await gate.getByRole("menuitem", { name: "Hard gate" }).click();
+    await expect(gate.getByRole("button", { name: "Range value, type to set" })).toContainText("80");
+    await addModule(app, "De-esser");
+    const deess = moduleCard(app, "De-esser");
+    await deess.getByRole("button", { name: /^Presets/ }).click();
+    await deess.getByRole("menuitem", { name: "Lower voice" }).click();
+    await expect(deess.getByRole("button", { name: /^Presets/ })).toHaveText("Lower voice");
+    await expect(deess.getByRole("button", { name: "Frequency value, type to set" })).toContainText("4");
+    // A preset never switches the module on or off.
+    await deess.getByRole("switch", { name: "De-esser on" }).click();
+    await deess.getByRole("button", { name: /^Presets/ }).click();
+    await deess.getByRole("menuitem", { name: "Strong" }).click();
+    await expect(deess.getByRole("switch", { name: "De-esser on" })).toHaveAttribute("aria-checked", "false");
+  });
+
   test("P14 a viewed Compressor draws its gain reduction over the waveform", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "Compressor");
