@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "featherfoley"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local semantic and hybrid search engine for sound-effects libraries"
 readme = "README.md"
 license = "MIT"

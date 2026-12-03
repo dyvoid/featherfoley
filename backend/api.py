@@ -502,7 +502,7 @@ def create_app(
     engine = SearchEngine(config=cfg, store=st, embedder=embedder)
     index_mgr = BackgroundIndexManager(config=cfg, store=st, engine=engine)
 
-    app = FastAPI(title="FeatherFoley API", version="0.1.0")
+    app = FastAPI(title="FeatherFoley API", version="0.2.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[

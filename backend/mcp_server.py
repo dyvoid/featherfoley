@@ -48,7 +48,7 @@ def create_mcp_server(
         name="FeatherFoley",
         title="FeatherFoley MCP Server",
         description="Semantic and hybrid keyword search over a local sound-effects library.",
-        version="0.1.0",
+        version="0.2.0",
     )
 
     @mcp.tool()
