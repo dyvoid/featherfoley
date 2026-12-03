@@ -15,6 +15,7 @@ import io
 import json
 import logging
 import os
+import re
 import sys
 import traceback
 from collections.abc import Callable
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, TypeVar
 
 import typer
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
@@ -136,7 +137,16 @@ def _run(name: str, params: dict[str, Any], ctx: CommandContext, server: bool | 
                 _log(f"Running in-process: {exc}.")
         else:
             _log(f"Answered by the server at {url}.")
-            return cmd.result.model_validate(payload), "server"
+            try:
+                return cmd.result.model_validate(payload), "server"
+            except ValidationError as exc:
+                # A server from another version of the app, with a different result shape.
+                reason = "the server's answer does not match this version of the CLI"
+                if server:
+                    raise CommandError(
+                        "backend_unavailable", f"Server required, but {reason}."
+                    ) from exc
+                _log(f"Running in-process: {reason}.")
     elif server:
         raise CommandError("usage", f"'{name}' always runs in-process.")
     return run_command(name, ctx, params), "in-process"
@@ -177,8 +187,9 @@ ServerFlag = Annotated[
     bool | None,
     typer.Option(
         "--server/--in-process",
-        help="Where to run. Default: a running local `featherfoley serve` for this library if "
-        "there is one (fast, model already loaded), else in this process. --server requires it.",
+        help="Where to run. Default: a `featherfoley serve` running on this machine for the same "
+        "library and model, on the config's [server] port, if there is one (fast, model already "
+        "loaded); else in this process. --server requires it.",
         show_default=False,
     ),
 ]
@@ -301,7 +312,7 @@ def cmd_similar(
 
     _execute(
         "similar",
-        {"reference": reference, "k": k, "detail": detail},
+        {"reference": _absolute_reference(reference), "k": k, "detail": detail},
         as_json,
         config_file,
         render,
@@ -343,7 +354,9 @@ def cmd_detail(
             table.add_row(escape(name), escape(value))
         console.print(table)
 
-    _execute("detail", {"sound": sound}, as_json, config_file, render, server=server)
+    _execute(
+        "detail", {"sound": _absolute_reference(sound)}, as_json, config_file, render, server=server
+    )
 
 
 @app.command("stats")
@@ -531,6 +544,18 @@ def cmd_serve(
         f"[bold green]Starting FeatherFoley server on http://{bind_host}:{bind_port}[/bold green]"
     )
     uvicorn.run(fastapi_app, host=bind_host, port=bind_port, log_level="info")
+
+
+_FILE_ID = re.compile(r"[0-9a-f]{24}")
+
+
+def _absolute_reference(reference: str) -> str:
+    """A relative path made absolute against this shell's working directory, since a server has
+    its own. abspath, not resolve: following links would change which indexed path it names.
+    A file_id stays as it is; so does a path to a file that no longer exists (still indexed)."""
+    if not reference.strip() or _FILE_ID.fullmatch(reference) or os.path.isabs(reference):
+        return reference
+    return os.path.abspath(reference)
 
 
 def _open_browser_when_ready(host: str, port: int) -> None:

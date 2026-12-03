@@ -37,7 +37,9 @@ class ServerUnavailable(Exception):
 
 
 def server_url(config: Config) -> str:
-    return f"http://127.0.0.1:{config.server.port}"
+    # A server bound to an IPv6 address listens on ::1 only (Windows sockets are IPv6-only).
+    loopback = "[::1]" if ":" in config.server.host else "127.0.0.1"
+    return f"http://{loopback}:{config.server.port}"
 
 
 def _opener() -> urllib.request.OpenerDirector:
@@ -66,6 +68,9 @@ def probe_server(config: Config) -> str:
         raise ServerUnavailable(f"the server at {url} is too old to run commands")
     if not _same_path(db, str(Path(config.db_dir))):
         raise ServerUnavailable(f"the server at {url} serves another library ({db})")
+    model = health.get("embedding_model")
+    if model != config.embedding.model_id:
+        raise ServerUnavailable(f"the server at {url} is configured for another model ({model})")
     return url
 
 
@@ -86,6 +91,14 @@ def call_server(url: str, name: str, params: dict[str, Any]) -> dict[str, Any]:
         if err is not None:
             raise err from exc
         raise ServerUnavailable(f"the server refused the command (HTTP {exc.code})") from exc
+    except TimeoutError as exc:
+        # The server took the command and is still working on it: running it again here would
+        # double the wait, so this is an error rather than a fallback.
+        raise CommandError(
+            "backend_unavailable",
+            f"The server at {url} did not answer within {COMMAND_TIMEOUT_S:.0f} s; "
+            "retry, or pass --in-process.",
+        ) from exc
     except (OSError, ValueError) as exc:
         raise ServerUnavailable(f"the server did not answer ({exc})") from exc
     if not isinstance(payload, dict):

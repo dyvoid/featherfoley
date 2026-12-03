@@ -207,14 +207,17 @@ class SearchEngine:
         self._embedder_lock = threading.Lock()
         self._model_checked = False
 
+    @property
+    def embedder_model_id(self) -> str:
+        """The model queries are embedded with, without loading it."""
+        if self._embedder is not None:
+            return self._embedder.model_id
+        return self.config.embedding.model_id
+
     def _ensure_model_compatible(self) -> None:
         if self._model_checked:
             return
-        expected_model = (
-            self._embedder.model_id
-            if self._embedder is not None
-            else self.config.embedding.model_id
-        )
+        expected_model = self.embedder_model_id
         stored_model, _ = self.store.get_stored_model_info()
         if stored_model and stored_model != expected_model:
             raise ModelMismatchError(

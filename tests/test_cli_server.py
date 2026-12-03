@@ -15,7 +15,7 @@ import uvicorn
 from fastapi.testclient import TestClient
 from featherfoley import cli
 from featherfoley.api import create_app
-from featherfoley.commands import CommandContext
+from featherfoley.commands import COMMANDS, CommandContext, CommandError
 from featherfoley.config import load_config
 from featherfoley.indexer import run_indexer
 from featherfoley.scan import compute_file_id
@@ -152,9 +152,12 @@ def test_server_required_but_absent_exits_5(run: Any) -> None:
     assert json.loads(res.stdout)["error"]["code"] == "backend_unavailable"
 
 
-def test_index_never_goes_to_the_server(run: Any, server: FakeEmbedder) -> None:
-    res = run("index", "--server")
-    assert res.exit_code == 2
+def test_index_never_goes_to_the_server(library: dict[str, Any]) -> None:
+    ctx = CommandContext(config=library["cfg"])
+    with pytest.raises(CommandError) as exc_info:
+        cli._run("index", {}, ctx, server=True)
+    assert exc_info.value.code == "usage"
+    assert "index" not in {n for n, c in COMMANDS.items() if c.server}
 
 
 def test_a_server_for_another_library_is_not_used(
@@ -203,3 +206,88 @@ def test_command_endpoint_refuses_lan_clients_and_unknown_commands(
     assert bad.json()["error"]["code"] == "invalid_argument"
     health = local.get("/api/health").json()
     assert health["database_path"] == str(library["cfg"].db_dir)
+    assert health["embedding_model"] == "test/fake-clap"
+    assert "database_path" not in lan.get("/api/health").json()
+
+    cross_site = local.post(
+        "/api/commands/stats", json={}, headers={"Origin": "https://evil.example"}
+    )
+    assert cross_site.status_code == 403
+
+
+@pytest.fixture()
+def sent(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The params the CLI sends to the server."""
+    calls: list[dict[str, Any]] = []
+    real = cli.call_server
+
+    def spy(url: str, name: str, params: dict[str, Any]) -> dict[str, Any]:
+        calls.append(params)
+        return real(url, name, params)
+
+    monkeypatch.setattr(cli, "call_server", spy)
+    return calls
+
+
+def test_relative_paths_reach_the_server_absolute(
+    run: Any,
+    server: FakeEmbedder,
+    sent: list[dict[str, Any]],
+    library: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The server has its own working directory, so the CLI resolves against the shell's.
+    monkeypatch.chdir(library["root"])
+    wind = str(library["wind"])
+    for args in (["similar", "Ambience/forest_wind.wav"], ["detail", "Ambience/forest_wind.wav"]):
+        res = run(*args)
+        assert res.exit_code == 0, res.output
+        assert json.loads(res.stdout)["execution"] == "server"
+    assert sent[0]["reference"] == wind
+    assert sent[1]["sound"] == wind
+
+    fid = compute_file_id(library["wind"])
+    run("detail", fid)
+    assert sent[2]["sound"] == fid
+
+
+def test_an_answer_of_another_version_falls_back(
+    run: Any, server: FakeEmbedder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "call_server", lambda url, name, params: {"renamed": 1})
+    res = run("stats")
+    assert res.exit_code == 0, res.output
+    assert json.loads(res.stdout)["execution"] == "in-process"
+    assert "does not match this version" in res.stderr
+
+    required = run("stats", "--server")
+    assert required.exit_code == 5
+
+
+def test_a_server_with_another_model_is_not_used(
+    run: Any, server: FakeEmbedder, library: dict[str, Any], tmp_path: Path
+) -> None:
+    other = tmp_path / "other-model.toml"
+    other.write_text(
+        library["cfg_path"].read_text(encoding="utf-8").replace("test/fake-clap", "other/model"),
+        encoding="utf-8",
+    )
+    res = run("stats", "--server", config=other)
+    assert res.exit_code == 5
+    assert "another model" in res.stderr
+
+
+def test_a_server_that_takes_the_command_but_never_answers_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from featherfoley import server_client
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        monkeypatch.setattr(server_client, "COMMAND_TIMEOUT_S", 0.3)
+        with pytest.raises(CommandError) as exc_info:
+            server_client.call_server(f"http://127.0.0.1:{port}", "stats", {})
+    assert exc_info.value.code == "backend_unavailable"
+    assert exc_info.value.exit_code == 5

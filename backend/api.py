@@ -543,9 +543,15 @@ def create_app(
         return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     @app.get("/api/health")
-    def api_health() -> dict[str, Any]:
-        # database_path lets a local CLI check that this server serves its library (CLI2).
-        return {"status": "ok", "database_path": str(cfg.db_dir)}
+    def api_health(request: Request) -> dict[str, Any]:
+        if not _is_local_client(request):
+            return {"status": "ok"}
+        # Lets a local CLI check that this server serves its library with its model (CLI2).
+        return {
+            "status": "ok",
+            "database_path": str(cfg.db_dir),
+            "embedding_model": engine.embedder_model_id,
+        }
 
     @app.post("/api/commands/{name}")
     def api_run_command(
