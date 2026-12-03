@@ -353,7 +353,7 @@ def test_deesser_intensity_is_about_as_strong_at_every_rate() -> None:
         x = _sibilant(sr)
         y = _render_module("de_esser", x, sr, intensity_pct=85, max_reduction_db=24)
         cuts.append(_band_db(x, sr, 5000, 9000) - _band_db(y, sr, 5000, 9000))
-    assert min(cuts) > 3 and max(cuts) - min(cuts) < 4, cuts
+    assert min(cuts) > 3 and max(cuts) - min(cuts) < 1.5, cuts
     assert deess_intensity_option(0, 48000) == 0
     assert deess_intensity_option(100, 96000) == pytest.approx(1.0, abs=0.01)
 
