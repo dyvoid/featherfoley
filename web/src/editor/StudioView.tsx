@@ -24,6 +24,7 @@ import {
   Square,
   Upload,
   Wand2,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -83,7 +84,8 @@ import {
   snapToZeroCrossing,
 } from "./audio/loopdsp";
 import { LoopCandidate, monoMix } from "./audio/search";
-import { StudioTransport } from "./audio/transport";
+import { deltaOf, reversedCopy } from "./audio/delta";
+import { StudioTransport, SWAP_CROSSFADE_S } from "./audio/transport";
 import {
   DEFAULT_VARIATION_SPEC,
   GeneratedVariation,
@@ -374,10 +376,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
     region: [number, number];
   } | null>(null);
   /**
-   * With a module selected, the waveform shows the chain's final output instead of the
-   * module's (the Module / Final switch). Sticky: it stays as chosen across selections.
+   * What the waveform shows with a module selected (the "<module> Output | Delta | Final output"
+   * switch): the module's output, its delta (input minus output, which then also plays instead
+   * of the result), or the chain's final output. The user's last pick, kept across selections:
+   * where it does not apply (Delta on a module without one, any module view with Output
+   * selected) the view falls back without changing it. Monitoring only: never saved, exported,
+   * baked or undone.
    */
-  const [showFinal, setShowFinal] = useState<boolean>(false);
+  const [viewPref, setViewPref] = useState<"output" | "delta" | "final">("output");
+  const showFinal = viewPref === "final";
   /** A backend render of the edit is queued or running. */
   const [rendering, setRendering] = useState<boolean>(false);
   const [bakedChannels, setBakedChannels] = useState<Float32Array[] | null>(
@@ -863,9 +870,30 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const moduleViewActive = Boolean(moduleView && viewedModule && moduleView.id === viewedModule.id);
   // The module's stages still render with Final shown: an EQ's input spectrum uses them.
   const moduleOnWave = moduleViewActive && !showFinal;
+  const viewedDef = viewedModule ? moduleDefs?.find((d) => d.type === viewedModule.type) : undefined;
+  const viewedLabel = viewedModule ? viewedDef?.label ?? viewedModule.type : "";
+  const deltaSupported = page === "edit" && Boolean(viewedDef?.delta);
+  const deltaActive = viewPref === "delta" && deltaSupported;
+  /** D: the delta, or back to the module's output. */
+  const toggleDelta = useCallback(
+    () => setViewPref((p) => (p === "delta" ? "output" : "delta")),
+    []
+  );
+  const delta = useMemo(
+    () =>
+      deltaActive && moduleViewActive && moduleView ? deltaOf(moduleView.input, moduleView.out) : null,
+    [deltaActive, moduleViewActive, moduleView]
+  );
+  const deltaWave = useMemo(
+    () => (delta && moduleOnWave && moduleView ? placeInSource(delta, moduleView.region) : null),
+    [delta, moduleOnWave, moduleView, placeInSource]
+  );
+  // The module's own output and overlays, unless its delta is on the waveform instead.
+  const moduleOutOnWave = moduleOnWave && !delta;
   const viewChannels = useMemo(
-    () => (moduleOnWave && moduleView ? placeInSource(moduleView.out, moduleView.region) : null),
-    [moduleOnWave, moduleView, placeInSource]
+    () =>
+      moduleOutOnWave && moduleView ? placeInSource(moduleView.out, moduleView.region) : null,
+    [moduleOutOnWave, moduleView, placeInSource]
   );
   const viewGhost = useMemo(
     () => (moduleOnWave && moduleView ? placeInSource(moduleView.input, moduleView.region) : null),
@@ -888,6 +916,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       trimViewChannels,
       viewChannels,
       viewGhost,
+      delta,
+      deltaWave,
     ]) {
       if (a) {
         now.add(a);
@@ -911,7 +941,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     moduleDefs?.find((d) => d.type === "clipper")?.params.properties.reduction_db?.maximum ?? 12
   );
   const viewClipLevel =
-    moduleOnWave && viewedModule?.type === "clipper" && viewedModule.enabled
+    moduleOutOnWave && viewedModule?.type === "clipper" && viewedModule.enabled
       ? paramsPending || rendering
         ? clipThreshold(
             clipperInputPeak,
@@ -921,11 +951,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
         : moduleView?.info?.threshold ?? null
       : null;
   const viewFades =
-    moduleOnWave && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
+    moduleOutOnWave && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
   // A viewed dynamics module draws its gain reduction over the waveform, following its knobs at
   // once (the same trace its card's meter reads, ADR 0017).
   const viewedDynamics =
-    moduleOnWave && viewedModule?.enabled && isDynamics(viewedModule.type) ? viewedModule : null;
+    moduleOutOnWave && viewedModule?.enabled && isDynamics(viewedModule.type) ? viewedModule : null;
   const viewedKind = viewedDynamics ? DYNAMICS[viewedDynamics.type] : null;
   const viewDynTrace = useDynamicsTrace<unknown>(
     viewedKind?.trace ?? NO_TRACE,
@@ -1064,7 +1094,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setSeamMetrics(evaluateBakedSeam(res.buffers, sr));
 
         const tp = ensureTransport();
-        tp.setFileAudio(tp.makeBuffer(proc, sr));
         tp.setLoopAudio(tp.makeBuffer(res.buffers, sr));
       } catch (err) {
         reportError(err instanceof Error ? err.message : String(err));
@@ -1104,6 +1133,46 @@ export const StudioView: React.FC<StudioViewProps> = ({
     bakeTimerRef.current = window.setTimeout(bakeCurrent, 60);
     return () => window.clearTimeout(bakeTimerRef.current);
   }, [processedChannels, bakeCurrent]);
+
+  // What 'file' playback plays: the edit's result, or the selected module's delta while that is
+  // on. The delta is in the module's own frame; an odd number of Reverse modules after it flips
+  // it into the result's frame, so both play the same moment at the same position. Switching
+  // between the two (or between two modules' deltas) crossfades; a new render of the same one
+  // swaps in place, as before. While a newly selected module's delta renders, the last one plays.
+  const deltaReversed = useMemo(() => {
+    const at = doc.modules.findIndex((m) => m.id === moduleView?.id);
+    return (
+      at >= 0 &&
+      doc.modules.slice(at + 1).filter((m) => m.enabled && m.type === "reverse").length % 2 === 1
+    );
+  }, [doc.modules, moduleView?.id]);
+  const fileAudioSet = useRef<{ key: string; channels: Float32Array[]; reversed: boolean } | null>(
+    null
+  );
+  useEffect(() => {
+    const last = fileAudioSet.current;
+    let next: { key: string; channels: Float32Array[]; reversed: boolean } | null = null;
+    if (deltaActive && delta && moduleView) {
+      next = { key: `delta:${moduleView.id}`, channels: delta, reversed: deltaReversed };
+    } else if (deltaActive && last?.key.startsWith("delta:")) {
+      return;
+    } else if (processedChannels && processedChannels.length > 0) {
+      next = { key: "result", channels: processedChannels, reversed: false };
+    }
+    if (
+      !next ||
+      (last &&
+        last.key === next.key &&
+        last.channels === next.channels &&
+        last.reversed === next.reversed)
+    ) {
+      return;
+    }
+    const tp = ensureTransport();
+    const chs = next.reversed ? reversedCopy(next.channels) : next.channels;
+    tp.setFileAudio(tp.makeBuffer(chs, sampleRate), last && last.key !== next.key ? SWAP_CROSSFADE_S : 0);
+    fileAudioSet.current = next;
+  }, [deltaActive, delta, moduleView, deltaReversed, processedChannels, sampleRate, ensureTransport]);
 
   // Peak/RMS of what this page outputs: the loop on the loop page, else the edit.
   useEffect(() => {
@@ -1394,6 +1463,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       cursorRef.current = 0;
       cursorVisibleRef.current = false;
       setIsPlaying(false);
+      // A page plays its own output: a delta left on would come back unasked.
+      setViewPref((p) => (p === "delta" ? "output" : p));
       setPage(next);
     },
     [page, stopVariationPlayback, clearPiecePlayback]
@@ -2576,6 +2647,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
             toggleChainBypass();
           }
           break;
+        case "KeyD":
+          if (deltaSupported) {
+            e.preventDefault();
+            toggleDelta();
+          }
+          break;
         case "KeyC":
           e.preventDefault();
           goToPage("edit");
@@ -2615,6 +2692,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     panelTab,
     canBypassChain,
     toggleChainBypass,
+    deltaSupported,
+    toggleDelta,
   ]);
 
   const totalSamples = procLen;
@@ -2979,27 +3058,55 @@ export const StudioView: React.FC<StudioViewProps> = ({
             )}
 
             <div className="sfx-editor-stage-hud-right">
-              {crop && viewedModule && (
-                <span className="sfx-hud-pill sfx-view-pill">
-                  Showing
-                  <span className="ds-segmented" role="group" aria-label="Waveform shows">
+              {crop && (
+                <span className="sfx-hud-pill sfx-view-pill" role="group" aria-label="Waveform shows">
+                  {viewedModule && (
+                    <span
+                      className={`sfx-view-module-name ${showFinal ? "" : "active"}`}
+                      title={viewedModule.enabled ? undefined : "Bypassed: its output is its input"}
+                    >
+                      {viewedLabel}
+                      {viewedModule.enabled ? "" : " (bypassed)"}
+                    </span>
+                  )}
+                  <span className="ds-segmented">
                     <button
                       type="button"
-                      aria-pressed={!showFinal}
-                      className={`ds-segmented-item ${showFinal ? "" : "active"}`}
+                      disabled={!viewedModule}
+                      aria-pressed={Boolean(viewedModule) && !showFinal && !deltaActive}
+                      className={`ds-segmented-item ${
+                        viewedModule && !showFinal && !deltaActive ? "active" : ""
+                      }`}
                       title="The selected module's output, its input faintly behind it"
-                      onClick={() => setShowFinal(false)}
+                      onClick={() => setViewPref("output")}
                     >
-                      {moduleDefs?.find((d) => d.type === viewedModule.type)?.label ??
-                        viewedModule.type}
-                      {viewedModule.enabled ? " output" : " (bypassed)"}
+                      Output
                     </button>
                     <button
                       type="button"
-                      aria-pressed={showFinal}
-                      className={`ds-segmented-item ${showFinal ? "active" : ""}`}
-                      title="The final output, after every module (what plays)"
-                      onClick={() => setShowFinal(true)}
+                      disabled={!deltaSupported}
+                      aria-pressed={deltaActive}
+                      className={`ds-segmented-item ${deltaActive ? "active" : ""}`}
+                      title={
+                        deltaSupported
+                          ? "Delta: hear and see only what this module changes (its input minus its output), at its raw level (D)"
+                          : viewedModule
+                          ? "This module has no delta"
+                          : "Select a module to hear its delta"
+                      }
+                      onClick={() => setViewPref("delta")}
+                    >
+                      Delta
+                    </button>
+                  </span>
+                  <span className="sfx-view-sep" aria-hidden="true" />
+                  <span className="ds-segmented">
+                    <button
+                      type="button"
+                      aria-pressed={!viewedModule || showFinal}
+                      className={`ds-segmented-item ${!viewedModule || showFinal ? "active" : ""}`}
+                      title="The final output, after every module"
+                      onClick={() => viewedModule && setViewPref("final")}
                     >
                       Final output
                     </button>
@@ -3074,7 +3181,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
             <EditorWaveform
               ref={live ? waveRef : undefined}
-              channels={crop ? viewChannels ?? trimViewChannels : processedChannels}
+              channels={crop ? deltaWave ?? viewChannels ?? trimViewChannels : processedChannels}
               ghost={crop ? viewGhost : null}
               clipLevel={crop ? viewClipLevel : null}
               reduction={crop ? viewReduction : null}
@@ -3128,6 +3235,21 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   {playingSegIdx === splitActive ? "Stop piece" : "Play piece"}
                 </button>
               </>
+            )}
+            {crop && live && deltaActive && (
+              <span className="sfx-hud-pill sfx-delta-pill" role="status">
+                <span className="dot" />
+                Hearing delta: {viewedLabel}
+                <button
+                  type="button"
+                  className="sfx-delta-pill-close"
+                  aria-label="Stop hearing the delta"
+                  title="Back to the result (D)"
+                  onClick={() => setViewPref("output")}
+                >
+                  <X size={12} />
+                </button>
+              </span>
             )}
             {loopStage && (
               <>

@@ -41,6 +41,8 @@ export interface ModuleDef {
   changes_length: boolean;
   /** Named settings for the card's Presets menu, every parameter filled in (ADR 0022). */
   presets: ModulePreset[];
+  /** The Studio can play this module's delta: its input minus its output. */
+  delta: boolean;
   params: {
     title?: string;
     properties: Record<string, ParamSchema>;

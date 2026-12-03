@@ -6,11 +6,21 @@
  * - 'file': the full processed buffer from a cursor position, one-shot to EOF,
  *   or on repeat while file looping is on (the edit page's Loop toggle).
  */
+/**
+ * Length of the crossfade when what plays switches to different audio at the same position
+ * (the edit's result and a module's delta, or one module's delta and another's).
+ */
+export const SWAP_CROSSFADE_S = 0.03;
+
 export class StudioTransport {
   private ctx: AudioContext;
   private gain: GainNode;
   public readonly analyser: AnalyserNode;
   private source: AudioBufferSourceNode | null = null;
+  /** The playing source's own gain, for crossfades. */
+  private voice: GainNode | null = null;
+  /** Sources still fading out after a crossfade; stopped with everything else. */
+  private fading: { source: AudioBufferSourceNode; voice: GainNode }[] = [];
   private loopBuffer: AudioBuffer | null = null;
   private fileBuffer: AudioBuffer | null = null;
   private _mode: "loop" | "file" = "loop";
@@ -94,18 +104,24 @@ export class StudioTransport {
     }
   }
 
-  /** The full processed file, for click-to-audition outside the loop or one-shot mode. */
-  setFileAudio(buffer: AudioBuffer): void {
+  /**
+   * The audio 'file' mode plays (the edit's result, or a module's delta). A running file
+   * playback continues at the same position: a hard cut by default (a new render of the same
+   * audio), or a crossfade of `crossfadeS` seconds when it switches to different audio.
+   */
+  setFileAudio(buffer: AudioBuffer, crossfadeS = 0): void {
     const pos = this.positionSamples();
     const wasFilePlaying = this._playing && this._mode === "file";
-    if (wasFilePlaying) {
+    const fade = wasFilePlaying && crossfadeS > 0 && buffer.length > 0;
+    if (wasFilePlaying && !fade) {
       this.stopInternal(false);
     }
     this.fileBuffer = buffer;
     if (wasFilePlaying && buffer.length > 0) {
       this.startSource(
         "file",
-        pos !== null ? Math.min(pos, buffer.length - 1) : 0
+        pos !== null ? Math.min(pos, buffer.length - 1) : 0,
+        fade ? crossfadeS : 0
       );
     }
   }
@@ -137,12 +153,20 @@ export class StudioTransport {
     this.startSource("file", fromSample);
   }
 
-  private startSource(mode: "loop" | "file", offsetSamples: number): void {
+  /** Start `mode`'s buffer at an offset; with `crossfadeS`, the playing source fades out. */
+  private startSource(mode: "loop" | "file", offsetSamples: number, crossfadeS = 0): void {
     const buffer = mode === "loop" ? this.loopBuffer : this.fileBuffer;
     if (!buffer || buffer.length === 0) {
       return;
     }
-    this.stopInternal(false);
+    const now = this.ctx.currentTime;
+    if (crossfadeS > 0 && this.source && this.voice) {
+      this.fadeOut(this.source, this.voice, now, crossfadeS);
+      this.source = null;
+      this.voice = null;
+    } else {
+      this.stopInternal(false);
+    }
     const offset = Math.max(
       0,
       Math.min(Math.round(offsetSamples), buffer.length - 1)
@@ -156,18 +180,45 @@ export class StudioTransport {
           return;
         }
         this.source = null;
+        this.voice?.disconnect();
+        this.voice = null;
         this._playing = false;
         this.startOffset = buffer.length;
         this.onEnded?.();
       };
     }
-    s.connect(this.gain);
-    s.start(0, offset / buffer.sampleRate);
+    const voice = this.ctx.createGain();
+    if (crossfadeS > 0) {
+      voice.gain.setValueAtTime(0, now);
+      voice.gain.linearRampToValueAtTime(1, now + crossfadeS);
+    }
+    s.connect(voice);
+    voice.connect(this.gain);
+    s.start(now, offset / buffer.sampleRate);
     this._mode = mode;
-    this.startedAt = this.ctx.currentTime;
+    this.startedAt = now;
     this.startOffset = offset;
     this.source = s;
+    this.voice = voice;
     this._playing = true;
+  }
+
+  private fadeOut(s: AudioBufferSourceNode, voice: GainNode, now: number, lengthS: number): void {
+    voice.gain.cancelScheduledValues(now);
+    voice.gain.setValueAtTime(voice.gain.value, now);
+    voice.gain.linearRampToValueAtTime(0, now + lengthS);
+    const entry = { source: s, voice };
+    this.fading.push(entry);
+    try {
+      s.stop(now + lengthS);
+    } catch {
+      // already stopped
+    }
+    s.onended = () => {
+      this.fading = this.fading.filter((f) => f !== entry);
+      s.disconnect();
+      voice.disconnect();
+    };
   }
 
   stop(): void {
@@ -185,13 +236,20 @@ export class StudioTransport {
 
   private stopInternal(resetOffset: boolean): void {
     const s = this.source;
+    const voice = this.voice;
     this.source = null;
-    try {
-      s?.stop();
-    } catch {
-      // already stopped
+    this.voice = null;
+    for (const f of [...this.fading, ...(s && voice ? [{ source: s, voice }] : [])]) {
+      f.source.onended = null;
+      try {
+        f.source.stop();
+      } catch {
+        // already stopped
+      }
+      f.source.disconnect();
+      f.voice.disconnect();
     }
-    s?.disconnect();
+    this.fading = [];
     this._playing = false;
     if (resetOffset) {
       this.startOffset = 0;

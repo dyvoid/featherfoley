@@ -680,6 +680,13 @@ def test_e2e_registry_snapshot_is_current() -> None:
     )
 
 
+def test_delta_modules_keep_the_length() -> None:
+    # The Studio's delta is the module's input minus its output, sample by sample.
+    for m in MODULES.values():
+        if m.delta:
+            assert not m.changes_length, m.kind
+
+
 def test_every_module_reports_its_level_in_and_out() -> None:
     x = _noise()
     store = FxStore(1 << 30)

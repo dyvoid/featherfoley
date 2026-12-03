@@ -353,6 +353,7 @@ MODULES: dict[str, ModuleDef] = {
             ClipperParams,
             _clipper,
             category="Dynamics",
+            delta=True,
         ),
         ModuleDef(
             "fades",
@@ -390,6 +391,7 @@ MODULES: dict[str, ModuleDef] = {
             _eq,
             category="Tone",
             presets=EQ_PRESETS,
+            delta=True,
         ),
         ModuleDef(
             "pitch",

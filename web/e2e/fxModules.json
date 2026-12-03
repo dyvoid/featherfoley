@@ -15,6 +15,7 @@
       "description": "Raise or lower the level.",
       "category": "Level",
       "changes_length": false,
+      "delta": false,
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -42,6 +43,7 @@
       "description": "Scale so the highest peak lands on a target level.",
       "category": "Level",
       "changes_length": false,
+      "delta": false,
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -77,6 +79,7 @@
       "description": "Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).",
       "category": "Dynamics",
       "changes_length": false,
+      "delta": true,
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -121,6 +124,7 @@
       "description": "Fade in at the start, out at the end.",
       "category": "Shape",
       "changes_length": false,
+      "delta": false,
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -175,6 +179,7 @@
       "description": "Play the sound backwards.",
       "category": "Shape",
       "changes_length": false,
+      "delta": false,
       "params": {
         "additionalProperties": false,
         "properties": {},
@@ -190,6 +195,7 @@
       "description": "DC offset, polarity, channel swap and stereo width (0% is mono).",
       "category": "Shape",
       "changes_length": false,
+      "delta": false,
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -241,6 +247,7 @@
       "description": "Five-band equalizer: cuts, shelves and bells.",
       "category": "Tone",
       "changes_length": false,
+      "delta": true,
       "params": {
         "$defs": {
           "BellBand": {
@@ -533,6 +540,7 @@
       "description": "Shift the pitch without changing the length.",
       "category": "Creative",
       "changes_length": false,
+      "delta": false,
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -571,6 +579,7 @@
       "description": "Turn loud parts down to even out the dynamics; makeup gain brings the level back up.",
       "category": "Dynamics",
       "changes_length": false,
+      "delta": true,
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -772,6 +781,7 @@
       "description": "Tame harsh, hissing high frequencies (sibilance) when they get loud.",
       "category": "Cleanup",
       "changes_length": false,
+      "delta": true,
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -854,6 +864,7 @@
       "description": "Turn quiet parts down or off: noise between sounds, tails, room spill.",
       "category": "Dynamics",
       "changes_length": false,
+      "delta": true,
       "params": {
         "additionalProperties": false,
         "properties": {

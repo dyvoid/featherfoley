@@ -209,6 +209,9 @@ error, each Studio module, each dialog).
    dashed because a file can be dropped on it; the Library's is solid. Errors in either tab use
    one toast, `ErrorToast` (the kit's toast with a danger dot: what failed, then why), above
    the status bar until dismissed or replaced; the status line is for status, not errors.
+   The exception is a control inside a fixed group whose neighbours would shift if it were
+   hidden (a switch's segments, a scrollbar): it stays in place, disabled, so the group keeps
+   its shape and nothing under the pointer moves.
 2. **No fake values.** No example data in fields or placeholders (`D:/SFX`, sample names). An
    empty field is empty; the label says what goes in it.
 3. **No insider vocabulary.** Users never see implementation names: RRF, BM25, CLAP, chunk,

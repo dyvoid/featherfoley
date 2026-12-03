@@ -83,6 +83,10 @@ class ModuleDef:
     #: One of CATEGORIES: where the module picker files it.
     category: str
     changes_length: bool = False
+    #: The Studio can play the difference between this module's input and output (what it
+    #: removes or adds). Only for modules where that difference means something on its own;
+    #: not for level, length, order or pitch changes, whose difference is the whole sound.
+    delta: bool = False
     #: migrations[v] turns version-v params into version v+1 params.
     migrations: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = field(default_factory=dict)
     #: Named settings offered in the card's Presets menu, in menu order (ADR 0022). Only for
@@ -122,6 +126,7 @@ class ModuleDef:
             "description": self.description,
             "category": self.category,
             "changes_length": self.changes_length,
+            "delta": self.delta,
             "params": self.params.model_json_schema(),
             "presets": [{"name": p.name, "params": self.preset_params(p)} for p in self.presets],
         }

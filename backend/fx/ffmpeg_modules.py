@@ -505,6 +505,7 @@ FILTER_MODULES: list[ModuleDef] = [
         _compressor,
         category="Dynamics",
         presets=COMPRESSOR_PRESETS,
+        delta=True,
     ),
     ModuleDef(
         "de_esser",
@@ -515,6 +516,7 @@ FILTER_MODULES: list[ModuleDef] = [
         _deesser,
         category="Cleanup",
         presets=DEESSER_PRESETS,
+        delta=True,
     ),
     ModuleDef(
         "gate",
@@ -525,5 +527,6 @@ FILTER_MODULES: list[ModuleDef] = [
         _gate,
         category="Dynamics",
         presets=GATE_PRESETS,
+        delta=True,
     ),
 ]

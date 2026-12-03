@@ -26,6 +26,7 @@ const names = async (page: Page) => (await rowNames(page).allTextContents()).map
 const rowName = (page: Page, label: string) =>
   studioShell(page).locator(".sfx-chain-row-name", { hasText: new RegExp(`^${label}$`) });
 const outputRow = (page: Page) => studioShell(page).locator(".sfx-chain-output-row");
+const viewName = (page: Page) => studioShell(page).locator(".sfx-view-module-name");
 const selectedCard = (page: Page) => studioShell(page).locator(".sfx-module-card.selected");
 
 test.describe("Studio chain", () => {
@@ -535,7 +536,8 @@ test.describe("Studio chain", () => {
     await setKnob(app, "Gain", "Gain", "6");
     await addModule(app, "Clipper"); // selected: the view shows it
     await setKnob(app, "Clipper", "Peak reduction", "6");
-    await expect(pill.getByRole("button", { name: "Clipper output" })).toHaveAttribute("aria-pressed", "true");
+    await expect(viewName(app)).toHaveText("Clipper");
+    await expect(pill.getByRole("button", { name: "Output", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(wave).toHaveAttribute("data-ghost", "true");
     // The threshold at the Clipper's own scale: the sine after +6 dB peaks at -6.2 dBFS.
     await expect
@@ -543,7 +545,8 @@ test.describe("Studio chain", () => {
       .toBeCloseTo(Math.pow(10, -12.2 / 20), 2);
 
     await rowName(app, "Gain").click();
-    await expect(pill.getByRole("button", { name: "Gain output" })).toHaveAttribute("aria-pressed", "true");
+    await expect(viewName(app)).toHaveText("Gain");
+    await expect(pill.getByRole("button", { name: "Output", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(wave).not.toHaveAttribute("data-clip-level", /.+/);
 
     // Final output: the waveform shows the chain's result, the module stays selected.
@@ -557,7 +560,7 @@ test.describe("Studio chain", () => {
     await expect(final).toHaveAttribute("aria-pressed", "true");
     await expect(wave).not.toHaveAttribute("data-ghost", /.+/);
     await expect(wave).not.toHaveAttribute("data-clip-level", /.+/);
-    await pill.getByRole("button", { name: "Clipper output" }).click();
+    await pill.getByRole("button", { name: "Output", exact: true }).click();
     await expect(wave).toHaveAttribute("data-ghost", "true");
   });
 
@@ -567,10 +570,14 @@ test.describe("Studio chain", () => {
     const pill = studioShell(app).locator(".sfx-view-pill");
     await addModule(app, "Gain");
     await moduleRow(app, "Gain").getByRole("switch", { name: "Gain on" }).click();
-    await expect(pill.getByRole("button", { name: "Gain (bypassed)" })).toHaveAttribute("aria-pressed", "true");
+    await expect(viewName(app)).toHaveText("Gain (bypassed)");
+    await expect(pill.getByRole("button", { name: "Output", exact: true })).toHaveAttribute("aria-pressed", "true");
     await rowName(app, "Gain").focus();
     await app.keyboard.press("Escape");
-    await expect(pill).toHaveCount(0);
+    // Output selected: no module name, Output and Delta disabled, Final output on.
+    await expect(viewName(app)).toHaveCount(0);
+    await expect(pill.getByRole("button", { name: "Output", exact: true })).toBeDisabled();
+    await expect(pill.getByRole("button", { name: "Final output" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
@@ -616,9 +623,7 @@ test.describe("Studio chain bypass", () => {
       "aria-checked",
       "true"
     );
-    await expect(
-      studioShell(app).locator(".sfx-view-pill").getByRole("button", { name: "Clipper (bypassed)" })
-    ).toBeVisible();
+    await expect(viewName(app)).toHaveText("Clipper (bypassed)");
     await expect(editTab.locator(".sfx-module-dot")).toHaveCount(0);
 
     // Back on: each module as it was.

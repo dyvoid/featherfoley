@@ -4615,6 +4615,62 @@ button.ds-check:focus-visible {
   font-size: var(--font-size-xs);
 }
 
+/* The view switch: the selected module's name, its Output / Delta, then Final output. Fixed
+   buttons (a choice that does not apply is disabled, not hidden), anchored right, so only the
+   name grows to the left when the selection changes. */
+.sfx-view-module-name {
+  color: var(--text-tertiary);
+}
+
+.sfx-view-module-name.active {
+  color: var(--text-primary);
+}
+
+.sfx-view-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 2px 0;
+  background: var(--border-subtle);
+}
+
+/* While a module's delta plays instead of the result: a status, so the warning dot. */
+.sfx-delta-pill {
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-right: 0;
+  color: var(--text-primary);
+}
+
+.sfx-delta-pill .dot {
+  background: var(--warning-500);
+}
+
+.sfx-delta-pill-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out);
+}
+
+.sfx-delta-pill-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.sfx-delta-pill-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 /* Save and Download: one fixed width whatever the content (format, quality row, file list),
    so the dialog does not jump while choices change; only its height follows the content. */
 .sfx-output-dialog {
