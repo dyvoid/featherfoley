@@ -4476,3 +4476,14 @@ button.ds-check:focus-visible {
   box-sizing: border-box;
 }
 
+
+/* A module's icon beside its name in the chain list and the card header: neutral, never an accent. */
+.sfx-module-icon {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.sfx-chain-row.bypassed .sfx-module-icon,
+.sfx-module-card.bypassed .sfx-module-icon {
+  color: var(--text-tertiary);
+}

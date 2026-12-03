@@ -3,6 +3,7 @@ import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from "lucide-rea
 import type { FxModuleInfo } from "../audio/fxClient";
 import { CARDS } from "./cards";
 import { ModuleControls } from "./ModuleControls";
+import { moduleIcon } from "./moduleIcons";
 import { ModulePicker } from "./ModulePicker";
 import { OutputStrip } from "./OutputStrip";
 import {
@@ -289,6 +290,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                 label={`${labelOf(m)} on`}
                 onToggle={() => dispatch({ kind: "enable", id: m.id, enabled: !m.enabled })}
               />
+              {React.createElement(moduleIcon(m.type), { size: 14, className: "sfx-module-icon", "aria-hidden": true })}
               <button
                 type="button"
                 className="sfx-chain-row-name"
@@ -407,6 +409,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                   >
                     <PanelLeftClose size={16} />
                   </button>
+                  {React.createElement(moduleIcon(m.type), { size: 16, className: "sfx-module-icon", "aria-hidden": true })}
                   <span className="sfx-module-card-title">{labelOf(m)}</span>
                   <Switch
                     on={m.enabled}
