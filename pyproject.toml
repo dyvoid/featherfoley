@@ -44,7 +44,7 @@ dev = [
 ]
 
 [project.scripts]
-featherfoley = "featherfoley.cli:app"
+featherfoley = "featherfoley.cli:main"
 
 [tool.setuptools]
 packages = ["featherfoley", "featherfoley.eval", "featherfoley.fx"]

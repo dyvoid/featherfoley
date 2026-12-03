@@ -1,280 +1,438 @@
-"""Typer CLI entry points for FeatherFoley."""
+"""Typer CLI for FeatherFoley: a thin front end over the shared command layer (`commands.py`).
+
+Output contract (ADR 0013):
+- results go to stdout, logs and progress to stderr;
+- `--json` prints the command's result model as JSON; it is the default when stdout is not a
+  terminal, and `--no-json` forces the human-readable view;
+- failures exit with the code in `commands.EXIT_CODES`; under JSON the error is printed to
+  stdout as `{"error": {"code", "message"}}`, so stdout always holds exactly one JSON document;
+- stdout and stderr are always UTF-8, whatever the console code page.
+"""
 
 from __future__ import annotations
 
+import io
 import json
+import logging
+import os
 import sys
+import traceback
+from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypeVar
 
 import typer
+from pydantic import BaseModel
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
-from .config import Config, load_config
-from .embed import ClapEmbedder
-from .eval.harness import (
-    VariantEvalSummary,
-    evaluate_queries,
-    format_eval_markdown,
-    load_eval_queries,
-    save_eval_run,
+# Typer vendors Click and raises its own copies of Click's exceptions; catching the `click`
+# package's classes would miss them.
+from typer._click import exceptions as click_exc
+
+from .commands import (
+    EXIT_CODES,
+    CommandContext,
+    CommandError,
+    CompactHit,
+    EvalResult,
+    IndexResult,
+    SearchResult,
+    SimilarResult,
+    SoundDetail,
+    StatsResult,
+    run_command,
 )
-from .indexer import IndexStats, run_indexer
-from .search import SearchEngine, SearchHit, SearchMode
-from .store import ModelMismatchError, SearchFilters, SfxStore
+from .config import Config, load_config
+from .search import SearchMode
 
 app = typer.Typer(
     name="featherfoley",
-    help="Local semantic and hybrid search engine for sound-effects libraries.",
+    help=(
+        "Local semantic and hybrid search engine for sound-effects libraries.\n\n"
+        "Results go to stdout, logs to stderr. Output is JSON when stdout is not a terminal "
+        "(or with --json). Exit codes: 0 ok, 1 failed, 2 usage or invalid argument, 3 not "
+        "found, 4 model or index mismatch, 5 backend unavailable."
+    ),
     add_completion=False,
+    pretty_exceptions_enable=False,
 )
 console = Console()
+err_console = Console(stderr=True)
+
+R = TypeVar("R", bound=BaseModel)
+
+DEBUG_ENV = "FEATHERFOLEY_DEBUG"
 
 
-def _resolve_config(
+# --- Output plumbing ----------------------------------------------------------------------------
+
+
+def force_utf8_stdio() -> None:
+    """Make stdout/stderr UTF-8. A Windows pipe defaults to the ANSI code page (cp1252), which
+    can't encode most file names or tag text and crashes the write."""
+    for stream in (sys.stdout, sys.stderr):
+        enc = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        if isinstance(stream, io.TextIOWrapper) and enc != "utf8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+def _stdout_is_terminal() -> bool:
+    try:
+        return sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def _json_mode(flag: bool | None) -> bool:
+    return flag if flag is not None else not _stdout_is_terminal()
+
+
+def _write_json(payload: Any) -> None:
+    indent = 2 if _stdout_is_terminal() else None
+    sys.stdout.write(json.dumps(payload, indent=indent, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _emit_error(exc: CommandError, json_mode: bool) -> None:
+    if json_mode:
+        _write_json(exc.to_dict())
+    err_console.print(f"[bold red]Error:[/bold red] {escape(exc.message)}")
+    if os.environ.get(DEBUG_ENV) and exc.__cause__ is not None:
+        traceback.print_exception(exc.__cause__, file=sys.stderr)
+
+
+def _log(message: str) -> None:
+    err_console.print(escape(message), highlight=False)
+
+
+def _context(config_file: Path | None) -> CommandContext:
+    # load_config falls back to defaults for a missing file; an explicit path must exist.
+    if config_file is not None and not config_file.is_file():
+        raise CommandError("not_found", f"Config file not found: {config_file}")
+    try:
+        cfg: Config = load_config(config_file)
+    except Exception as exc:  # noqa: BLE001 - TOML and validation errors alike
+        raise CommandError("invalid_argument", f"Could not load the config: {exc}") from exc
+    return CommandContext(config=cfg, log=_log)
+
+
+def _execute(
+    name: str,
+    params: dict[str, Any],
+    json_flag: bool | None,
     config_file: Path | None,
-    model: str | None = None,
-    fp16: bool | None = None,
-) -> Config:
-    cfg = load_config(config_file)
-    if model is not None:
-        cfg.embedding.model_id = model
-    if fp16 is not None:
-        cfg.embedding.precision = "fp16" if fp16 else "fp32"
-    return cfg
+    render: Callable[[Any], None],
+) -> None:
+    """Run command `name` and print its result, or its error with the contract's exit code."""
+    json_mode = _json_mode(json_flag)
+    try:
+        result = run_command(name, _context(config_file), params)
+    except CommandError as exc:
+        _emit_error(exc, json_mode)
+        raise typer.Exit(code=exc.exit_code) from exc
+    if json_mode:
+        _write_json(result.model_dump(mode="json"))
+    else:
+        render(result)
+    for warning in getattr(result, "warnings", []):
+        err_console.print(f"[yellow]Warning:[/yellow] {escape(warning)}")
+
+
+JsonFlag = Annotated[
+    bool | None,
+    typer.Option(
+        "--json/--no-json",
+        help="JSON output. Default: JSON when stdout is not a terminal.",
+        show_default=False,
+    ),
+]
+ConfigFile = Annotated[
+    Path | None,
+    typer.Option("--config", "-c", help="Path to config.toml."),
+]
+TopK = Annotated[
+    int | None,
+    typer.Option("-k", "--top-k", help="Results per query (default: config default_k)."),
+]
+Detail = Annotated[
+    bool,
+    typer.Option("--detail", help="Every stored field and the full tag set per result."),
+]
+
+
+# --- Commands -----------------------------------------------------------------------------------
+
+
+@app.command("search")
+def cmd_search(
+    queries: Annotated[
+        list[str],
+        typer.Argument(
+            help="One or more queries, run with the same filters. Inline filters work too "
+            '(dur:<2, fmt:wav, loop:true, fav:true, tag:x, -exclude, "phrase").',
+            show_default=False,
+        ),
+    ],
+    k: TopK = None,
+    mode: Annotated[
+        SearchMode,
+        typer.Option("--mode", "-m", help="hybrid, audio_only or keyword_only."),
+    ] = "hybrid",
+    min_dur: Annotated[float | None, typer.Option("--min-dur", help="Minimum seconds.")] = None,
+    max_dur: Annotated[float | None, typer.Option("--max-dur", help="Maximum seconds.")] = None,
+    min_lufs: Annotated[float | None, typer.Option("--min-lufs", help="Minimum LUFS.")] = None,
+    max_lufs: Annotated[float | None, typer.Option("--max-lufs", help="Maximum LUFS.")] = None,
+    sample_rate: Annotated[
+        int | None, typer.Option("--sample-rate", help="Only this sample rate (Hz).")
+    ] = None,
+    channels: Annotated[
+        int | None, typer.Option("--channels", help="Only this channel count.")
+    ] = None,
+    format_filter: Annotated[
+        str | None, typer.Option("--format", help="Only this format (wav, flac, ...).")
+    ] = None,
+    root_filter: Annotated[
+        str | None, typer.Option("--root", help="Only files under this library root.")
+    ] = None,
+    favorites: Annotated[bool, typer.Option("--favorites", help="Only favorites.")] = False,
+    user_tag: Annotated[
+        str | None, typer.Option("--user-tag", help="Only sounds with this user tag.")
+    ] = None,
+    min_loop: Annotated[
+        float | None, typer.Option("--min-loop", help="Minimum loop score (0 to 1).")
+    ] = None,
+    detail: Detail = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Search the library by description, keywords and filters."""
+
+    def render(res: SearchResult) -> None:
+        for s in res.searches:
+            _render_hits_table(s.results, title=f"Search: '{s.query}' ({res.mode})")
+
+    _execute(
+        "search",
+        {
+            "queries": queries,
+            "k": k,
+            "mode": mode,
+            "min_duration": min_dur,
+            "max_duration": max_dur,
+            "min_lufs": min_lufs,
+            "max_lufs": max_lufs,
+            "sample_rate": sample_rate,
+            "channels": channels,
+            "format": format_filter,
+            "root": root_filter,
+            "favorites_only": favorites,
+            "user_tag": user_tag,
+            "min_loop_score": min_loop,
+            "detail": detail,
+        },
+        as_json,
+        config_file,
+        render,
+    )
+
+
+@app.command("similar")
+def cmd_similar(
+    reference: Annotated[
+        str,
+        typer.Argument(help="A file_id, an indexed path, or any audio file.", show_default=False),
+    ],
+    k: TopK = None,
+    detail: Detail = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Find sounds that sound like a reference file."""
+
+    def render(res: SimilarResult) -> None:
+        _render_hits_table(res.results, title=f"Similar to: {res.reference}")
+
+    _execute(
+        "similar",
+        {"reference": reference, "k": k, "detail": detail},
+        as_json,
+        config_file,
+        render,
+    )
+
+
+@app.command("detail")
+def cmd_detail(
+    sound: Annotated[
+        str, typer.Argument(help="A file_id or an indexed file path.", show_default=False)
+    ],
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Everything stored about one sound: metadata, tags, analysis windows, user data."""
+
+    def render(d: SoundDetail) -> None:
+        table = Table(title=d.filename, show_header=False)
+        table.add_column("Field", style="cyan")
+        table.add_column("Value")
+        rows: list[tuple[str, str]] = [
+            ("file_id", d.file_id),
+            ("Path", d.path),
+            ("Status", d.status),
+            ("Format", f"{d.format}, {d.sample_rate} Hz, {d.channels} ch"),
+            ("Duration", f"{d.duration_s:.2f} s"),
+            ("Loudness", _fmt(d.lufs_integrated, "{:.1f} LUFS")),
+            ("Peak", f"{d.peak_dbfs:.1f} dBFS"),
+            ("Loop score", _fmt(d.loop_score, "{:.2f}")),
+            ("Favorite", "yes" if d.favorite else "no"),
+            ("User tags", ", ".join(d.user_tags) or "-"),
+            ("Note", d.note or "-"),
+            ("Windows", str(len(d.chunks))),
+        ]
+        rows += [(f"tag: {k}", str(v)) for k, v in sorted(d.tags.items())]
+        for name, value in rows:
+            table.add_row(escape(name), escape(value))
+        console.print(table)
+
+    _execute("detail", {"sound": sound}, as_json, config_file, render)
+
+
+@app.command("stats")
+def cmd_stats(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
+    """Library counts, total duration, the embedding model and the values filters can take."""
+
+    def render(res: StatsResult) -> None:
+        s = res.stats
+        table = Table(title="FeatherFoley Library Statistics")
+        table.add_column("Metric", style="cyan")
+        table.add_column("Value", style="white")
+        table.add_row("Database path", escape(res.database_path))
+        table.add_row("Embedding model", escape(s.embedding_model or "-"))
+        table.add_row("Embedding dimension", str(s.embedding_dim or "-"))
+        table.add_row("Total files", str(s.total_files))
+        table.add_row("OK files", str(s.ok_files))
+        table.add_row("Error files", str(s.error_files))
+        table.add_row("Missing files", str(s.missing_files))
+        table.add_row("Total chunks", str(s.total_chunks))
+        table.add_row(
+            "Total audio duration",
+            f"{s.total_duration_s:.1f} s ({s.total_duration_hours:.2f} hours)",
+        )
+        table.add_row("Total size", f"{s.total_size_bytes / (1024 * 1024):.2f} MB")
+        table.add_row("Favorites", str(s.favorites_count))
+        table.add_row("Roots", escape(", ".join(s.roots)) or "-")
+        table.add_row(
+            "Formats", ", ".join(f"{k}: {v}" for k, v in sorted(s.formats.items())) or "-"
+        )
+        console.print(table)
+
+    _execute("stats", {}, as_json, config_file, render)
 
 
 @app.command("index")
 def cmd_index(
     roots: Annotated[
-        list[Path] | None,
-        typer.Argument(help="Library root folder(s) to scan. Defaults to config.toml roots."),
+        list[str] | None,
+        typer.Argument(help="Library folders to scan. Default: the configured roots."),
     ] = None,
-    limit: Annotated[
-        int | None,
-        typer.Option("--limit", help="Maximum number of files to scan."),
-    ] = None,
+    limit: Annotated[int | None, typer.Option("--limit", help="Scan at most N files.")] = None,
     reindex: Annotated[
         bool,
-        typer.Option("--reindex", help="Re-index all scanned files even if unchanged."),
+        typer.Option("--reindex", help="Re-index every file, and rebuild if the model changed."),
     ] = False,
     model: Annotated[
-        str | None,
-        typer.Option("--model", help="Override CLAP embedding model ID."),
+        str | None, typer.Option("--model", help="Embedding model ID (overrides config).")
     ] = None,
     fp16: Annotated[
-        bool | None,
-        typer.Option("--fp16/--fp32", help="Use fp16 or fp32 precision on GPU."),
+        bool | None, typer.Option("--fp16/--fp32", help="GPU precision.", show_default=False)
     ] = None,
-    config_file: Annotated[
-        Path | None,
-        typer.Option("--config", "-c", help="Path to config.toml."),
-    ] = None,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
 ) -> None:
-    """Index one or more sound library roots into LanceDB."""
-    cfg = _resolve_config(config_file, model=model, fp16=fp16)
-    target_roots = [str(p) for p in roots] if roots else cfg.library.roots
-    store = SfxStore(cfg.db_dir)
+    """Scan library folders and index new or changed sounds."""
 
-    model_mismatch = False
-    try:
-        stored_model, _ = store.get_stored_model_info()
-        if stored_model and stored_model != cfg.embedding.model_id:
-            model_mismatch = True
-            if not reindex:
-                console.print(
-                    f"[bold red]Model mismatch:[/bold red] Database uses '{stored_model}', "
-                    f"but '{cfg.embedding.model_id}' was requested. "
-                    "Refusing to mix models in one database. Pass --reindex to rebuild or use a separate data_dir."
-                )
-                raise typer.Exit(code=1)
-    except ModelMismatchError as exc:
-        console.print(f"[bold red]{exc}[/bold red]")
-        raise typer.Exit(code=1) from exc
-
-    console.print(
-        f"[cyan]Loading embedder[/cyan] [bold]{cfg.embedding.model_id}[/bold] "
-        f"({cfg.embedding.precision})..."
-    )
-    # Load the new embedder before dropping tables so a bad --model can't
-    # destroy an existing index.
-    embedder = ClapEmbedder(
-        model_id=cfg.embedding.model_id,
-        precision=cfg.embedding.precision,
-        window_s=cfg.embedding.window_s,
-        hop_s=cfg.embedding.hop_s,
-        max_chunks_per_file=cfg.embedding.max_chunks_per_file,
-        batch_size=cfg.embedding.batch_size,
-    )
-
-    if model_mismatch and reindex:
-        try:
-            store.db.drop_table("files")
-            if "chunks" in store.table_names():
-                store.db.drop_table("chunks")
-        except Exception as exc:
-            console.print(f"[bold red]Failed to reset the existing index:[/bold red] {exc}")
-            raise typer.Exit(code=1) from exc
-
-    last_reported = 0
-
-    def _on_progress(st: IndexStats) -> None:
-        nonlocal last_reported
-        done = st.indexed_ok + st.indexed_errors
-        if done == 0 or (done - last_reported < 10 and done < st.to_index_count):
-            return
-        last_reported = done
-        rem = max(0, st.to_index_count - done)
-        eta_s = (rem / (st.files_per_min / 60.0)) if st.files_per_min > 0 else 0.0
+    def render(s: IndexResult) -> None:
         console.print(
-            f"  [{done}/{st.to_index_count}] "
-            f"{st.files_per_min:.1f} files/min | "
-            f"{st.audio_hours_per_min:.2f} audio-hrs/min ({st.audio_hours_per_hour:.1f}x realtime) | "
-            f"errors: {st.indexed_errors} | "
-            f"VRAM: {st.gpu_memory_mb:.0f} MB | "
-            f"ETA: {eta_s:.0f}s"
+            f"[bold green]Index run complete[/bold green] in {s.elapsed_seconds:.2f}s\n"
+            f"  Scanned: {s.scanned} | Unchanged: {s.unchanged} | Indexed OK: {s.indexed_ok} | "
+            f"Errors: {s.errors} | Missing: {s.marked_missing}\n"
+            f"  Chunks: {s.chunks} | Audio: {s.audio_seconds / 60.0:.2f} min\n"
+            f"  Throughput: {s.files_per_min:.1f} files/min "
+            f"({s.audio_hours_per_hour:.1f}x realtime) | Peak GPU memory: {s.gpu_memory_mb:.0f} MB"
         )
+        if s.offline_roots:
+            err_console.print(
+                "[yellow]Skipped offline or unreadable roots (their files were not marked "
+                f"missing): {escape(', '.join(s.offline_roots))}[/yellow]"
+            )
 
-    try:
-        stats = run_indexer(
-            config=cfg,
-            store=store,
-            embedder=embedder,
-            roots=target_roots,
-            limit=limit,
-            reindex=reindex,
-            progress_callback=_on_progress,
-        )
-    except ModelMismatchError as exc:
-        console.print(f"[bold red]{exc}[/bold red]")
-        raise typer.Exit(code=1) from exc
-
-    console.print(
-        f"\n[bold green]Index run complete[/bold green] in {stats.elapsed_seconds:.2f}s:\n"
-        f"  Scanned: {stats.scanned_count} | Unchanged: {stats.skipped_unchanged} | "
-        f"Indexed OK: {stats.indexed_ok} | Errors: {stats.indexed_errors} | Missing: {stats.marked_missing}\n"
-        f"  Chunks: {stats.total_chunks} | Audio: {stats.total_audio_seconds / 60.0:.2f} min\n"
-        f"  Throughput: {stats.files_per_min:.1f} files/min | "
-        f"{stats.audio_hours_per_min:.3f} audio-hours/min ({stats.audio_hours_per_hour:.1f} audio-hours/hour)\n"
-        f"  Peak GPU VRAM: {stats.gpu_memory_mb:.1f} MB"
+    precision: Literal["fp16", "fp32"] | None = None
+    if fp16 is not None:
+        precision = "fp16" if fp16 else "fp32"
+    _execute(
+        "index",
+        {
+            "roots": roots or None,
+            "limit": limit,
+            "reindex": reindex,
+            "model": model,
+            "precision": precision,
+        },
+        as_json,
+        config_file,
+        render,
     )
-    if stats.offline_roots:
+
+
+@app.command("eval")
+def cmd_eval(
+    queries_file: Annotated[
+        Path, typer.Argument(help="The YAML query set to evaluate.", show_default=False)
+    ],
+    config_variant: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--config-variant",
+            "-v",
+            help="Search modes or config [variants] to compare (default: all three modes).",
+        ),
+    ] = None,
+    show_misses: Annotated[
+        bool, typer.Option("--show-misses", help="List top results of low-recall queries.")
+    ] = False,
+    recall_threshold: Annotated[
+        float, typer.Option("--recall-threshold", help="Recall@10 threshold for misses.")
+    ] = 0.5,
+    output_dir: Annotated[
+        Path, typer.Option("--output-dir", help="Where the reports are saved.")
+    ] = Path("eval/runs"),
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Measure search quality on a YAML query set and save a report."""
+
+    def render(res: EvalResult) -> None:
+        console.print(Path(res.report_markdown).read_text(encoding="utf-8"), markup=False)
         console.print(
-            "[yellow]Skipped offline/unreadable roots (files not marked missing): "
-            f"{', '.join(stats.offline_roots)}[/yellow]"
+            f"\n[green]Saved the report to:[/green] {escape(res.report_markdown)} and "
+            f"{escape(res.report_json)}"
         )
 
-
-@app.command("search")
-def cmd_search(
-    query: Annotated[str, typer.Argument(help="Search query text.")],
-    k: Annotated[int, typer.Option("-k", "--top-k", help="Number of results to return.")] = 20,
-    mode: Annotated[
-        SearchMode,
-        typer.Option("--mode", "-m", help="Search mode: hybrid, audio_only, keyword_only."),
-    ] = "hybrid",
-    min_dur: Annotated[
-        float | None,
-        typer.Option("--min-dur", help="Minimum duration in seconds."),
-    ] = None,
-    max_dur: Annotated[
-        float | None,
-        typer.Option("--max-dur", help="Maximum duration in seconds."),
-    ] = None,
-    min_lufs: Annotated[
-        float | None,
-        typer.Option("--min-lufs", help="Minimum integrated LUFS."),
-    ] = None,
-    max_lufs: Annotated[
-        float | None,
-        typer.Option("--max-lufs", help="Maximum integrated LUFS."),
-    ] = None,
-    format_filter: Annotated[
-        str | None,
-        typer.Option("--format", help="Filter by audio format/extension."),
-    ] = None,
-    root_filter: Annotated[
-        str | None,
-        typer.Option("--root", help="Filter by library root folder."),
-    ] = None,
-    favorites: Annotated[
-        bool,
-        typer.Option("--favorites", help="Only return favorited sounds."),
-    ] = False,
-    min_loop: Annotated[
-        float | None,
-        typer.Option("--min-loop", help="Minimum loop score [0..1]."),
-    ] = None,
-    as_json: Annotated[
-        bool,
-        typer.Option("--json", help="Print results as JSON."),
-    ] = False,
-    config_file: Annotated[
-        Path | None,
-        typer.Option("--config", "-c", help="Path to config.toml."),
-    ] = None,
-) -> None:
-    """Search the indexed sound library."""
-    cfg = _resolve_config(config_file)
-    store = SfxStore(cfg.db_dir)
-    engine = SearchEngine(config=cfg, store=store)
-
-    filters = SearchFilters(
-        min_duration=min_dur,
-        max_duration=max_dur,
-        min_lufs=min_lufs,
-        max_lufs=max_lufs,
-        formats=[format_filter] if format_filter else None,
-        roots=[root_filter] if root_filter else None,
-        favorites_only=favorites,
-        min_loop_score=min_loop,
+    _execute(
+        "eval",
+        {
+            "queries_file": str(queries_file),
+            "variants": config_variant or None,
+            "show_misses": show_misses,
+            "recall_threshold": recall_threshold,
+            "output_dir": str(output_dir),
+        },
+        as_json,
+        config_file,
+        render,
     )
-    try:
-        hits = engine.search(query=query, k=k, mode=mode, filters=filters)
-    except ModelMismatchError as exc:
-        console.print(f"[bold red]{exc}[/bold red]")
-        raise typer.Exit(code=1) from exc
-
-    if as_json:
-        sys.stdout.write(
-            json.dumps([h.to_dict() for h in hits], indent=2, ensure_ascii=False) + "\n"
-        )
-        return
-
-    _render_hits_table(hits, title=f"Search: '{query}' ({mode})")
-
-
-@app.command("similar")
-def cmd_similar(
-    target: Annotated[str, typer.Argument(help="Reference file path or file_id.")],
-    k: Annotated[int, typer.Option("-k", "--top-k", help="Number of results to return.")] = 20,
-    as_json: Annotated[
-        bool,
-        typer.Option("--json", help="Print results as JSON."),
-    ] = False,
-    config_file: Annotated[
-        Path | None,
-        typer.Option("--config", "-c", help="Path to config.toml."),
-    ] = None,
-) -> None:
-    """Find sounds similar to an indexed file_id or an external audio file."""
-    cfg = _resolve_config(config_file)
-    store = SfxStore(cfg.db_dir)
-    engine = SearchEngine(config=cfg, store=store)
-
-    try:
-        hits = engine.find_similar(file_id_or_path=target, k=k)
-    except (ModelMismatchError, ValueError, FileNotFoundError) as exc:
-        console.print(f"[bold red]{exc}[/bold red]")
-        raise typer.Exit(code=1) from exc
-    if as_json:
-        sys.stdout.write(
-            json.dumps([h.to_dict() for h in hits], indent=2, ensure_ascii=False) + "\n"
-        )
-        return
-
-    _render_hits_table(hits, title=f"Similar to: {target}")
 
 
 @app.command("serve")
@@ -289,10 +447,7 @@ def cmd_serve(
         Literal["stdio", "sse", "streamable-http"],
         typer.Option("--mcp-transport", help="MCP transport when --mcp is set."),
     ] = "stdio",
-    config_file: Annotated[
-        Path | None,
-        typer.Option("--config", "-c", help="Path to config.toml."),
-    ] = None,
+    config_file: ConfigFile = None,
     open_browser: Annotated[
         bool,
         typer.Option(
@@ -301,13 +456,17 @@ def cmd_serve(
         ),
     ] = False,
 ) -> None:
-    """Start the FastAPI web server (or MCP server with --mcp)."""
+    """Start the web server and UI (or the MCP server with --mcp)."""
     import uvicorn
 
     from .api import create_app
     from .mcp_server import run_mcp_server
 
-    cfg = _resolve_config(config_file)
+    try:
+        cfg = _context(config_file).config
+    except CommandError as exc:
+        _emit_error(exc, json_mode=False)
+        raise typer.Exit(code=exc.exit_code) from exc
     bind_host = host or cfg.server.host
     bind_port = port or cfg.server.port
 
@@ -319,7 +478,7 @@ def cmd_serve(
         _open_browser_when_ready(bind_host, bind_port)
 
     fastapi_app = create_app(config=cfg)
-    console.print(
+    err_console.print(
         f"[bold green]Starting FeatherFoley server on http://{bind_host}:{bind_port}[/bold green]"
     )
     uvicorn.run(fastapi_app, host=bind_host, port=bind_port, log_level="info")
@@ -348,7 +507,7 @@ def _open_browser_when_ready(host: str, port: int) -> None:
             except OSError:
                 time.sleep(0.25)
         else:
-            console.print(
+            err_console.print(
                 f"[yellow]Timed out waiting for the server; open {url} manually.[/yellow]"
             )
             return
@@ -357,167 +516,19 @@ def _open_browser_when_ready(host: str, port: int) -> None:
     threading.Thread(target=wait_and_open, daemon=True).start()
 
 
-@app.command("eval")
-def cmd_eval(
-    queries_file: Annotated[
-        Path,
-        typer.Argument(help="Path to queries.yaml evaluation file."),
-    ],
-    config_variant: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--config-variant", "-v", help="Named variant(s) or built-in mode variants to compare."
-        ),
-    ] = None,
-    show_misses: Annotated[
-        bool,
-        typer.Option("--show-misses", help="List top results for queries below recall threshold."),
-    ] = False,
-    recall_threshold: Annotated[
-        float,
-        typer.Option("--recall-threshold", help="Recall@10 threshold for --show-misses."),
-    ] = 0.5,
-    config_file: Annotated[
-        Path | None,
-        typer.Option("--config", "-c", help="Path to config.toml."),
-    ] = None,
-) -> None:
-    """Run the evaluation harness on a YAML query set."""
-    cfg = _resolve_config(config_file)
-    store = SfxStore(cfg.db_dir)
-    queries = load_eval_queries(queries_file)
-
-    # Lazy + shared: one ClapEmbedder across all variants; never loaded for
-    # keyword_only-only runs.
-    class _LazyEmbedder:
-        def __init__(self, c: Config) -> None:
-            self._cfg = c
-            self._inner: ClapEmbedder | None = None
-
-        def _get(self) -> ClapEmbedder:
-            if self._inner is None:
-                self._inner = ClapEmbedder(
-                    model_id=self._cfg.embedding.model_id,
-                    precision=self._cfg.embedding.precision,
-                    window_s=self._cfg.embedding.window_s,
-                    hop_s=self._cfg.embedding.hop_s,
-                    max_chunks_per_file=self._cfg.embedding.max_chunks_per_file,
-                    batch_size=self._cfg.embedding.batch_size,
-                )
-            return self._inner
-
-        @property
-        def model_id(self) -> str:
-            return self._inner.model_id if self._inner else self._cfg.embedding.model_id
-
-        def __getattr__(self, name: str) -> Any:
-            return getattr(self._get(), name)
-
-    embedder = _LazyEmbedder(cfg)
-
-    builtin_modes: dict[str, SearchMode] = {
-        "hybrid": "hybrid",
-        "audio_only": "audio_only",
-        "keyword_only": "keyword_only",
-    }
-
-    variant_names = config_variant if config_variant else ["hybrid", "audio_only", "keyword_only"]
-    summaries: list[VariantEvalSummary] = []
-
-    for vname in variant_names:
-        if vname in builtin_modes:
-            summary = evaluate_queries(
-                config=cfg,
-                store=store,
-                queries=queries,
-                embedder=embedder,
-                variant_name=vname,
-                default_mode=builtin_modes[vname],
-                recall_miss_threshold=recall_threshold,
-            )
-        elif vname in cfg.variants:
-            v_cfg = cfg.apply_variant(vname)
-            v_mode: SearchMode = cfg.variants[vname].get("mode", "hybrid")
-            summary = evaluate_queries(
-                config=v_cfg,
-                store=store,
-                queries=queries,
-                embedder=embedder,
-                variant_name=vname,
-                default_mode=v_mode,
-                recall_miss_threshold=recall_threshold,
-            )
-        else:
-            console.print(
-                f"[yellow]Unknown variant '{vname}', running with default hybrid config.[/yellow]"
-            )
-            summary = evaluate_queries(
-                config=cfg,
-                store=store,
-                queries=queries,
-                embedder=embedder,
-                variant_name=vname,
-                default_mode="hybrid",
-                recall_miss_threshold=recall_threshold,
-            )
-        summaries.append(summary)
-
-    md_path, json_path = save_eval_run(summaries, output_dir="eval/runs", show_misses=show_misses)
-    console.print(format_eval_markdown(summaries, show_misses=show_misses))
-    console.print(f"\n[green]Saved evaluation report to:[/green] {md_path} and {json_path}")
+# --- Rendering ----------------------------------------------------------------------------------
 
 
-@app.command("stats")
-def cmd_stats(
-    as_json: Annotated[
-        bool,
-        typer.Option("--json", help="Print stats as JSON."),
-    ] = False,
-    config_file: Annotated[
-        Path | None,
-        typer.Option("--config", "-c", help="Path to config.toml."),
-    ] = None,
-) -> None:
-    """Display library statistics, model info, and index counts."""
-    cfg = _resolve_config(config_file)
-    store = SfxStore(cfg.db_dir)
-    stats = store.get_library_stats()
-
-    if as_json:
-        sys.stdout.write(json.dumps(stats, indent=2, ensure_ascii=False) + "\n")
-        return
-
-    table = Table(title="FeatherFoley Library Statistics")
-    table.add_column("Metric", style="cyan")
-    table.add_column("Value", style="white")
-    table.add_row("Database path", str(cfg.db_dir))
-    table.add_row("Embedding model", str(stats["embedding_model"] or cfg.embedding.model_id))
-    table.add_row("Embedding dimension", str(stats["embedding_dim"] or 512))
-    table.add_row("Total files", str(stats["total_files"]))
-    table.add_row("OK files", str(stats["ok_files"]))
-    table.add_row("Error files", str(stats["error_files"]))
-    table.add_row("Missing files", str(stats["missing_files"]))
-    table.add_row("Total chunks", str(stats["total_chunks"]))
-    table.add_row(
-        "Total audio duration",
-        f"{stats['total_duration_s']:.1f} s ({stats['total_duration_hours']:.2f} hours)",
-    )
-    table.add_row("Total size", f"{stats['total_size_bytes'] / (1024 * 1024):.2f} MB")
-    table.add_row("Favorites", str(stats["favorites_count"]))
-    table.add_row("Roots", ", ".join(stats["roots"]) or "-")
-    table.add_row(
-        "Formats",
-        ", ".join(f"{k}: {v}" for k, v in sorted(stats["formats"].items())) or "-",
-    )
-    console.print(table)
+def _fmt(value: float | None, pattern: str) -> str:
+    return pattern.format(value) if value is not None else "-"
 
 
-def _render_hits_table(hits: list[SearchHit], title: str) -> None:
+def _render_hits_table(hits: list[CompactHit], title: str) -> None:
     if not hits:
-        console.print("[yellow]No results found.[/yellow]")
+        console.print(f"[yellow]No results[/yellow] for {escape(title)}.")
         return
 
-    table = Table(title=title)
+    table = Table(title=escape(title))
     table.add_column("#", justify="right", style="dim")
     table.add_column("File", style="bold white")
     table.add_column("Dur (s)", justify="right")
@@ -530,25 +541,51 @@ def _render_hits_table(hits: list[SearchHit], title: str) -> None:
     table.add_column("Path", style="dim")
 
     for idx, h in enumerate(hits, start=1):
-        clap_s = f"{h.clap_score:.3f}" if h.clap_score is not None else "-"
-        bm25_s = f"{h.bm25_score:.2f}" if h.bm25_score is not None else "-"
-        lufs_s = f"{h.lufs_integrated:.1f}" if h.lufs_integrated is not None else "-"
-        loop_s = f"{h.loop_score:.2f}" if h.loop_score is not None else "-"
         fav = "* " if h.favorite else ""
         table.add_row(
             str(idx),
-            f"{fav}{h.filename}",
+            escape(f"{fav}{h.filename}"),
             f"{h.duration_s:.2f}",
             f"{h.best_offset_s:.1f}",
-            f"{h.rrf_score:.4f}",
-            clap_s,
-            bm25_s,
-            lufs_s,
-            loop_s,
-            h.path,
+            f"{h.scores.rrf_score:.4f}",
+            _fmt(h.scores.clap_score, "{:.3f}"),
+            _fmt(h.scores.bm25_score, "{:.2f}"),
+            _fmt(h.lufs_integrated, "{:.1f}"),
+            _fmt(h.loop_score, "{:.2f}"),
+            escape(h.path),
         )
     console.print(table)
 
 
+# --- Entry point --------------------------------------------------------------------------------
+
+
+def _argv_wants_json(argv: list[str]) -> bool:
+    if "--no-json" in argv:
+        return False
+    return "--json" in argv or not _stdout_is_terminal()
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Console entry point: UTF-8 stdio, quiet logging, and usage errors under the contract."""
+    force_utf8_stdio()
+    logging.basicConfig(level=logging.WARNING, format="%(message)s", stream=sys.stderr)
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        rv = app(args=args, prog_name="featherfoley", standalone_mode=False)
+    except click_exc.UsageError as exc:
+        if _argv_wants_json(args):
+            _write_json(CommandError("usage", exc.format_message()).to_dict())
+        exc.show(file=sys.stderr)
+        sys.exit(EXIT_CODES["usage"])
+    except typer.Abort:
+        err_console.print("Aborted.")
+        sys.exit(130)
+    except click_exc.ClickException as exc:
+        exc.show(file=sys.stderr)
+        sys.exit(exc.exit_code)
+    sys.exit(rv if isinstance(rv, int) else 0)
+
+
 if __name__ == "__main__":
-    app()
+    main()

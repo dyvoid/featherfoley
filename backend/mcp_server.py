@@ -3,36 +3,21 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
+from .commands import CommandContext, CommandError, compact_hit, run_command
 from .config import Config, load_config
 from .embed import EmbedderProtocol
 from .search import SearchEngine, SearchHit, SearchMode
-from .store import SearchFilters, SfxStore, UserDataRecord
+from .store import SearchFilters, SfxStore
 
 MAX_BATCH_QUERIES = 20
 
 
 def _compact_hit(hit: SearchHit) -> dict[str, Any]:
-    tags_summary = ", ".join(f"{k}:{v}" for k, v in list(hit.tags.items())[:6])
-    return {
-        "file_id": hit.file_id,
-        "path": hit.path,
-        "duration_s": round(hit.duration_s, 2),
-        "format": hit.format,
-        "tags_summary": tags_summary,
-        "best_offset_s": round(hit.best_offset_s, 2),
-        "scores": {
-            "rrf_score": round(hit.rrf_score, 5),
-            "clap_score": round(hit.clap_score, 4) if hit.clap_score is not None else None,
-            "bm25_score": round(hit.bm25_score, 4) if hit.bm25_score is not None else None,
-        },
-        "favorite": hit.favorite,
-        "user_tags": hit.user_tags,
-    }
+    return compact_hit(hit).model_dump(mode="json")
 
 
 def create_mcp_server(
@@ -150,61 +135,11 @@ def create_mcp_server(
     @mcp.tool()
     def get_sound(file_id: str) -> str:
         """Return full metadata, acoustic features, chunks, and user annotations for one sound."""
-        f_row = st.get_file_by_id_or_path(file_id)
-        if f_row is None:
-            return json.dumps({"error": f"Sound not found: {file_id}"})
-        fid = str(f_row["file_id"])
-        u_map = st.get_user_data_map([fid])
-        u_rec = u_map.get(fid, UserDataRecord(file_id=fid))
-        chunks = st.get_chunks_for_file(fid, include_vec=False)
         try:
-            tags_dict = json.loads(str(f_row.get("tags_json") or "{}"))
-        except Exception:
-            tags_dict = {}
-
-        p = Path(str(f_row["path"]))
-        payload = {
-            "file_id": fid,
-            "path": str(f_row["path"]),
-            "filename": p.name,
-            "root": str(f_row.get("root") or ""),
-            "size_bytes": int(f_row.get("size_bytes") or 0),
-            "format": str(f_row.get("format") or ""),
-            "duration_s": round(float(f_row.get("duration_s") or 0.0), 3),
-            "sample_rate": int(f_row.get("sample_rate") or 0),
-            "channels": int(f_row.get("channels") or 0),
-            "lufs_integrated": (
-                round(float(f_row["lufs_integrated"]), 2)
-                if f_row.get("lufs_integrated") is not None
-                else None
-            ),
-            "peak_dbfs": (
-                round(float(f_row["peak_dbfs"]), 2)
-                if f_row.get("peak_dbfs") is not None
-                else -120.0
-            ),
-            "loop_score": (
-                round(float(f_row["loop_score"]), 3)
-                if f_row.get("loop_score") is not None
-                else None
-            ),
-            "tags": tags_dict,
-            "search_text": str(f_row.get("search_text") or ""),
-            "embedding_model": str(f_row.get("embedding_model") or ""),
-            "status": str(f_row.get("status") or "ok"),
-            "favorite": u_rec.favorite,
-            "user_tags": u_rec.user_tags,
-            "note": u_rec.note,
-            "chunks": [
-                {
-                    "chunk_idx": int(c["chunk_idx"]),
-                    "start_s": round(float(c["start_s"]), 2),
-                    "end_s": round(float(c["end_s"]), 2),
-                }
-                for c in chunks
-            ],
-        }
-        return json.dumps(payload, ensure_ascii=False)
+            result = run_command("detail", CommandContext(config=cfg, store=st), {"sound": file_id})
+        except CommandError as exc:
+            return json.dumps({"error": exc.message}, ensure_ascii=False)
+        return result.model_dump_json()
 
     @mcp.tool()
     def library_stats() -> str:
