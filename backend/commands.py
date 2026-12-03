@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from contextlib import suppress
+from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from pydantic import (
     BaseModel,
@@ -36,7 +37,7 @@ from .search_types import MAX_K, SearchMode
 if TYPE_CHECKING:
     from .embed import EmbedderProtocol
     from .search import SearchEngine, SearchHit
-    from .store import SearchFilters, SfxStore
+    from .store import SearchFilters, SfxStore, UserDataRecord
 
 # --- Errors -------------------------------------------------------------------------------------
 
@@ -92,6 +93,14 @@ class CommandError(Exception):
 # --- Context ------------------------------------------------------------------------------------
 
 
+class BackgroundIndexer(Protocol):
+    """The server's background indexer (`api.BackgroundIndexManager`), as commands see it."""
+
+    def get_status(self) -> dict[str, Any]: ...
+
+    def trigger_scan(self, reindex: bool = False) -> None: ...
+
+
 class CommandContext:
     """What a command runs against. The store and the search engine open on first use, and the
     CLAP model loads only when a command actually needs it (text or audio-file queries, indexing).
@@ -104,11 +113,14 @@ class CommandContext:
         embedder: EmbedderProtocol | None = None,
         log: Callable[[str], None] | None = None,
         engine: SearchEngine | None = None,
+        indexer: BackgroundIndexer | None = None,
     ) -> None:
         self.config = config
         self._store = store
         self.embedder = embedder
         self._log = log
+        #: A running server's background indexer; None in a CLI process, which has none.
+        self.indexer = indexer
         if engine is not None:
             # A running server's warm engine; cached_property reads the instance dict first.
             self.__dict__["engine"] = engine
@@ -144,21 +156,41 @@ class Command(Generic[P, R]):
     params: type[P]
     result: type[R]
     run: Callable[[CommandContext, P], R]
-    #: Read-only and quick: a running server may answer it (CLI2). Long or file-writing commands
-    #: (index, eval) always run in the calling process.
+    #: Quick: a running server may run it (CLI2). Long commands (index, eval) never go there.
     server: bool = False
+    #: Changes the library (index, settings or user data). A library has one writer at a time:
+    #: the server serving it, when one runs. So a write that may run on the server goes there
+    #: whenever one serves this library and runs in-process only when none does; a write that
+    #: may not (index) is refused while one does (CLI3, ADR 0013).
+    writes: bool = False
+    #: Embeds the query with the model: a server may answer only if it runs the CLI's model.
+    #: The rest only read or change the index, so any server serving the library will do.
+    uses_model: bool = False
 
 
 COMMANDS: dict[str, Command[Any, Any]] = {}
 
 
 def command(
-    name: str, params: type[P], result: type[R], *, server: bool = False
+    name: str,
+    params: type[P],
+    result: type[R],
+    *,
+    server: bool = False,
+    writes: bool = False,
+    uses_model: bool = False,
 ) -> Callable[[Callable[[CommandContext, P], R]], Callable[[CommandContext, P], R]]:
     def register(fn: Callable[[CommandContext, P], R]) -> Callable[[CommandContext, P], R]:
         summary = (fn.__doc__ or "").strip().splitlines()[0] if fn.__doc__ else name
         COMMANDS[name] = Command(
-            name=name, summary=summary, params=params, result=result, run=fn, server=server
+            name=name,
+            summary=summary,
+            params=params,
+            result=result,
+            run=fn,
+            server=server,
+            writes=writes,
+            uses_model=uses_model,
         )
         return fn
 
@@ -422,7 +454,7 @@ class SearchResult(BaseModel):
     searches: list[QueryResults] = Field(description="One entry per query, in the order given.")
 
 
-@command("search", SearchParams, SearchResult, server=True)
+@command("search", SearchParams, SearchResult, server=True, uses_model=True)
 def search(ctx: CommandContext, p: SearchParams) -> SearchResult:
     """Search the library by description, keywords and filters."""
     filters = p.to_filters()
@@ -452,7 +484,7 @@ class SimilarResult(BaseModel):
     )
 
 
-@command("similar", SimilarParams, SimilarResult, server=True)
+@command("similar", SimilarParams, SimilarResult, server=True, uses_model=True)
 def similar(ctx: CommandContext, p: SimilarParams) -> SimilarResult:
     """Find sounds that sound like a reference file."""
     from .decode import DecodeError
@@ -649,7 +681,7 @@ class IndexResult(BaseModel):
     )
 
 
-@command("index", IndexParams, IndexResult)
+@command("index", IndexParams, IndexResult, writes=True)
 def index(ctx: CommandContext, p: IndexParams) -> IndexResult:
     """Scan library folders and index new or changed sounds."""
     from .indexer import IndexStats, run_indexer
@@ -870,3 +902,582 @@ class _LazyEmbedder:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._ctx.engine.embedder, name)
+
+
+# --- Library (CLI3) -----------------------------------------------------------------------------
+#
+# Writes go through one writer per library (see `Command.writes`): the commands below that change
+# the library are marked `writes=True`, and the CLI sends them to the server serving the library
+# when there is one. The store's write lock then orders them with the server's own writers (the
+# background indexer, the web UI's saves).
+
+#: How many sounds one command takes at most.
+MAX_SOUNDS = 1000
+MAX_TAG_CHARS = 100
+MAX_NOTE_CHARS = 10_000
+
+
+class SoundsParams(BaseModel):
+    sounds: list[str] = Field(
+        min_length=1,
+        max_length=MAX_SOUNDS,
+        description=f"Sounds by file_id or indexed file path, 1 to {MAX_SOUNDS}.",
+    )
+
+    @field_validator("sounds")
+    @classmethod
+    def _no_blank_sounds(cls, v: list[str]) -> list[str]:
+        if any(not s.strip() for s in v):
+            raise ValueError("sounds must not be empty")
+        return [s.strip() for s in v]
+
+
+def _resolve_sounds(ctx: CommandContext, refs: list[str]) -> list[dict[str, Any]]:
+    """The indexed rows for `refs` (file_ids or paths), once each, in the order given. Any
+    unknown reference fails the whole command before anything is changed."""
+    st = ctx.store
+    by_id = st.get_files_by_ids(refs)
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    missing: list[str] = []
+    for ref in refs:
+        row = by_id.get(ref) or st.get_file_by_id_or_path(ref)
+        if row is None:
+            missing.append(ref)
+            continue
+        fid = str(row["file_id"])
+        if fid not in seen:
+            seen.add(fid)
+            rows.append(row)
+    if missing:
+        shown = ", ".join(missing[:10])
+        more = f" and {len(missing) - 10} more" if len(missing) > 10 else ""
+        raise CommandError("not_found", f"Not in the library: {shown}{more}")
+    return rows
+
+
+class UserDataEntry(BaseModel):
+    file_id: str
+    path: str
+    favorite: bool
+    user_tags: list[str]
+    note: str
+
+
+class UserDataResult(BaseModel):
+    count: int
+    sounds: list[UserDataEntry] = Field(description="The sounds' user data after the change.")
+
+
+def _update_user_data(
+    ctx: CommandContext, refs: list[str], change: Callable[[UserDataRecord], UserDataRecord]
+) -> UserDataResult:
+    rows = _resolve_sounds(ctx, refs)
+    paths = {str(r["file_id"]): str(r["path"]) for r in rows}
+    updated = ctx.store.update_user_data(list(paths), change)
+    return UserDataResult(
+        count=len(updated),
+        sounds=[
+            UserDataEntry(
+                file_id=u.file_id,
+                path=paths[u.file_id],
+                favorite=u.favorite,
+                user_tags=list(u.user_tags),
+                note=u.note,
+            )
+            for u in updated
+        ],
+    )
+
+
+# --- favorite -----------------------------------------------------------------------------------
+
+
+class FavoriteParams(SoundsParams):
+    favorite: bool = Field(True, description="True marks the sounds as favorites; false unmarks.")
+
+
+@command("favorite", FavoriteParams, UserDataResult, server=True, writes=True)
+def favorite(ctx: CommandContext, p: FavoriteParams) -> UserDataResult:
+    """Mark sounds as favorites, or unmark them."""
+    return _update_user_data(ctx, p.sounds, lambda u: replace(u, favorite=p.favorite))
+
+
+# --- tag ----------------------------------------------------------------------------------------
+
+
+def _clean_tags(tags: list[str]) -> list[str]:
+    out: list[str] = []
+    for t in tags:
+        clean = t.strip()
+        if not clean:
+            raise ValueError("tags must not be empty")
+        if len(clean) > MAX_TAG_CHARS:
+            raise ValueError(f"tags are at most {MAX_TAG_CHARS} characters")
+        out.append(clean)
+    return out
+
+
+class TagParams(SoundsParams):
+    add: list[str] = Field(
+        default_factory=list,
+        description="User tags to add. A tag the sound has in any letter case is not added twice.",
+    )
+    remove: list[str] = Field(
+        default_factory=list, description="User tags to remove, matched in any letter case."
+    )
+
+    @field_validator("add", "remove")
+    @classmethod
+    def _tags_clean(cls, v: list[str]) -> list[str]:
+        return _clean_tags(v)
+
+    @model_validator(mode="after")
+    def _something_to_do(self) -> TagParams:
+        if not self.add and not self.remove:
+            raise ValueError("give tags to add or to remove")
+        both = {t.lower() for t in self.add} & {t.lower() for t in self.remove}
+        if both:
+            raise ValueError(
+                f"a tag cannot be added and removed at once: {', '.join(sorted(both))}"
+            )
+        return self
+
+
+@command("tag", TagParams, UserDataResult, server=True, writes=True)
+def tag(ctx: CommandContext, p: TagParams) -> UserDataResult:
+    """Add or remove user tags on sounds."""
+    drop = {t.lower() for t in p.remove}
+
+    def change(u: UserDataRecord) -> UserDataRecord:
+        tags = [t for t in u.user_tags if t.lower() not in drop]
+        have = {t.lower() for t in tags}
+        for t in p.add:
+            if t.lower() not in have:
+                tags.append(t)
+                have.add(t.lower())
+        return replace(u, user_tags=tags)
+
+    return _update_user_data(ctx, p.sounds, change)
+
+
+# --- note ---------------------------------------------------------------------------------------
+
+
+class NoteParams(BaseModel):
+    sound: str = Field(min_length=1, description="A file_id or an indexed file path.")
+    note: str = Field(max_length=MAX_NOTE_CHARS, description="The note; empty clears it.")
+
+
+@command("note", NoteParams, UserDataResult, server=True, writes=True)
+def note(ctx: CommandContext, p: NoteParams) -> UserDataResult:
+    """Set or clear the note on a sound."""
+    text = p.note.strip()
+    return _update_user_data(ctx, [p.sound], lambda u: replace(u, note=text))
+
+
+# --- browse -------------------------------------------------------------------------------------
+
+BrowseSort = Literal[
+    "name_asc", "name_desc", "duration_asc", "duration_desc", "lufs_asc", "lufs_desc"
+]
+MAX_BROWSE = 1000
+
+
+class BrowseParams(FilterParams):
+    sort: BrowseSort = Field("name_asc", description="Order of the list.")
+    offset: int = Field(0, ge=0, description="Skip this many sounds (paging).")
+    limit: int = Field(
+        50, ge=1, le=MAX_BROWSE, description=f"At most this many, 1 to {MAX_BROWSE}."
+    )
+
+
+class BrowseItem(BaseModel):
+    file_id: str
+    path: str
+    filename: str
+    duration_s: float
+    format: str
+    sample_rate: int
+    channels: int
+    lufs_integrated: float | None
+    loop_score: float | None
+    tags_summary: str = Field(description="The most descriptive embedded tags on one line.")
+    favorite: bool
+    user_tags: list[str]
+    note: str
+
+
+class BrowseResult(BaseModel):
+    total: int = Field(description="How many sounds match the filters, before paging.")
+    offset: int
+    count: int
+    sounds: list[BrowseItem]
+
+
+@command("browse", BrowseParams, BrowseResult, server=True)
+def browse(ctx: CommandContext, p: BrowseParams) -> BrowseResult:
+    """List sounds by filters alone, without a query: favorites, a user tag, a root, a format."""
+    from .store import UserDataRecord
+
+    st = ctx.store
+    ids, total = st.browse_file_ids(
+        filters=p.to_filters(), sort=p.sort, offset=p.offset, limit=p.limit
+    )
+    rows = st.get_files_by_ids(ids)
+    users = st.get_user_data_map(ids)
+    items: list[BrowseItem] = []
+    for fid in ids:
+        row = rows.get(fid)
+        if row is None:
+            continue
+        user = users.get(fid, UserDataRecord(file_id=fid))
+        filename = Path(str(row["path"])).name
+        try:
+            tags = json.loads(str(row.get("tags_json") or "{}"))
+        except ValueError:
+            tags = {}
+        items.append(
+            BrowseItem(
+                file_id=fid,
+                path=str(row["path"]),
+                filename=filename,
+                duration_s=round(float(row.get("duration_s") or 0.0), 3),
+                format=str(row.get("format") or ""),
+                sample_rate=int(row.get("sample_rate") or 0),
+                channels=int(row.get("channels") or 0),
+                lufs_integrated=_opt_round(row.get("lufs_integrated"), 2),
+                loop_score=_opt_round(row.get("loop_score"), 3),
+                tags_summary=summarize_tags(tags, filename),
+                favorite=user.favorite,
+                user_tags=list(user.user_tags),
+                note=user.note,
+            )
+        )
+    return BrowseResult(total=total, offset=p.offset, count=len(items), sounds=items)
+
+
+# --- paths --------------------------------------------------------------------------------------
+
+
+class PathEntry(BaseModel):
+    file_id: str
+    path: str = Field(description="The path as indexed (forward slashes).")
+    native_path: str = Field(description="The same path in this system's form, for a shell.")
+    exists: bool = Field(description="Whether the file is on disk now.")
+
+
+class PathsResult(BaseModel):
+    count: int
+    paths: list[PathEntry]
+
+
+@command("paths", SoundsParams, PathsResult, server=True)
+def paths(ctx: CommandContext, p: SoundsParams) -> PathsResult:
+    """The files on disk behind sounds: native paths and whether each still exists."""
+    import os
+
+    from .scan import to_os_path
+
+    out: list[PathEntry] = []
+    for row in _resolve_sounds(ctx, p.sounds):
+        raw = str(row["path"])
+        native = os.path.normpath(raw)
+        out.append(
+            PathEntry(
+                file_id=str(row["file_id"]),
+                path=raw,
+                native_path=native,
+                exists=os.path.isfile(to_os_path(native)),
+            )
+        )
+    return PathsResult(count=len(out), paths=out)
+
+
+# --- status, roots and background indexing ------------------------------------------------------
+
+
+class RootEntry(BaseModel):
+    path: str
+    available: bool = Field(description="Whether the folder can be read now (a drive may be off).")
+
+
+class IndexStatus(BaseModel):
+    state: Literal["idle", "running", "error", "no_server"] = Field(
+        description=(
+            "The server's background indexer. no_server: no `featherfoley serve` runs for this "
+            "library, so nothing indexes in the background (an index run started from another "
+            "shell does not show here)."
+        )
+    )
+    error: str | None = Field(default=None, description="Why the last background run failed.")
+    scanned: int = 0
+    unchanged: int = 0
+    to_index: int = 0
+    indexed_ok: int = 0
+    errors: int = 0
+    marked_missing: int = 0
+    chunks: int = 0
+    elapsed_seconds: float = 0.0
+    files_per_min: float = 0.0
+    eta_seconds: float = 0.0
+
+
+class LibraryCounts(BaseModel):
+    total_files: int
+    ok_files: int
+    error_files: int
+    missing_files: int
+
+
+class StatusResult(BaseModel):
+    roots: list[RootEntry]
+    indexing: IndexStatus
+    files: LibraryCounts
+
+
+class StatusParams(BaseModel):
+    pass
+
+
+def _roots(ctx: CommandContext) -> list[RootEntry]:
+    from .scan import normalize_path, to_os_path
+
+    out: list[RootEntry] = []
+    for r in ctx.config.library.roots:
+        if str(r).strip():
+            norm = normalize_path(r)
+            out.append(RootEntry(path=norm, available=_is_dir(to_os_path(norm))))
+    return out
+
+
+def _is_dir(os_path: str) -> bool:
+    import os
+
+    return os.path.isdir(os_path)
+
+
+def _index_status(ctx: CommandContext) -> IndexStatus:
+    if ctx.indexer is None:
+        return IndexStatus(state="no_server")
+    s = ctx.indexer.get_status()
+    return IndexStatus(
+        state=s["state"],
+        error=s.get("error"),
+        scanned=s["scanned_count"],
+        unchanged=s["skipped_unchanged"],
+        to_index=s["to_index_count"],
+        indexed_ok=s["indexed_ok"],
+        errors=s["indexed_errors"],
+        marked_missing=s["marked_missing"],
+        chunks=s["total_chunks"],
+        elapsed_seconds=round(float(s["elapsed_seconds"]), 2),
+        files_per_min=round(float(s["files_per_min"]), 2),
+        eta_seconds=float(s["eta_seconds"]),
+    )
+
+
+def _status(ctx: CommandContext) -> StatusResult:
+    stats = ctx.store.get_library_stats()
+    return StatusResult(
+        roots=_roots(ctx),
+        indexing=_index_status(ctx),
+        files=LibraryCounts.model_validate(stats),
+    )
+
+
+@command("status", StatusParams, StatusResult, server=True)
+def status(ctx: CommandContext, p: StatusParams) -> StatusResult:
+    """Library roots, whether each is reachable, the background indexer's progress, file counts."""
+    return _status(ctx)
+
+
+class RootsResult(BaseModel):
+    roots: list[RootEntry] = Field(description="The library roots after the change.")
+    changed: bool = Field(description="False when the root was already there (add).")
+    removed_files: int = Field(
+        default=0, description="Indexed sounds dropped with the root (remove)."
+    )
+    indexing: IndexStatus
+    warnings: list[str] = Field(default_factory=list)
+
+
+class RootAddParams(BaseModel):
+    path: str = Field(min_length=1, description="An absolute folder path.")
+    index: bool = Field(
+        True,
+        description="Index it right away on the running server. Without a server nothing "
+        "indexes in the background: run `featherfoley index` afterwards.",
+    )
+
+
+def _same_root(a: str, b: str) -> bool:
+    from .scan import normalize_path
+
+    return normalize_path(a).lower().rstrip("/") == normalize_path(b).lower().rstrip("/")
+
+
+@command("roots_add", RootAddParams, RootsResult, server=True, writes=True)
+def roots_add(ctx: CommandContext, p: RootAddParams) -> RootsResult:
+    """Add a folder to the library roots and start indexing it."""
+    from .scan import normalize_path, to_os_path
+
+    norm = normalize_path(p.path.strip())
+    if not _is_dir(to_os_path(norm)):
+        raise CommandError("not_found", f"Folder not found: {norm}")
+    current = [r for r in ctx.config.library.roots if str(r).strip()]
+    changed = not any(_same_root(r, norm) for r in current)
+    if changed:
+        ctx.config.save_library_roots([*current, norm])
+    warnings: list[str] = []
+    if p.index and ctx.indexer is not None:
+        ctx.indexer.trigger_scan(reindex=False)
+    elif p.index:
+        warnings.append(
+            "Not indexed yet: no server runs for this library. Run `featherfoley index`."
+        )
+    return RootsResult(
+        roots=_roots(ctx), changed=changed, indexing=_index_status(ctx), warnings=warnings
+    )
+
+
+class RootRemoveParams(BaseModel):
+    path: str = Field(min_length=1, description="A configured library root.")
+    keep_files: bool = Field(
+        False, description="Keep its sounds in the index; by default they are dropped."
+    )
+
+
+@command("roots_remove", RootRemoveParams, RootsResult, server=True, writes=True)
+def roots_remove(ctx: CommandContext, p: RootRemoveParams) -> RootsResult:
+    """Remove a folder from the library roots and drop its sounds from the index."""
+    current = [r for r in ctx.config.library.roots if str(r).strip()]
+    keep = [r for r in current if not _same_root(r, p.path.strip())]
+    if len(keep) == len(current):
+        raise CommandError("not_found", f"Not a library root: {p.path}")
+    ctx.config.save_library_roots(keep)
+    removed = 0
+    if not p.keep_files:
+        removed = ctx.store.remove_root_files(p.path.strip(), keep_roots=keep)
+    return RootsResult(
+        roots=_roots(ctx), changed=True, removed_files=removed, indexing=_index_status(ctx)
+    )
+
+
+class RescanParams(BaseModel):
+    reindex: bool = Field(False, description="Re-index every file, not only new and changed ones.")
+
+
+@command("rescan", RescanParams, StatusResult, server=True, writes=True)
+def rescan(ctx: CommandContext, p: RescanParams) -> StatusResult:
+    """Start a background index run of every root on the running server."""
+    if ctx.indexer is None:
+        raise CommandError(
+            "backend_unavailable",
+            "Background indexing runs in `featherfoley serve`, and none runs for this library; "
+            "run `featherfoley index` instead.",
+        )
+    if not _roots(ctx):
+        raise CommandError("invalid_argument", "No library roots: add one first.")
+    ctx.indexer.trigger_scan(reindex=p.reindex)
+    return _status(ctx)
+
+
+# --- export -------------------------------------------------------------------------------------
+
+
+class ExportParams(SoundsParams):
+    destination: str = Field(
+        min_length=1,
+        description="A folder to copy the files into (created if needed), or with zip, the "
+        ".zip file to write (must not exist).",
+    )
+    zip: bool = Field(False, description="Write one .zip (stored, no compression) instead.")
+
+
+class ExportedFile(BaseModel):
+    file_id: str
+    source: str = Field(description="The original file.")
+    target: str = Field(description="The copy: a file path, or the name inside the zip.")
+
+
+class ExportResult(BaseModel):
+    destination: str
+    zip: bool
+    count: int
+    total_bytes: int
+    files: list[ExportedFile]
+
+
+def _unique_name(name: str, taken: set[str]) -> str:
+    stem, ext = Path(name).stem, Path(name).suffix
+    candidate, n = name, 2
+    while candidate.lower() in taken:
+        candidate = f"{stem} ({n}){ext}"
+        n += 1
+    taken.add(candidate.lower())
+    return candidate
+
+
+@command("export", ExportParams, ExportResult)
+def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
+    """Copy the original files of sounds into a folder or one zip, never overwriting a file."""
+    import os
+    import shutil
+    import zipfile
+
+    from .scan import to_os_path
+
+    rows = _resolve_sounds(ctx, p.sounds)
+    sources = [(str(r["file_id"]), os.path.normpath(str(r["path"]))) for r in rows]
+    gone = [src for _, src in sources if not os.path.isfile(to_os_path(src))]
+    if gone:
+        more = f" and {len(gone) - 5} more" if len(gone) > 5 else ""
+        raise CommandError("not_found", f"Not on disk: {', '.join(gone[:5])}{more}")
+
+    dest = os.path.abspath(p.destination)
+    files: list[ExportedFile] = []
+    total = 0
+    if p.zip:
+        if Path(dest).suffix.lower() != ".zip":
+            raise CommandError("invalid_argument", f"A zip destination ends in .zip: {dest}")
+        if os.path.exists(to_os_path(dest)):
+            raise CommandError("invalid_argument", f"Already exists, not overwritten: {dest}")
+        os.makedirs(to_os_path(os.path.dirname(dest)), exist_ok=True)
+        partial = dest + ".partial"
+        taken: set[str] = set()
+        try:
+            with zipfile.ZipFile(to_os_path(partial), "w", zipfile.ZIP_STORED) as zf:
+                for fid, src in sources:
+                    arc = _unique_name(Path(src).name, taken)
+                    zf.write(to_os_path(src), arcname=arc)
+                    total += os.path.getsize(to_os_path(src))
+                    files.append(ExportedFile(file_id=fid, source=src, target=arc))
+            os.replace(to_os_path(partial), to_os_path(dest))
+        except BaseException:
+            with suppress(OSError):
+                os.remove(to_os_path(partial))
+            raise
+    else:
+        if os.path.exists(to_os_path(dest)) and not os.path.isdir(to_os_path(dest)):
+            raise CommandError("invalid_argument", f"Not a folder: {dest}")
+        os.makedirs(to_os_path(dest), exist_ok=True)
+        taken = {n.lower() for n in os.listdir(to_os_path(dest))}
+        try:
+            for fid, src in sources:
+                target = os.path.join(dest, _unique_name(Path(src).name, taken))
+                files.append(ExportedFile(file_id=fid, source=src, target=target))
+                shutil.copy2(to_os_path(src), to_os_path(target))
+                total += os.path.getsize(to_os_path(target))
+        except BaseException as exc:
+            # All or nothing, also on Ctrl+C: take back the copies this run made (a file that
+            # was there before is never a target, so nothing else is removed).
+            for f in files:
+                with suppress(OSError):
+                    os.remove(to_os_path(f.target))
+            if isinstance(exc, OSError):
+                raise CommandError("failed", f"Export stopped, nothing was kept: {exc}") from exc
+            raise
+    return ExportResult(
+        destination=dest, zip=p.zip, count=len(files), total_bytes=total, files=files
+    )

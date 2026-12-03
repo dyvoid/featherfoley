@@ -650,6 +650,36 @@ class SfxStore:
             return None
         return ids
 
+    def update_user_data(
+        self,
+        file_ids: Sequence[str],
+        change: Callable[[UserDataRecord], UserDataRecord],
+    ) -> list[UserDataRecord]:
+        """Apply `change` to the user data of each file in one write. The read and the write
+        share the write lock, so a concurrent save in this process cannot be lost in between
+        (`set_user_data` takes whole values from a caller that may hold stale ones)."""
+        ids = list(dict.fromkeys(file_ids))
+        if not ids:
+            return []
+        with self._write_lock:
+            self.ensure_user_data_table()
+            tbl = self.db.open_table("user_data")
+            current = self.get_user_data_map(ids)
+            updated = [change(current.get(fid, UserDataRecord(file_id=fid))) for fid in ids]
+            self._delete_by_file_ids(tbl, ids)
+            tbl.add(
+                [
+                    {
+                        "file_id": u.file_id,
+                        "favorite": u.favorite,
+                        "user_tags": u.user_tags,
+                        "note": u.note,
+                    }
+                    for u in updated
+                ]
+            )
+        return updated
+
     def browse_file_ids(
         self,
         filters: SearchFilters | None = None,

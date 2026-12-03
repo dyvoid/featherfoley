@@ -563,7 +563,7 @@ def create_app(
         if cmd is None or not cmd.server:
             err = CommandError("usage", f"The server does not run '{name}'")
             return JSONResponse(status_code=404, content=err.to_dict())
-        ctx = CommandContext(config=cfg, store=st, engine=engine)
+        ctx = CommandContext(config=cfg, store=st, engine=engine, indexer=index_mgr)
         try:
             result = run_command(name, ctx, params)
         except CommandError as exc:

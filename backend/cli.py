@@ -35,20 +35,29 @@ from typer._click import exceptions as click_exc
 from .commands import (
     COMMANDS,
     EXIT_CODES,
+    BrowseResult,
+    Command,
     CommandContext,
     CommandError,
     CompactHit,
     EvalResult,
+    ExportResult,
     IndexResult,
+    IndexStatus,
+    PathsResult,
+    RootEntry,
+    RootsResult,
     SearchResult,
     SimilarResult,
     SoundDetail,
     StatsResult,
+    StatusResult,
+    UserDataResult,
     run_command,
 )
 from .config import Config, load_config
 from .search_types import SearchMode
-from .server_client import ServerUnavailable, call_server, probe_server
+from .server_client import ServerUnavailable, call_server, probe_server, server_url
 
 app = typer.Typer(
     name="featherfoley",
@@ -124,16 +133,19 @@ def _context(config_file: Path | None) -> CommandContext:
 
 def _run(name: str, params: dict[str, Any], ctx: CommandContext, server: bool | None) -> Any:
     """Run on a running local server when the command allows it, else in this process.
-    `server`: None tries the server first, True requires it, False never uses it."""
+    `server`: None tries the server first, True requires it, False never uses it.
+    Library writes follow their own rule (`_run_write`)."""
     cmd = COMMANDS[name]
+    if cmd.writes:
+        return _run_write(cmd, params, ctx, server)
     if cmd.server and server is not False:
         try:
-            url = probe_server(ctx.config)
+            url = probe_server(ctx.config, check_model=cmd.uses_model)
             payload = call_server(url, name, params)
         except ServerUnavailable as exc:
             if server:
                 raise CommandError("backend_unavailable", f"Server required, but {exc}.") from exc
-            if not str(exc).startswith("no server"):
+            if exc.kind != "none":
                 _log(f"Running in-process: {exc}.")
         else:
             _log(f"Answered by the server at {url}.")
@@ -152,18 +164,86 @@ def _run(name: str, params: dict[str, Any], ctx: CommandContext, server: bool | 
     return run_command(name, ctx, params), "in-process"
 
 
+def _library_server(config: Config) -> str | None:
+    """The URL of the server that serves this library (whatever its model), or None when none
+    does. A server that answers but cannot take commands may serve it: that is an error, since
+    writing next to it could conflict with its own writes."""
+    try:
+        return probe_server(config, check_model=False)
+    except ServerUnavailable as exc:
+        if exc.kind != "unusable":
+            return None
+        raise CommandError(
+            "backend_unavailable",
+            f"Cannot change the library: {exc}. Library changes go through the server serving "
+            "it, so they cannot conflict with its own writes; restart the server, or stop it.",
+        ) from exc
+
+
+def _run_write(
+    cmd: Command[Any, Any], params: dict[str, Any], ctx: CommandContext, server: bool | None
+) -> Any:
+    """A library has one writer: the server serving it when one runs (its store lock orders the
+    CLI's writes with its background indexer and the web UI), else this process."""
+    if server and not cmd.server:
+        raise CommandError("usage", f"'{cmd.name}' always runs in-process.")
+    url = _library_server(ctx.config)
+    if url is None:
+        if server:
+            raise CommandError(
+                "backend_unavailable",
+                f"Server required, but none serves this library at {server_url(ctx.config)}.",
+            )
+        return run_command(cmd.name, ctx, params), "in-process"
+    if not cmd.server:
+        raise CommandError(
+            "failed",
+            f"The server at {url} serves this library, and '{cmd.name}' here would write the "
+            "index next to it. Index on the server with `featherfoley rescan`, or stop it first.",
+        )
+    if server is False:
+        raise CommandError(
+            "usage",
+            f"The server at {url} serves this library, so changes to it go through the server. "
+            "Leave out --in-process, or stop the server.",
+        )
+    try:
+        payload = call_server(url, cmd.name, params)
+    except ServerUnavailable as exc:
+        raise CommandError(
+            "backend_unavailable",
+            f"The server did not confirm the change: {exc}. It may have been made; check with "
+            "`featherfoley status` or `featherfoley detail`.",
+        ) from exc
+    _log(f"Done by the server at {url}.")
+    try:
+        return cmd.result.model_validate(payload), "server"
+    except ValidationError as exc:
+        raise CommandError(
+            "backend_unavailable",
+            "The server made the change, but its answer does not match this version of the "
+            "CLI; restart the server.",
+        ) from exc
+
+
 def _execute(
     name: str,
-    params: dict[str, Any],
+    params: dict[str, Any] | Callable[[], dict[str, Any]],
     json_flag: bool | None,
     config_file: Path | None,
     render: Callable[[Any], None],
     server: bool | None = False,
+    then: Callable[[Any, str, CommandContext], tuple[Any, str]] | None = None,
 ) -> None:
-    """Run command `name` and print its result, or its error with the contract's exit code."""
+    """Run command `name` and print its result, or its error with the contract's exit code.
+    `params` may be a function, for input that can fail as a command error (stdin).
+    `then` may follow up on the result (e.g. wait for a background run) and replace it."""
     json_mode = _json_mode(json_flag)
     try:
-        result, execution = _run(name, params, _context(config_file), server)
+        ctx = _context(config_file)
+        result, execution = _run(name, params() if callable(params) else params, ctx, server)
+        if then is not None:
+            result, execution = then(result, execution, ctx)
     except CommandError as exc:
         _emit_error(exc, json_mode)
         raise typer.Exit(code=exc.exit_code) from exc
@@ -205,6 +285,24 @@ Detail = Annotated[
     bool,
     typer.Option("--detail", help="Every stored field and the full tag set per result."),
 ]
+MinDur = Annotated[float | None, typer.Option("--min-dur", help="Minimum seconds.")]
+MaxDur = Annotated[float | None, typer.Option("--max-dur", help="Maximum seconds.")]
+FormatFilter = Annotated[
+    str | None, typer.Option("--format", help="Only this format (wav, flac, ...).")
+]
+RootFilter = Annotated[
+    str | None, typer.Option("--root", help="Only files under this library root.")
+]
+Favorites = Annotated[bool, typer.Option("--favorites", help="Only favorites.")]
+UserTag = Annotated[str | None, typer.Option("--user-tag", help="Only sounds with this user tag.")]
+MinLoop = Annotated[float | None, typer.Option("--min-loop", help="Minimum loop score (0 to 1).")]
+Sounds = Annotated[
+    list[str],
+    typer.Argument(
+        help="Sounds by file_id or indexed path; '-' reads them from stdin, one per line.",
+        show_default=False,
+    ),
+]
 
 
 # --- Commands -----------------------------------------------------------------------------------
@@ -233,8 +331,8 @@ def cmd_search(
         SearchMode,
         typer.Option("--mode", "-m", help="hybrid, audio_only or keyword_only."),
     ] = "hybrid",
-    min_dur: Annotated[float | None, typer.Option("--min-dur", help="Minimum seconds.")] = None,
-    max_dur: Annotated[float | None, typer.Option("--max-dur", help="Maximum seconds.")] = None,
+    min_dur: MinDur = None,
+    max_dur: MaxDur = None,
     min_lufs: Annotated[float | None, typer.Option("--min-lufs", help="Minimum LUFS.")] = None,
     max_lufs: Annotated[float | None, typer.Option("--max-lufs", help="Maximum LUFS.")] = None,
     sample_rate: Annotated[
@@ -243,19 +341,11 @@ def cmd_search(
     channels: Annotated[
         int | None, typer.Option("--channels", help="Only this channel count.")
     ] = None,
-    format_filter: Annotated[
-        str | None, typer.Option("--format", help="Only this format (wav, flac, ...).")
-    ] = None,
-    root_filter: Annotated[
-        str | None, typer.Option("--root", help="Only files under this library root.")
-    ] = None,
-    favorites: Annotated[bool, typer.Option("--favorites", help="Only favorites.")] = False,
-    user_tag: Annotated[
-        str | None, typer.Option("--user-tag", help="Only sounds with this user tag.")
-    ] = None,
-    min_loop: Annotated[
-        float | None, typer.Option("--min-loop", help="Minimum loop score (0 to 1).")
-    ] = None,
+    format_filter: FormatFilter = None,
+    root_filter: RootFilter = None,
+    favorites: Favorites = False,
+    user_tag: UserTag = None,
+    min_loop: MinLoop = None,
     detail: Detail = False,
     as_json: JsonFlag = None,
     server: ServerFlag = None,
@@ -531,6 +621,12 @@ def cmd_serve(
         raise typer.Exit(code=exc.exit_code) from exc
     bind_host = host or cfg.server.host
     bind_port = port or cfg.server.port
+    if bind_port != cfg.server.port:
+        err_console.print(
+            f"[yellow]Warning:[/yellow] the CLI looks for a server on the config's port "
+            f"({cfg.server.port}) only; on {bind_port} it will not use this one, and library "
+            "changes from the CLI will be written next to it instead of through it."
+        )
 
     if mcp_only:
         run_mcp_server(transport=mcp_transport, host=bind_host, port=bind_port, config=cfg)
@@ -544,6 +640,386 @@ def cmd_serve(
         f"[bold green]Starting FeatherFoley server on http://{bind_host}:{bind_port}[/bold green]"
     )
     uvicorn.run(fastapi_app, host=bind_host, port=bind_port, log_level="info")
+
+
+# --- Library commands (CLI3) --------------------------------------------------------------------
+
+
+def _sound_refs(values: list[str]) -> list[str]:
+    """The sounds as given, with '-' replaced by stdin's lines and relative paths made absolute."""
+    refs: list[str] = []
+    for v in values:
+        if v == "-":
+            refs += [line.strip() for line in _read_stdin().splitlines() if line.strip()]
+        else:
+            refs.append(v)
+    return [_absolute_reference(r) for r in refs]
+
+
+def _read_stdin() -> str:
+    """stdin as UTF-8 whatever the console code page, without the BOM Windows PowerShell 5.1
+    puts in front of what it pipes into a program."""
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is None:
+        return sys.stdin.read().lstrip("﻿")
+    try:
+        return bytes(buffer.read()).decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise CommandError("invalid_argument", "stdin is not UTF-8 text.") from exc
+
+
+def _render_user_data(res: UserDataResult) -> None:
+    table = Table(title=f"Updated {res.count} sound(s)")
+    table.add_column("File", style="bold white")
+    table.add_column("Fav", justify="center")
+    table.add_column("User tags")
+    table.add_column("Note")
+    for e in res.sounds:
+        table.add_row(
+            escape(Path(e.path).name),
+            "*" if e.favorite else "",
+            escape(", ".join(e.user_tags)),
+            escape(e.note),
+        )
+    console.print(table)
+
+
+@app.command("favorite")
+def cmd_favorite(
+    sounds: Sounds,
+    off: Annotated[bool, typer.Option("--off", help="Unmark them instead.")] = False,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Mark sounds as favorites (or unmark them with --off)."""
+    _execute(
+        "favorite",
+        lambda: {"sounds": _sound_refs(sounds), "favorite": not off},
+        as_json,
+        config_file,
+        _render_user_data,
+        server=server,
+    )
+
+
+@app.command("tag")
+def cmd_tag(
+    sounds: Sounds,
+    add: Annotated[
+        list[str] | None, typer.Option("--add", "-a", help="A user tag to add (repeatable).")
+    ] = None,
+    remove: Annotated[
+        list[str] | None,
+        typer.Option("--remove", "-r", help="A user tag to remove (repeatable)."),
+    ] = None,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Add or remove user tags on sounds."""
+    _execute(
+        "tag",
+        lambda: {"sounds": _sound_refs(sounds), "add": add or [], "remove": remove or []},
+        as_json,
+        config_file,
+        _render_user_data,
+        server=server,
+    )
+
+
+@app.command("note")
+def cmd_note(
+    sound: Annotated[
+        str, typer.Argument(help="A file_id or an indexed file path.", show_default=False)
+    ],
+    text: Annotated[
+        str, typer.Argument(help="The note; an empty string clears it.", show_default=False)
+    ],
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Set or clear the note on a sound."""
+    _execute(
+        "note",
+        {"sound": _absolute_reference(sound), "note": text},
+        as_json,
+        config_file,
+        _render_user_data,
+        server=server,
+    )
+
+
+@app.command("browse")
+def cmd_browse(
+    favorites: Favorites = False,
+    user_tag: UserTag = None,
+    root_filter: RootFilter = None,
+    format_filter: FormatFilter = None,
+    min_dur: MinDur = None,
+    max_dur: MaxDur = None,
+    min_loop: MinLoop = None,
+    sort: Annotated[
+        str,
+        typer.Option(
+            "--sort",
+            help="name_asc, name_desc, duration_asc, duration_desc, lufs_asc or lufs_desc.",
+        ),
+    ] = "name_asc",
+    offset: Annotated[int, typer.Option("--offset", help="Skip this many (paging).")] = 0,
+    limit: Annotated[int, typer.Option("--limit", "-n", help="At most this many.")] = 50,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """List sounds by filters alone, without a query (favorites, a user tag, a root...)."""
+
+    def render(res: BrowseResult) -> None:
+        if not res.sounds:
+            console.print("[yellow]No sounds[/yellow] match.")
+            return
+        table = Table(title=f"{res.offset + 1}-{res.offset + res.count} of {res.total}")
+        table.add_column("File", style="bold white")
+        table.add_column("Dur (s)", justify="right")
+        table.add_column("LUFS", justify="right")
+        table.add_column("User tags")
+        table.add_column("Path", style="dim")
+        for b in res.sounds:
+            table.add_row(
+                escape(("* " if b.favorite else "") + b.filename),
+                f"{b.duration_s:.2f}",
+                _fmt(b.lufs_integrated, "{:.1f}"),
+                escape(", ".join(b.user_tags)),
+                escape(b.path),
+            )
+        console.print(table)
+
+    _execute(
+        "browse",
+        {
+            "favorites_only": favorites,
+            "user_tag": user_tag,
+            "root": root_filter,
+            "format": format_filter,
+            "min_duration": min_dur,
+            "max_duration": max_dur,
+            "min_loop_score": min_loop,
+            "sort": sort,
+            "offset": offset,
+            "limit": limit,
+        },
+        as_json,
+        config_file,
+        render,
+        server=server,
+    )
+
+
+@app.command("paths")
+def cmd_paths(
+    sounds: Sounds,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """The files on disk behind sounds (one native path per line on a terminal)."""
+
+    def render(res: PathsResult) -> None:
+        for e in res.paths:
+            line = e.native_path if e.exists else f"{e.native_path}  (not on disk)"
+            console.print(escape(line), highlight=False, soft_wrap=True)
+
+    _execute(
+        "paths",
+        lambda: {"sounds": _sound_refs(sounds)},
+        as_json,
+        config_file,
+        render,
+        server=server,
+    )
+
+
+@app.command("export")
+def cmd_export(
+    sounds: Sounds,
+    to: Annotated[
+        Path | None,
+        typer.Option("--to", help="Copy the original files into this folder (created if needed)."),
+    ] = None,
+    zip_file: Annotated[
+        Path | None, typer.Option("--zip", help="Write them into this new .zip file instead.")
+    ] = None,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Copy the original files of sounds into a folder or a zip; existing files are kept."""
+    if (to is None) == (zip_file is None):
+        raise click_exc.UsageError("Give exactly one of --to FOLDER or --zip FILE.")
+
+    def render(res: ExportResult) -> None:
+        console.print(
+            f"[bold green]Exported {res.count} file(s)[/bold green] "
+            f"({res.total_bytes / (1024 * 1024):.1f} MB) to {escape(res.destination)}"
+        )
+
+    dest = to if to is not None else zip_file
+    _execute(
+        "export",
+        lambda: {
+            "sounds": _sound_refs(sounds),
+            "destination": str(dest),
+            "zip": zip_file is not None,
+        },
+        as_json,
+        config_file,
+        render,
+    )
+
+
+def _render_roots(roots: list[RootEntry]) -> None:
+    if not roots:
+        console.print("[yellow]No library roots.[/yellow]")
+    for r in roots:
+        state = "" if r.available else "  [yellow](not reachable)[/yellow]"
+        console.print(f"{escape(r.path)}{state}", highlight=False, soft_wrap=True)
+
+
+def _render_indexing(ix: IndexStatus) -> None:
+    if ix.state == "no_server":
+        console.print("Indexer: no server runs, so nothing indexes in the background.")
+    elif ix.state == "running":
+        done = ix.indexed_ok + ix.errors
+        console.print(
+            f"Indexer: [cyan]running[/cyan], {done}/{ix.to_index} files "
+            f"({ix.files_per_min:.1f} files/min, ETA {ix.eta_seconds:.0f} s)"
+        )
+    elif ix.state == "error":
+        console.print(f"Indexer: [red]failed[/red]: {escape(ix.error or '')}")
+    else:
+        console.print("Indexer: idle")
+
+
+def _render_status(res: StatusResult) -> None:
+    _render_roots(res.roots)
+    _render_indexing(res.indexing)
+    f = res.files
+    console.print(
+        f"Files: {f.total_files} ({f.ok_files} ok, {f.error_files} errors, "
+        f"{f.missing_files} missing)"
+    )
+
+
+@app.command("status")
+def cmd_status(
+    as_json: JsonFlag = None, server: ServerFlag = None, config_file: ConfigFile = None
+) -> None:
+    """Library roots, the background indexer's progress and file counts."""
+    _execute("status", {}, as_json, config_file, _render_status, server=server)
+
+
+#: How often `rescan --wait` asks the server for progress.
+RESCAN_POLL_S = 2.0
+
+
+def _wait_for_index(result: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
+    """Follow a background index run on the server until it ends, progress to stderr."""
+    import time
+
+    last = ""
+    while result.indexing.state == "running":
+        ix = result.indexing
+        line = f"[{ix.indexed_ok + ix.errors}/{ix.to_index}] {ix.files_per_min:.1f} files/min"
+        if line != last:
+            _log(line)
+            last = line
+        time.sleep(RESCAN_POLL_S)
+        result, execution = _run("status", {}, ctx, True)
+    if result.indexing.state == "error":
+        raise CommandError("failed", f"The index run failed: {result.indexing.error}")
+    return result, execution
+
+
+@app.command("rescan")
+def cmd_rescan(
+    reindex: Annotated[
+        bool, typer.Option("--reindex", help="Re-index every file, not only new and changed.")
+    ] = False,
+    wait: Annotated[
+        bool, typer.Option("--wait", help="Wait for the run to end, progress on stderr.")
+    ] = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Index every root in the background on the running server (`index` runs in this shell)."""
+    _execute(
+        "rescan",
+        {"reindex": reindex},
+        as_json,
+        config_file,
+        _render_status,
+        server=None,
+        then=_wait_for_index if wait else None,
+    )
+
+
+roots_app = typer.Typer(help="List, add and remove library roots.", no_args_is_help=True)
+app.add_typer(roots_app, name="roots")
+
+
+@roots_app.command("list")
+def cmd_roots_list(
+    as_json: JsonFlag = None, server: ServerFlag = None, config_file: ConfigFile = None
+) -> None:
+    """The library roots and whether each is reachable."""
+    _execute("status", {}, as_json, config_file, lambda r: _render_roots(r.roots), server=server)
+
+
+def _render_roots_result(res: RootsResult) -> None:
+    _render_roots(res.roots)
+    if res.removed_files:
+        console.print(f"Dropped {res.removed_files} sound(s) from the index.")
+    _render_indexing(res.indexing)
+
+
+@roots_app.command("add")
+def cmd_roots_add(
+    path: Annotated[Path, typer.Argument(help="The folder to add.", show_default=False)],
+    no_index: Annotated[bool, typer.Option("--no-index", help="Do not start indexing it.")] = False,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Add a folder to the library and index it (on the running server)."""
+    _execute(
+        "roots_add",
+        {"path": os.path.abspath(path), "index": not no_index},
+        as_json,
+        config_file,
+        _render_roots_result,
+        server=server,
+    )
+
+
+@roots_app.command("remove")
+def cmd_roots_remove(
+    path: Annotated[str, typer.Argument(help="A configured root.", show_default=False)],
+    keep_files: Annotated[
+        bool, typer.Option("--keep-files", help="Keep its sounds in the index.")
+    ] = False,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Remove a folder from the library and drop its sounds from the index."""
+    _execute(
+        "roots_remove",
+        {"path": os.path.abspath(path), "keep_files": keep_files},
+        as_json,
+        config_file,
+        _render_roots_result,
+        server=server,
+    )
 
 
 _FILE_ID = re.compile(r"[0-9a-f]{24}")

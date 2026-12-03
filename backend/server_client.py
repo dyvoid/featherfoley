@@ -19,7 +19,7 @@ import os
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .commands import EXIT_CODES, CommandError
 from .config import Config
@@ -32,8 +32,21 @@ HEALTH_TIMEOUT_S = 0.5
 COMMAND_TIMEOUT_S = 180.0
 
 
+ServerProblem = Literal["none", "foreign", "other_library", "other_model", "unusable"]
+
+
 class ServerUnavailable(Exception):
-    """No suitable server answered; the reason says why (shown when falling back)."""
+    """No suitable server answered; the message says why (shown when falling back).
+
+    `kind` tells a library write whether running in-process is safe: it is when nothing listens
+    ("none"), when the port belongs to something else ("foreign") and when the server serves
+    another library. It is not for "unusable": a FeatherFoley server answered but cannot take
+    the command (an older version of the app, a broken answer), and it may serve this library.
+    "other_model" only arises when the probe checks the model."""
+
+    def __init__(self, message: str, kind: ServerProblem) -> None:
+        super().__init__(message)
+        self.kind: ServerProblem = kind
 
 
 def server_url(config: Config) -> str:
@@ -53,24 +66,30 @@ def _same_path(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
-def probe_server(config: Config) -> str:
-    """The base URL of a running server for this config's library, or ServerUnavailable."""
+def probe_server(config: Config, *, check_model: bool = True) -> str:
+    """The base URL of a running server for this config's library, or ServerUnavailable.
+    `check_model=False` accepts a server with another embedding model: library writes (roots,
+    favorites, tags) do not use the model, and they must go to the server that owns the index."""
     url = server_url(config)
     try:
         with _opener().open(f"{url}/api/health", timeout=HEALTH_TIMEOUT_S) as resp:
             health = json.loads(resp.read().decode("utf-8"))
     except (OSError, ValueError) as exc:
-        raise ServerUnavailable(f"no server at {url}") from exc
+        raise ServerUnavailable(f"no server at {url}", "none") from exc
     if not isinstance(health, dict) or health.get("status") != "ok":
-        raise ServerUnavailable(f"{url} is not a FeatherFoley server")
+        raise ServerUnavailable(f"{url} is not a FeatherFoley server", "foreign")
     db = health.get("database_path")
     if not isinstance(db, str):
-        raise ServerUnavailable(f"the server at {url} is too old to run commands")
+        raise ServerUnavailable(f"the server at {url} is too old to run commands", "unusable")
     if not _same_path(db, str(Path(config.db_dir))):
-        raise ServerUnavailable(f"the server at {url} serves another library ({db})")
+        raise ServerUnavailable(
+            f"the server at {url} serves another library ({db})", "other_library"
+        )
     model = health.get("embedding_model")
-    if model != config.embedding.model_id:
-        raise ServerUnavailable(f"the server at {url} is configured for another model ({model})")
+    if check_model and model != config.embedding.model_id:
+        raise ServerUnavailable(
+            f"the server at {url} is configured for another model ({model})", "other_model"
+        )
     return url
 
 
@@ -88,9 +107,18 @@ def call_server(url: str, name: str, params: dict[str, Any]) -> dict[str, Any]:
             payload = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         err = _command_error(exc)
+        if err is not None and exc.code == 404 and err.code == "usage":
+            # The server's app version has no such command: it predates this CLI.
+            raise ServerUnavailable(
+                f"the server at {url} does not have '{name}' (it runs an older version of the "
+                "app); restart it",
+                "unusable",
+            ) from exc
         if err is not None:
             raise err from exc
-        raise ServerUnavailable(f"the server refused the command (HTTP {exc.code})") from exc
+        raise ServerUnavailable(
+            f"the server refused the command (HTTP {exc.code})", "unusable"
+        ) from exc
     except TimeoutError as exc:
         # The server took the command and is still working on it: running it again here would
         # double the wait, so this is an error rather than a fallback.
@@ -100,9 +128,9 @@ def call_server(url: str, name: str, params: dict[str, Any]) -> dict[str, Any]:
             "retry, or pass --in-process.",
         ) from exc
     except (OSError, ValueError) as exc:
-        raise ServerUnavailable(f"the server did not answer ({exc})") from exc
+        raise ServerUnavailable(f"the server did not answer ({exc})", "unusable") from exc
     if not isinstance(payload, dict):
-        raise ServerUnavailable("the server sent an unexpected answer")
+        raise ServerUnavailable("the server sent an unexpected answer", "unusable")
     return payload
 
 

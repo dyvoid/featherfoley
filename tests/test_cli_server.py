@@ -274,9 +274,11 @@ def test_a_server_with_another_model_is_not_used(
         library["cfg_path"].read_text(encoding="utf-8").replace("test/fake-clap", "other/model"),
         encoding="utf-8",
     )
-    res = run("stats", "--server", config=other)
+    res = run("search", "wind", "--server", config=other)
     assert res.exit_code == 5
     assert "another model" in res.stderr
+    # Commands that don't embed a query only need the same library.
+    assert json.loads(run("stats", "--server", config=other).stdout)["execution"] == "server"
 
 
 def test_a_server_that_takes_the_command_but_never_answers_is_an_error(
