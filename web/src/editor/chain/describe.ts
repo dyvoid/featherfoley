@@ -67,8 +67,7 @@ export function summarizeModule(m: ChainModule, def: ModuleDef | undefined): str
     case "gate":
       return `Gate: threshold ${num(m, "threshold_db").toFixed(1)} dB, ${num(m, "ratio").toFixed(1)}:1, range ${num(m, "range_db").toFixed(1)} dB`;
     case "de_esser": {
-      const removed = m.params.listen_removed === true ? " (only what it removes)" : "";
-      return `De-esser: above ${Math.round(num(m, "frequency_hz"))} Hz, intensity ${num(m, "intensity_pct").toFixed(0)}%, at most ${num(m, "max_reduction_db").toFixed(1)} dB${removed}`;
+      return `De-esser: above ${Math.round(num(m, "frequency_hz"))} Hz, intensity ${num(m, "intensity_pct").toFixed(0)}%, at most ${num(m, "max_reduction_db").toFixed(1)} dB`;
     }
     default:
       return label;

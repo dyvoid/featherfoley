@@ -775,7 +775,7 @@ test.describe("De-esser card", () => {
   // A steady 7 kHz tone at -12 dBFS: something for the de-esser to catch.
   test.use({ apiOptions: { audioFreqHz: 7000 } });
 
-  test("P13 its controls speak Hz, % and dB, with no monitoring switch on the card", async ({ app }) => {
+  test("P13 its controls speak Hz, % and dB", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "De-esser");
     const card = moduleCard(app, "De-esser");
@@ -783,7 +783,6 @@ test.describe("De-esser card", () => {
     await expect(knob("Frequency")).toContainText("3.00k Hz");
     await expect(knob("Intensity")).toContainText("50 %");
     await expect(knob("Max reduction")).toContainText("12.0 dB");
-    await expect(card.getByRole("switch", { name: "Listen to removed" })).toHaveCount(0);
   });
 
   test("P13 the split and the reduction follow the knobs at once, before any render", async ({ app }) => {

@@ -246,12 +246,6 @@ class DeEsserParams(Params):
         " below it is left alone. At low sample rates the highest settings are out of reach and"
         " the highest one possible is used.",
     )
-    listen_removed: bool = Field(
-        default=False,
-        title="Listen to removed",
-        description="Play only what the de-esser takes out, to hear whether it catches the"
-        " right sounds. Turn it off for the processed sound.",
-    )
 
 
 def deess_frequency_option(frequency_hz: float, sample_rate: int) -> tuple[float, float]:
@@ -289,7 +283,7 @@ def deesser_graph(p: DeEsserParams, sample_rate: int) -> str:
         "i": _opt(deess_intensity_option(p.intensity_pct, sample_rate), 0.0, 1.0),
         "m": _opt(1.0 - p.max_reduction_db / _DEESS_MAX_REDUCTION_DB, 0.0, 1.0),
         "f": _opt(f, 0.0, 1.0),
-        "s": "e" if p.listen_removed else "o",
+        "s": "o",
     }
     graph = "deesser=" + ":".join(f"{k}={v}" for k, v in opts.items())
     if sample_rate == DEESS_REF_RATE:

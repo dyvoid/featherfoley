@@ -305,14 +305,6 @@ def test_deesser_neutral_settings_are_identity(params: dict[str, Any]) -> None:
     assert np.allclose(y, x, atol=1e-5)
 
 
-def test_deesser_listen_to_removed_is_the_difference() -> None:
-    x = _sibilant(SR)
-    out = _render_module("de_esser", x, intensity_pct=80)
-    removed = _render_module("de_esser", x, intensity_pct=80, listen_removed=True)
-    assert np.allclose(out + removed, x, atol=1e-5)
-    assert float(np.abs(removed).max()) > 0.01
-
-
 def test_deesser_frequency_maps_hz_to_the_measured_table() -> None:
     f_lo, h_lo = DEESS_FREQ_TABLE[5]
     assert deess_frequency_option(h_lo, 44100) == pytest.approx((f_lo, h_lo))
@@ -389,7 +381,7 @@ def test_deesser_card_port_uses_the_same_table_and_constants() -> None:
         {"max_reduction_db": 49.0},
         {"frequency_hz": 400.0},
         {"frequency_hz": 9000.0},
-        {"listen_removed": "maybe"},
+        {"listen_removed": True},
         {"i": 0.5},
     ],
 )

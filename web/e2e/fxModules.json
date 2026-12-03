@@ -607,12 +607,6 @@
             "title": "Frequency",
             "type": "number",
             "unit": "Hz"
-          },
-          "listen_removed": {
-            "default": false,
-            "description": "Play only what the de-esser takes out, to hear whether it catches the right sounds. Turn it off for the processed sound.",
-            "title": "Listen to removed",
-            "type": "boolean"
           }
         },
         "title": "De-esser",
