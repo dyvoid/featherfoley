@@ -49,8 +49,10 @@ import { detectSilenceTrimMs, measureSignalStats, SignalStats } from "./audio/le
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
 import { CompressorCard } from "./chain/cards/CompressorCard";
 import type { DynamicsLive } from "./chain/cards/DynamicsParts";
+import { GateCard } from "./chain/cards/GateCard";
 import { compressorSettings, compressorTrace } from "./chain/compressor";
 import { useDynamicsTrace, type TraceFn } from "./chain/dynamics";
+import { gateSettings, gateTrace } from "./chain/gate";
 import { summarizeChain } from "./chain/describe";
 import { eqParamsFromSpec, eqSpecFromParams } from "./chain/eqParams";
 import {
@@ -175,6 +177,7 @@ const DYNAMICS: Readonly<
   Record<string, { settings: (m: ChainModule) => unknown; trace: TraceFn<unknown>; waveRangeDb: number }>
 > = {
   compressor: { settings: compressorSettings, trace: compressorTrace as TraceFn<unknown>, waveRangeDb: 24 },
+  gate: { settings: gateSettings, trace: gateTrace as TraceFn<unknown>, waveRangeDb: 80 },
 };
 const NO_TRACE: TraceFn<unknown> = () => {
   throw new Error("no dynamics module is viewed");
@@ -3322,7 +3325,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       inputSeconds: (cropEndSamples - cropStartSamples) / Math.max(1, sampleRate),
       live,
     };
-    return <CompressorCard {...props} />;
+    return m.type === "gate" ? <GateCard {...props} /> : <CompressorCard {...props} />;
   };
 
   /** The EQ module's card body: the graph and band editor, on that module's parameters. */

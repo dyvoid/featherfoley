@@ -300,6 +300,124 @@ def _deesser(x: dsp.Audio, sr: int, p: DeEsserParams) -> Processed:
     return Processed(run_filter(x, sr, deesser_graph(p, sr)), {"frequency_hz": applied})
 
 
+# ----- Gate -----
+
+GATE_MAX_RANGE_DB = 80.0
+
+
+class GateParams(Params):
+    threshold_db: float = _num(
+        -40.0,
+        -80.0,
+        0.0,
+        "Threshold",
+        "dB",
+        step=0.5,
+        tip="The level below which the sound is turned down. Raise it to cut more of the quiet"
+        " parts.",
+    )
+    ratio: float = _num(
+        10.0,
+        1.0,
+        20.0,
+        "Ratio",
+        ":1",
+        "log",
+        step=0.1,
+        tip="How steeply levels below the threshold are turned down: at 2:1, a level 5 dB under"
+        " the threshold comes out 10 dB under it. Low ratios soften quiet parts (expansion),"
+        " high ratios shut them off (gating). 1:1 does nothing.",
+    )
+    range_db: float = _num(
+        40.0,
+        0.0,
+        GATE_MAX_RANGE_DB,
+        "Range",
+        "dB",
+        step=0.5,
+        tip="The most the sound is turned down while the gate is closed. Small values only"
+        " lower the quiet parts; large values silence them.",
+    )
+    attack_ms: float = _num(
+        1.0,
+        0.1,
+        300.0,
+        "Attack",
+        "ms",
+        "log",
+        step=0.1,
+        tip="How quickly the gate opens once the level rises over the threshold. Short attacks"
+        " keep the start of each hit; longer ones fade it in.",
+    )
+    release_ms: float = _num(
+        100.0,
+        5.0,
+        3000.0,
+        "Release",
+        "ms",
+        "log",
+        step=1,
+        tip="How quickly the gate closes once the level falls under the threshold. Short"
+        " releases cut tails off; long ones let them ring out.",
+    )
+    knee_db: float = _num(
+        6.0,
+        0.0,
+        18.0,
+        "Knee",
+        "dB",
+        step=0.5,
+        tip="How gradually the gate closes around the threshold: 0 dB switches abruptly at the"
+        " threshold, wider knees ease in over this many dB.",
+    )
+
+
+def gate_static_gain_db(
+    level_db: float, threshold_db: float, ratio: float, knee_db: float, range_db: float
+) -> float:
+    """The gate's steady-state gain (dB, <= 0) for a level: downward expansion under the
+    threshold, eased over the knee (a cubic Hermite in the log domain, as the filter does),
+    never below -range_db."""
+    lo, hi = threshold_db - knee_db / 2, threshold_db + knee_db / 2
+    if level_db >= hi:
+        return 0.0
+    if knee_db > 0 and level_db > lo:
+        t = (level_db - lo) / (hi - lo)
+        p0, p1 = (lo - threshold_db) * ratio + threshold_db, hi
+        m0, m1 = ratio * (hi - lo), 1.0 * (hi - lo)
+        out = (
+            (2 * p0 + m0 - 2 * p1 + m1) * t**3
+            + (-3 * p0 - 2 * m0 + 3 * p1 - m1) * t**2
+            + m0 * t
+            + p0
+        )
+        gain = out - level_db
+    else:
+        gain = (ratio - 1) * (level_db - threshold_db)
+    return max(-range_db, min(0.0, gain))
+
+
+def gate_graph(p: GateParams) -> str:
+    # Peak detection: the gate opens on the level of every peak, and its ratio and knee then
+    # mean what they say in dB (in the filter's RMS mode both act on the squared level).
+    opts = {
+        "threshold": _opt(dsp.db_to_factor(p.threshold_db), 0.0, 1.0),
+        "ratio": _opt(p.ratio, 1.0, 9000.0),
+        "range": _opt(dsp.db_to_factor(-p.range_db), 0.0, 1.0),
+        "attack": _opt(p.attack_ms, 0.01, 9000.0),
+        "release": _opt(p.release_ms, 0.01, 9000.0),
+        "knee": _opt(dsp.db_to_factor(p.knee_db), 1.0, 8.0),
+        "detection": "peak",
+        "link": "average",
+        "mode": "downward",
+    }
+    return "agate=" + ":".join(f"{k}={v}" for k, v in opts.items())
+
+
+def _gate(x: dsp.Audio, sr: int, p: GateParams) -> Processed:
+    return Processed(run_filter(x, sr, gate_graph(p)))
+
+
 FILTER_MODULES: list[ModuleDef] = [
     ModuleDef(
         "compressor",
@@ -319,5 +437,13 @@ FILTER_MODULES: list[ModuleDef] = [
         _deesser,
         category="Cleanup",
     ),
-
+    ModuleDef(
+        "gate",
+        1,
+        "Gate",
+        "Turn quiet parts down or off: noise between sounds, tails, room spill.",
+        GateParams,
+        _gate,
+        category="Dynamics",
+    ),
 ]

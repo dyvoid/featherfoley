@@ -21,6 +21,7 @@ from featherfoley.fx.ffmpeg_modules import (
     auto_makeup_db,
     deess_frequency_option,
     deess_intensity_option,
+    gate_static_gain_db,
     static_gain_db,
 )
 from featherfoley.fx.store import FxStore
@@ -238,6 +239,7 @@ def test_compressor_rejects_bad_params(params: dict[str, Any]) -> None:
 HARD_SETTINGS: dict[str, dict[str, Any]] = {
     "compressor": {"threshold_db": -40, "ratio": 10, "attack_ms": 0.1},
     "de_esser": {"intensity_pct": 100, "max_reduction_db": 48},
+    "gate": {"threshold_db": -20, "ratio": 20, "range_db": 80, "attack_ms": 0.1},
 }
 
 
@@ -379,6 +381,73 @@ def test_deesser_reports_the_applied_frequency_through_the_chain() -> None:
 def test_deesser_rejects_bad_params(params: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
         _render_module("de_esser", _noise(1, 1000), **params)
+
+
+# ----- Gate -----
+
+
+def test_gate_static_curve() -> None:
+    assert gate_static_gain_db(-10, -20, 4, 0, 80) == 0
+    assert gate_static_gain_db(-25, -20, 4, 0, 80) == pytest.approx(-15.0)  # 5 under -> 15 off
+    assert gate_static_gain_db(-60, -20, 4, 0, 30) == -30  # the range is the floor
+    assert gate_static_gain_db(-17, -20, 4, 6, 80) == pytest.approx(0.0)  # knee end
+    assert gate_static_gain_db(-23, -20, 4, 6, 80) == pytest.approx(
+        -9.0
+    )  # knee start meets the line
+    assert gate_static_gain_db(-60, -20, 1, 6, 80) == 0  # 1:1 does nothing
+
+
+def test_gate_turns_quiet_sound_down_to_its_curve() -> None:
+    x = _sine(-50.0)
+    y = _render_module("gate", x, threshold_db=-40, ratio=2, knee_db=0, range_db=80)
+    out = _db(float(np.abs(y[:, SR:]).max()))
+    # Peak detection rides each half-cycle's peak, so the curve is met within about 1 dB.
+    assert out == pytest.approx(-50 + gate_static_gain_db(-50, -40, 2, 0, 80), abs=1.0)
+
+
+def test_gate_leaves_sound_over_the_threshold_alone() -> None:
+    x = _sine(-10.0)
+    y = _render_module("gate", x, threshold_db=-30, knee_db=0, release_ms=500)
+    assert np.allclose(y[:, SR // 10 :], x[:, SR // 10 :], atol=1e-4)
+
+
+def test_gate_closes_down_to_the_range_between_hits() -> None:
+    x = _noise(2, SR * 2) * 0.01  # about -40 dBFS of room noise
+    x[:, SR // 2 : SR // 2 + 4800] = _noise(2, 4800, 5) * 5  # a loud hit
+    y = _render_module("gate", x, threshold_db=-20, ratio=20, range_db=30, release_ms=20)
+    tail = slice(SR, 2 * SR)
+    assert _db(float(np.abs(y[:, tail]).max())) == pytest.approx(
+        _db(float(np.abs(x[:, tail]).max())) - 30, abs=1.0
+    )
+    hit = slice(SR // 2 + 480, SR // 2 + 4800)
+    assert np.allclose(y[:, hit], x[:, hit], atol=1e-3)
+
+
+@pytest.mark.parametrize("params", [{"ratio": 1.0}, {"range_db": 0.0}])
+def test_gate_neutral_settings_are_identity(params: dict[str, Any]) -> None:
+    x = _noise(2, SR // 2) * 0.05
+    y = _render_module("gate", x, threshold_db=-10, **params)
+    assert np.allclose(y, x, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"threshold_db": 0.5},
+        {"threshold_db": -81.0},
+        {"ratio": 0.9},
+        {"ratio": 21.0},
+        {"range_db": -1.0},
+        {"range_db": 81.0},
+        {"attack_ms": 0.0},
+        {"release_ms": 3001.0},
+        {"knee_db": 19.0},
+        {"detection": "rms"},
+    ],
+)
+def test_gate_rejects_bad_params(params: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        _render_module("gate", _noise(1, 1000), **params)
 
 
 # ----- Through the API, as the Studio uses it -----

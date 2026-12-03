@@ -8,6 +8,7 @@ import {
   ArrowUpToLine,
   Blocks,
   ChevronsDownUp,
+  DoorClosed,
   Music,
   Rewind,
   Scissors,
@@ -31,6 +32,7 @@ const ICONS: Record<string, LucideIcon> = {
   eq: SlidersVertical,
   pitch: Music,
   compressor: ChevronsDownUp,
+  gate: DoorClosed,
   de_esser: Wind,
 };
 

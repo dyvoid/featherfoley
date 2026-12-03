@@ -130,6 +130,7 @@ function renderModule(
       // Not shifted: the real module is tested in tests/test_fx.py; the length is kept, as there.
       return chs.map((ch) => ch.slice());
     case "compressor":
+    case "gate":
     case "de_esser":
       // Not processed: the real modules are tested in tests/test_fx_filters.py; length kept.
       return chs.map((ch) => ch.slice());

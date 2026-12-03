@@ -618,6 +618,87 @@
         "title": "De-esser",
         "type": "object"
       }
+    },
+    {
+      "type": "gate",
+      "version": 1,
+      "label": "Gate",
+      "description": "Turn quiet parts down or off: noise between sounds, tails, room spill.",
+      "category": "Dynamics",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "threshold_db": {
+            "default": -40.0,
+            "description": "The level below which the sound is turned down. Raise it to cut more of the quiet parts.",
+            "maximum": 0.0,
+            "minimum": -80.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Threshold",
+            "type": "number",
+            "unit": "dB"
+          },
+          "ratio": {
+            "default": 10.0,
+            "description": "How steeply levels below the threshold are turned down: at 2:1, a level 5 dB under the threshold comes out 10 dB under it. Low ratios soften quiet parts (expansion), high ratios shut them off (gating). 1:1 does nothing.",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "scale": "log",
+            "step": 0.1,
+            "title": "Ratio",
+            "type": "number",
+            "unit": ":1"
+          },
+          "range_db": {
+            "default": 40.0,
+            "description": "The most the sound is turned down while the gate is closed. Small values only lower the quiet parts; large values silence them.",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Range",
+            "type": "number",
+            "unit": "dB"
+          },
+          "attack_ms": {
+            "default": 1.0,
+            "description": "How quickly the gate opens once the level rises over the threshold. Short attacks keep the start of each hit; longer ones fade it in.",
+            "maximum": 300.0,
+            "minimum": 0.1,
+            "scale": "log",
+            "step": 0.1,
+            "title": "Attack",
+            "type": "number",
+            "unit": "ms"
+          },
+          "release_ms": {
+            "default": 100.0,
+            "description": "How quickly the gate closes once the level falls under the threshold. Short releases cut tails off; long ones let them ring out.",
+            "maximum": 3000.0,
+            "minimum": 5.0,
+            "scale": "log",
+            "step": 1,
+            "title": "Release",
+            "type": "number",
+            "unit": "ms"
+          },
+          "knee_db": {
+            "default": 6.0,
+            "description": "How gradually the gate closes around the threshold: 0 dB switches abruptly at the threshold, wider knees ease in over this many dB.",
+            "maximum": 18.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Knee",
+            "type": "number",
+            "unit": "dB"
+          }
+        },
+        "title": "GateParams",
+        "type": "object"
+      }
     }
   ]
 }

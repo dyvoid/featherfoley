@@ -723,6 +723,54 @@ test("P15 a category with no modules drops out of the picker", async ({ app }) =
   expect(headers).not.toContain("Cleanup");
 });
 
+test.describe("Gate card", () => {
+  test.use({ apiOptions: { audioPauses: true } });
+
+  test("P13 the curve and the reduction follow the knobs at once, before any render", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Gate");
+    const card = moduleCard(app, "Gate");
+    const knob = (name: string) => card.getByRole("button", { name: `${name} value, type to set` });
+    for (const name of ["Threshold", "Ratio", "Knee", "Range", "Attack", "Release"]) {
+      await expect(knob(name)).toBeVisible();
+    }
+    const meter = card.getByRole("meter", { name: "Gain reduction" });
+    // The pauses in the test sound fall under the threshold: the gate closes them by its range.
+    await expect(meter).toHaveAttribute("aria-valuetext", "-40.0 dB at most");
+    // Hold every render: what follows must not wait for one.
+    await app.route("**/api/fx/render**", () => undefined);
+    const curve = card.locator(".sfx-dyn-curve polyline");
+    const curveBefore = await curve.getAttribute("points");
+    await setKnob(app, "Gate", "Threshold", "-20");
+    await expect(curve).not.toHaveAttribute("points", curveBefore ?? "");
+    await setKnob(app, "Gate", "Range", "20");
+    await expect(meter).toHaveAttribute("aria-valuetext", "-20.0 dB at most");
+    await setKnob(app, "Gate", "Ratio", "1");
+    await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
+  });
+
+  test("P13 behind another module and not selected, the card does not guess its input", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Gain");
+    await addModule(app, "Gate");
+    const card = moduleCard(app, "Gate");
+    const meter = card.getByRole("meter", { name: "Gain reduction" });
+    await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
+    await moduleRow(app, "Gain").getByRole("button", { name: "Gain", exact: true }).click();
+    await expect(meter).toHaveAttribute("aria-valuetext", "not measured");
+    await expect(card.getByText("Select the Gate to measure the sound reaching it.")).toBeVisible();
+  });
+
+  test("P14 a viewed Gate draws its gain reduction over the waveform", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Gate");
+    const wave = studioShell(app).locator("canvas.sfx-editor-wave-canvas").first();
+    await expect(wave).toHaveAttribute("data-reduction", "true");
+    await moduleRow(app, "Gate").getByRole("switch", { name: "Gate on" }).click();
+    await expect(wave).not.toHaveAttribute("data-reduction", "true");
+  });
+});
+
 test.describe("De-esser card", () => {
   test("P13 its controls speak Hz, dB and %, and Listen to removed is a switch", async ({ app }) => {
     await openStudio(app);
