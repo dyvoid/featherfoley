@@ -230,6 +230,7 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && (!document.activeElement || document.activeElement === document.body)) {
         e.preventDefault();
+        e.stopPropagation();
         setOpen(null);
       }
     };
@@ -268,7 +269,11 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
       return;
     }
     const items = Array.from(pop.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (target === node && !e.shiftKey && items.length > 0) {
+    // From the node, or from the strip name that opened it.
+    const opener =
+      target === node ||
+      (target.classList.contains("sfx-eq-band-name") && target.getAttribute("aria-pressed") === "true");
+    if (opener && !e.shiftKey && items.length > 0 && getComputedStyle(pop).visibility !== "hidden") {
       // The popover follows its node in Tab order, though it is drawn in the page body.
       e.preventDefault();
       items[0].focus();
@@ -339,6 +344,7 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
           getNode={() => nodeOf(open)}
           getGraph={getGraph}
           getClip={getClip}
+          onGone={() => setOpen(null)}
           popRef={popRef}
         />
       )}

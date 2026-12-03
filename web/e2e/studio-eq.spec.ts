@@ -239,6 +239,13 @@ test.describe("Studio, Tone & EQ", () => {
     await app.keyboard.press("Escape");
     await expect(popover(app)).toHaveCount(0);
     await expect(bandButton(app, "High")).toBeFocused();
+    // Tab from the strip name that opened it goes into the popover too.
+    await app.keyboard.press("Enter");
+    await app.keyboard.press("Tab");
+    await expect(popover(app).getByRole("button", { name: "Bell" })).toBeFocused();
+    await app.keyboard.press("Escape");
+    await expect(popover(app)).toHaveCount(0);
+    await expect(node(app, "high")).toBeFocused();
 
     // Typing a knob value: the first Escape cancels the typing only.
     await node(app, "mid").focus();
@@ -264,6 +271,8 @@ test.describe("Studio, Tone & EQ", () => {
     // The test tone is a 440 Hz sine: a Mid bell on it changes the peak level.
     const before = await peak(app).textContent();
     await bandButton(app, "Mid").click();
+    await typeValue(app, "Freq", "1,200");
+    expect(await freqOf(app, "mid")).toBe(1200);
     await typeValue(app, "Freq", "440");
     expect(await freqOf(app, "mid")).toBe(440);
     await typeValue(app, "Gain", "12");

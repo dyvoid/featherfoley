@@ -19,9 +19,11 @@ import {
 } from "../audio/eq";
 import { EQ_BAND_NAMES, formatDb, formatHz } from "../EqGraph";
 
-/** A typed frequency: "1.2k", "1200", "1200 Hz", "1,2 kHz". */
+/** A typed frequency: "1.2k", "1200", "1,200", "1200 Hz", "1,2 kHz". */
 export function parseHz(text: string): number | null {
-  const t = text.trim().toLowerCase().replace(",", ".");
+  let t = text.trim().toLowerCase();
+  // A comma before exactly three digits and no "k" groups thousands; otherwise it is a decimal point.
+  t = /^\d{1,3}(,\d{3})+(\D|$)/.test(t) && !t.includes("k") ? t.replace(/,/g, "") : t.replace(",", ".");
   const n = parseFloat(t);
   if (!Number.isFinite(n)) {
     return null;
@@ -62,6 +64,7 @@ function place(node: DOMRect, graph: DOMRect, clip: DOMRect, w: number, h: numbe
   } else {
     top = node.top > window.innerHeight - node.bottom ? above : below;
   }
+  top = Math.min(Math.max(top, EDGE_MARGIN), window.innerHeight - h - EDGE_MARGIN);
   let left = Math.min(Math.max(cx - w / 2, graph.left), graph.right - w);
   left = Math.min(Math.max(left, EDGE_MARGIN), window.innerWidth - w - EDGE_MARGIN);
   return { left, top, hidden };
@@ -77,6 +80,8 @@ interface EqBandPopoverProps {
   getGraph: () => HTMLElement | null;
   getClip: () => HTMLElement | null;
   popRef: React.RefObject<HTMLDivElement>;
+  /** The node is no longer on screen (the Library tab or the module picker took its place). */
+  onGone: () => void;
 }
 
 /**
@@ -94,6 +99,7 @@ export const EqBandPopover: React.FC<EqBandPopoverProps> = ({
   getGraph,
   getClip,
   popRef,
+  onGone,
 }) => {
   const [pos, setPos] = useState<Placement | null>(null);
   const [tick, setTick] = useState(0);
@@ -130,7 +136,10 @@ export const EqBandPopover: React.FC<EqBandPopoverProps> = ({
     }
     const clip = getClip()?.getBoundingClientRect() ?? graph.getBoundingClientRect();
     // A hidden card (the picker in its place, the Library tab in front) has no boxes.
-    const shown = node.getClientRects().length > 0;
+    if (node.getClientRects().length === 0) {
+      onGone();
+      return;
+    }
     const placed = place(
       node.getBoundingClientRect(),
       graph.getBoundingClientRect(),
@@ -138,7 +147,7 @@ export const EqBandPopover: React.FC<EqBandPopoverProps> = ({
       pop.offsetWidth,
       pop.offsetHeight
     );
-    const next = shown ? placed : { ...placed, hidden: true };
+    const next = placed;
     setPos((p) =>
       p && p.left === next.left && p.top === next.top && p.hidden === next.hidden ? p : next
     );
