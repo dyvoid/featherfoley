@@ -179,6 +179,7 @@ const DYNAMICS: Readonly<
   compressor: { settings: compressorSettings, trace: compressorTrace as TraceFn<unknown>, waveRangeDb: 24 },
   gate: { settings: gateSettings, trace: gateTrace as TraceFn<unknown>, waveRangeDb: 80 },
 };
+const isDynamics = (type: string): boolean => Object.prototype.hasOwnProperty.call(DYNAMICS, type);
 const NO_TRACE: TraceFn<unknown> = () => {
   throw new Error("no dynamics module is viewed");
 };
@@ -906,7 +907,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // A viewed dynamics module draws its gain reduction over the waveform, following its knobs at
   // once (the same trace its card's meter reads, ADR 0017).
   const viewedDynamics =
-    moduleOnWave && viewedModule?.enabled && viewedModule.type in DYNAMICS ? viewedModule : null;
+    moduleOnWave && viewedModule?.enabled && isDynamics(viewedModule.type) ? viewedModule : null;
   const viewedKind = viewedDynamics ? DYNAMICS[viewedDynamics.type] : null;
   const viewDynTrace = useDynamicsTrace<unknown>(
     viewedKind?.trace ?? NO_TRACE,
@@ -3289,7 +3290,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** A dynamics module's card, with the sound reaching it and the playhead for its live readouts. */
   const dynamicsCardBody = (m: ChainModule): React.ReactNode | null => {
     const def = moduleDefs?.find((d) => d.type === m.type);
-    if (!(m.type in DYNAMICS) || !def) {
+    if (!isDynamics(m.type) || !def) {
       return null;
     }
     const at = doc.modules.findIndex((x) => x.id === m.id);
