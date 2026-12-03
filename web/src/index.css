@@ -1802,7 +1802,7 @@ body.sfx-resizing-x {
 
 /* A short window scales the transport down (the play button and icon buttons keep the 28px
    control floor) so the waveform and the rack keep their room. */
-@media (max-height: 860px) and (pointer: fine) {
+@media (max-height: 832px) and (pointer: fine) {
   .sfx-editor-transport-bar {
     padding-block: var(--space-1);
   }
@@ -1980,12 +1980,14 @@ body.sfx-resizing-x {
 }
 
 /* The Edit / Create panel keeps one height whatever is in it, so the waveform above does not
-   jump: the tallest module (Tone & EQ's graph) sets the 384px basis. On a window too short for
-   it and the waveform's minimum, the panel shrinks down to --sfx-rack-min and its cards scroll
-   inside themselves, so the footer never leaves the screen. */
+   jump. --sfx-rack-height is the height of a card with three rows of knobs (the Compressor's),
+   the most any card may stack (ADR 0019); every other card fits inside it. On a window too short
+   for it and the waveform's minimum, the panel shrinks down to --sfx-rack-min and its cards
+   scroll inside themselves, so the footer never leaves the screen. */
 .sfx-editor-rack.sfx-studio-panel {
+  --sfx-rack-height: 356px;
   --sfx-rack-min: 200px;
-  flex: 0 1 384px;
+  flex: 0 1 var(--sfx-rack-height);
   min-height: var(--sfx-rack-min);
   max-height: none;
   box-sizing: border-box;
