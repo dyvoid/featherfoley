@@ -12,6 +12,7 @@ import type {
   FileDetail,
   IndexingProgress,
   LibraryStats,
+  ModelStatus,
   SearchHit,
 } from "../src/types";
 import { FxMock } from "./fxMock";
@@ -133,7 +134,17 @@ export interface ApiOptions {
   hit: Partial<SearchHit>;
   /** false = a LAN client: /api/library says is_local false and host-only routes answer 403. */
   isLocal: boolean;
+  /** Delay (ms) before /api/search and /api/similar answer (a search waiting on the model). */
+  searchDelayMs: number;
+  /** What GET /api/model reports. */
+  model: ModelStatus;
 }
+
+export const READY_MODEL: ModelStatus = {
+  state: "ready",
+  device: "cpu",
+  error: null,
+};
 
 export const DEFAULT_API_OPTIONS: ApiOptions = {
   total: 120,
@@ -154,6 +165,8 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   libraryFailures: 0,
   hit: {},
   isLocal: true,
+  searchDelayMs: 0,
+  model: READY_MODEL,
 };
 
 export class MockApi {
@@ -166,6 +179,7 @@ export class MockApi {
 
   constructor(opts: Partial<ApiOptions> = {}) {
     this.opts = { ...DEFAULT_API_OPTIONS, ...opts };
+    this.opts.model = { ...this.opts.model };
     this.wav = makeWav(this.opts.audioSeconds, this.opts.audioSampleRate, this.opts.audioFreqHz, this.opts.audioPauses);
     this.fx = new FxMock(
       () => this.wav,
@@ -240,6 +254,10 @@ export class MockApi {
     if (hostOnly) return json({ detail: "Only on the host machine" }, 403);
     if (await this.fx.handle(route, p, url)) return;
 
+    if (p === "/api/model" && m === "GET") return json(this.opts.model);
+    if ((p === "/api/search" || p.startsWith("/api/similar/")) && this.opts.searchDelayMs > 0) {
+      await new Promise((r) => setTimeout(r, this.opts.searchDelayMs));
+    }
     if (p === "/api/search") {
       const body = JSON.parse(req.postData() ?? "{}") as {
         offset?: number;

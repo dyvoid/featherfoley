@@ -6,11 +6,19 @@ import {
   IndexingProgress,
   LibraryStateResponse,
   LibraryStats,
+  ModelStatus,
   SearchHit,
   SearchMode,
   SearchPageResponse,
   SortMode,
 } from "./types";
+
+/** The server's own reason for a failed request (FastAPI's `detail`), else the status text. */
+async function failureReason(res: Response): Promise<string> {
+  const body = await res.json().catch(() => null);
+  const detail = body && typeof body.detail === "string" ? body.detail : "";
+  return detail || res.statusText || `HTTP ${res.status}`;
+}
 
 export async function searchSounds(
   query: string,
@@ -44,7 +52,7 @@ export async function searchSounds(
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new Error(`Search failed: ${res.statusText}`);
+    throw new Error(await failureReason(res));
   }
   const data = await res.json();
   const results = (data.results as SearchHit[]) || [];
@@ -63,7 +71,7 @@ export async function findSimilarById(
   const params = new URLSearchParams({ k: String(k) });
   const res = await fetch(`/api/similar/${encodeURIComponent(fileId)}?${params}`);
   if (!res.ok) {
-    throw new Error(`Find similar failed: ${res.statusText}`);
+    throw new Error(await failureReason(res));
   }
   const data = await res.json();
   return data.results as SearchHit[];
@@ -80,7 +88,7 @@ export async function findSimilarByUpload(
     body: form,
   });
   if (!res.ok) {
-    throw new Error(`Upload similar failed: ${res.statusText}`);
+    throw new Error(await failureReason(res));
   }
   const data = await res.json();
   return data.results as SearchHit[];
@@ -202,6 +210,14 @@ export async function rescanLibrary(
     throw new Error("Failed to trigger rescan");
   }
   return await res.json();
+}
+
+export async function fetchModelStatus(): Promise<ModelStatus> {
+  const res = await fetch("/api/model");
+  if (!res.ok) {
+    throw new Error("Failed to fetch the search model status");
+  }
+  return (await res.json()) as ModelStatus;
 }
 
 export async function pickNativeFolder(): Promise<string | null> {

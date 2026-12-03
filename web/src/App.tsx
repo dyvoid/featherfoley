@@ -46,6 +46,7 @@ import { useHostAccess } from "./hostAccess";
 import { DsSelect } from "./components/DsSelect";
 import { FolderTree } from "./components/FolderTree";
 import { LibraryModal } from "./components/LibraryModal";
+import { useModelWait } from "./useModelWait";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorToast } from "./components/ErrorToast";
 import { SetupPanel } from "./components/SetupPanel";
@@ -795,6 +796,9 @@ export const App: React.FC = () => {
     [query, filters, sort, recordHistory]
   );
 
+  // A search or similarity request waiting for the search model to load (ADR 0024).
+  const modelWaiting = useModelWait(loading);
+
   const loadMoreResults = useCallback(async () => {
     if (
       loading ||
@@ -946,8 +950,8 @@ export const App: React.FC = () => {
     refreshRef.current = refreshLibraryState;
   });
 
-  // Until the backend has answered once (it may still be loading the model),
-  // keep asking; otherwise the page would wait on a spinner forever.
+  // Until the backend has answered once (it may still be starting), keep asking;
+  // otherwise the page would wait on a spinner forever.
   const awaitingBackend = stats === null;
   useEffect(() => {
     if (!awaitingBackend) {
@@ -2127,6 +2131,7 @@ export const App: React.FC = () => {
                         <FolderOpen size={14} />
                         {roots.length > 0 ? `Folders (${roots.length})` : "Folders"}
                       </button>
+
                     </>
                   )}
                 </div>
@@ -2538,10 +2543,19 @@ export const App: React.FC = () => {
                   </button>
             </div>
           )}
+          {modelWaiting && hasIndexedFiles && (
+            <div className="sfx-index-banner" role="status">
+              <span className="ds-spinner" style={{ width: 14, height: 14 }} />
+              <span className="sfx-banner-text">
+                Loading the search model. Your search runs as soon as it's ready.
+              </span>
+            </div>
+          )}
+
           {/* Content: Onboarding Empty State vs Results List */}
           <div
             ref={resultsListRef}
-            className="sfx-results-list ds-scroll"
+            className={`sfx-results-list ds-scroll${modelWaiting ? " is-waiting" : ""}`}
             role={results.length > 0 ? "list" : undefined}
             aria-label={results.length > 0 ? "Search results" : undefined}
           >
@@ -2554,8 +2568,7 @@ export const App: React.FC = () => {
                 >
                   {libraryFailures >= 5 && (
                     <p className="ds-empty-desc">
-                      The backend isn't answering yet. It loads the audio model on startup,
-                      which can take a moment. If this stays, check that it's running.
+                      The backend isn't answering yet. If this stays, check that it's running.
                     </p>
                   )}
                 </EmptyState>

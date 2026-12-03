@@ -4691,3 +4691,14 @@ button.ds-check:focus-visible {
 .sfx-chain.chain-bypassed .sfx-module-icon {
   color: var(--text-tertiary);
 }
+
+/* Search waiting on the model: the banner says so, the earlier results stay, dimmed. */
+.sfx-banner-text {
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+
+.sfx-results-list.is-waiting {
+  opacity: 0.5;
+  transition: opacity var(--duration-base) var(--ease-standard);
+}

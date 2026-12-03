@@ -138,3 +138,14 @@ export const DEFAULT_FILTERS: FilterState = {
   minLoopScore: "",
   folders: [],
 };
+
+/** Whether the search model is in memory (GET /api/model). */
+export type ModelState = "unloaded" | "loading" | "ready" | "unloading" | "failed";
+
+export interface ModelStatus {
+  state: ModelState;
+  /** "cpu" or a GPU ("cuda"), while loaded. */
+  device: string | null;
+  /** Why the last load failed (state "failed"). */
+  error: string | null;
+}
