@@ -75,15 +75,15 @@ export const ParamKnob: React.FC<{ p: CardProps; k: string }> = ({ p, k }) => {
   );
 };
 
-export const ParamPresets: React.FC<{ p: CardProps; k: string }> = ({ p, k }) => {
+export const ParamQuickValues: React.FC<{ p: CardProps; k: string }> = ({ p, k }) => {
   const s = schemaOf(p.def, k);
   const value = Number(valueOf(p, k, 0));
-  if (!s.presets?.length) {
+  if (!s.quick_values?.length) {
     return null;
   }
   return (
-    <div className="ds-segmented sfx-module-presets" role="group" aria-label={`${s.title ?? k} presets`}>
-      {s.presets.map((v) => (
+    <div className="ds-segmented sfx-module-quick-values" role="group" aria-label={`${s.title ?? k} presets`}>
+      {s.quick_values.map((v) => (
         <button
           key={v}
           type="button"

@@ -51,7 +51,7 @@ class NormalizeParams(Params):
         "Peak",
         "dBFS",
         step=0.1,
-        presets=[0.0, -0.1, -0.3, -1.0, -3.0, -6.0],
+        quick_values=[0.0, -0.1, -0.3, -1.0, -3.0, -6.0],
         tip="Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room"
         " for MP3 and Ogg encoding, which can push peaks up a little.",
     )

@@ -49,7 +49,7 @@
             "description": "Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room for MP3 and Ogg encoding, which can push peaks up a little.",
             "maximum": 0.0,
             "minimum": -24.0,
-            "presets": [
+            "quick_values": [
               0.0,
               -0.1,
               -0.3,

@@ -15,8 +15,8 @@ export interface ParamSchema {
   unit?: string;
   scale?: "linear" | "log" | "quad";
   step?: number;
-  /** Common values offered as buttons beside the control. */
-  presets?: number[];
+  /** Common values offered as buttons beside the control (this one parameter). */
+  quick_values?: number[];
   /** Show the control only while these other parameters have these values. */
   shown_when?: Record<string, unknown>;
   enum?: (string | number)[];

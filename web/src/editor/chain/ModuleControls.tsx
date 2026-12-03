@@ -3,7 +3,7 @@ import {
   isShown,
   ParamChoice,
   ParamKnob,
-  ParamPresets,
+  ParamQuickValues,
   ParamSwitch,
   schemaOf,
   type CardProps,
@@ -11,7 +11,7 @@ import {
 
 /**
  * Generated controls for a module without a hand-built card (see cards/index.ts), from its
- * parameter schema: numbers are knobs (with presets when offered), booleans switches, choices
+ * parameter schema: numbers are knobs (with quick values when offered), booleans switches, choices
  * segmented groups, each with the schema's tooltip. Knobs fill columns of three; switches and
  * choices stack in columns of their own. A control whose `shown_when` does not hold is left
  * out, since it would do nothing (a knob keeps its empty slot, so the card's width holds). Nested objects need a hand-built card.
@@ -28,9 +28,9 @@ export const ModuleControls: React.FC<CardProps> = (p) => {
     const s = schemaOf(p.def, k);
     const shown = isShown(p, s);
     if (!shown && (s.type === "number" || s.type === "integer") && !s.enum) {
-      // Keep a hidden knob's slots (and its presets'), so the card keeps its width when the
+      // Keep a hidden knob's slots (and its quick values'), so the card keeps its width when the
       // knob comes and goes.
-      for (const slot of s.presets?.length ? [k, `${k}-presets`] : [k]) {
+      for (const slot of s.quick_values?.length ? [k, `${k}-quick`] : [k]) {
         knobs.push(
           <div key={slot} className="sfx-module-cell" aria-hidden="true" style={{ visibility: "hidden" }} />
         );
@@ -46,10 +46,10 @@ export const ModuleControls: React.FC<CardProps> = (p) => {
           <ParamKnob p={p} k={k} />
         </div>
       );
-      if (s.presets?.length) {
+      if (s.quick_values?.length) {
         knobs.push(
-          <div key={`${k}-presets`} className="sfx-module-cell">
-            <ParamPresets p={p} k={k} />
+          <div key={`${k}-quick`} className="sfx-module-cell">
+            <ParamQuickValues p={p} k={k} />
           </div>
         );
       }

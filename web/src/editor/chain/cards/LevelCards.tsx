@@ -1,7 +1,7 @@
 /** Cards of the level modules: Gain, Normalize and the Clipper with its transfer curve. */
 
 import React from "react";
-import { LevelInfo, ParamKnob, ParamPresets, ParamSwitch, valueOf, type CardProps } from "./params";
+import { LevelInfo, ParamKnob, ParamQuickValues, ParamSwitch, valueOf, type CardProps } from "./params";
 
 export const GainCard: React.FC<CardProps> = (p) => (
   <div className="sfx-card-layout">
@@ -15,7 +15,7 @@ export const NormalizeCard: React.FC<CardProps> = (p) => {
   return (
     <div className="sfx-card-layout">
       <ParamKnob p={p} k="peak_dbfs" />
-      <ParamPresets p={p} k="peak_dbfs" />
+      <ParamQuickValues p={p} k="peak_dbfs" />
       <LevelInfo info={p.info} />
       {scale !== undefined && (
         <div className="sfx-card-note ds-tnum">

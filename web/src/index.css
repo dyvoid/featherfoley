@@ -3931,8 +3931,8 @@ button.ds-check:focus-visible {
   min-width: 80px;
 }
 
-/* Two rows of presets keep a knob's column narrow. */
-.sfx-module-presets {
+/* Two rows of quick values keep a knob's column narrow. */
+.sfx-module-quick-values {
   display: grid;
   grid-template-columns: repeat(2, auto);
 }

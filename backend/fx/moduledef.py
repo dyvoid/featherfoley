@@ -42,7 +42,7 @@ def num_field(
     unit: str = "",
     scale: Literal["linear", "log", "quad"] = "linear",
     step: float | None = None,
-    presets: list[float] | None = None,
+    quick_values: list[float] | None = None,
     tip: str = "",
     shown_when: dict[str, Any] | None = None,
 ) -> Any:
@@ -53,9 +53,9 @@ def num_field(
         extra["shown_when"] = shown_when
     if step is not None:
         extra["step"] = step
-    if presets:
-        # Common values offered as buttons beside the control.
-        extra["presets"] = presets
+    if quick_values:
+        # Common values offered as buttons beside the control (this one parameter).
+        extra["quick_values"] = quick_values
     return Field(
         default=default, ge=ge, le=le, title=title, description=tip or None, json_schema_extra=extra
     )
