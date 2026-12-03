@@ -32,5 +32,10 @@ the CLI3 writes (`writes=True`, through the server serving the library). Then CL
 
 ## Open questions
 
+- The search model runs in its own process and an idle unload ends it ([ADR
+  0024](docs/adr/0024-search-model-lifecycle.md)), so each reload pays the torch import too. If
+  that wait is too long on a Windows CPU machine, the fix is a faster model-process start, not
+  keeping torch in the app process (that would bring back the GPU context that never frees).
+
 - ADR 0012 (bundled ffmpeg) is implemented. A `config.toml` copied from the old example says
   `ffmpeg = "ffmpeg"`, which keeps a PATH install in use; set `"auto"` for the bundled build.
