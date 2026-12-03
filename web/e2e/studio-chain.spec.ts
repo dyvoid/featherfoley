@@ -772,7 +772,10 @@ test.describe("Gate card", () => {
 });
 
 test.describe("De-esser card", () => {
-  test("P13 its controls speak Hz, dB and %, and Listen to removed is a switch", async ({ app }) => {
+  // A steady 7 kHz tone at -12 dBFS: something for the de-esser to catch.
+  test.use({ apiOptions: { audioFreqHz: 7000 } });
+
+  test("P13 its controls speak Hz, % and dB, with no monitoring switch on the card", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "De-esser");
     const card = moduleCard(app, "De-esser");
@@ -780,12 +783,38 @@ test.describe("De-esser card", () => {
     await expect(knob("Frequency")).toContainText("3.00k Hz");
     await expect(knob("Intensity")).toContainText("50 %");
     await expect(knob("Max reduction")).toContainText("12.0 dB");
-    await setKnob(app, "De-esser", "Frequency", "6500");
-    await expect(knob("Frequency")).toContainText("6.50k Hz");
-    const removed = card.getByRole("switch", { name: "Listen to removed" });
-    await expect(removed).toHaveAttribute("aria-checked", "false");
-    await removed.click();
-    await expect(removed).toHaveAttribute("aria-checked", "true");
+    await expect(card.getByRole("switch", { name: "Listen to removed" })).toHaveCount(0);
+  });
+
+  test("P13 the split and the reduction follow the knobs at once, before any render", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "De-esser");
+    const card = moduleCard(app, "De-esser");
+    const meter = card.getByRole("meter", { name: "Gain reduction" });
+    await expect(meter).toHaveAttribute("aria-valuetext", /^-\d+\.\d dB at most$/);
+    const before = Number(await meter.getAttribute("aria-valuenow"));
+    expect(before).toBeGreaterThan(0.5);
+    // Hold every render: what follows must not wait for one.
+    await app.route("**/api/fx/render**", () => undefined);
+    const split = card.locator(".sfx-deess-graph .sfx-graph-threshold");
+    const x = await split.getAttribute("x1");
+    await setKnob(app, "De-esser", "Frequency", "1000");
+    await expect(split).not.toHaveAttribute("x1", x ?? "");
+    await setKnob(app, "De-esser", "Intensity", "90");
+    await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeGreaterThan(before + 1);
+    await setKnob(app, "De-esser", "Max reduction", "3");
+    await expect(meter).toHaveAttribute("aria-valuetext", "-3.0 dB at most");
+    await setKnob(app, "De-esser", "Intensity", "0");
+    await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
+  });
+
+  test("P14 a viewed De-esser draws its reduction over the waveform", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "De-esser");
+    const wave = studioShell(app).locator("canvas.sfx-editor-wave-canvas").first();
+    await expect(wave).toHaveAttribute("data-reduction", "true");
+    await moduleRow(app, "De-esser").getByRole("switch", { name: "De-esser on" }).click();
+    await expect(wave).not.toHaveAttribute("data-reduction", "true");
   });
 });
 

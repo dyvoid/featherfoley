@@ -4349,6 +4349,52 @@ button.ds-check:focus-visible {
   height: 144px;
 }
 
+/* The De-esser's card: the sound's spectrum (live signal), the band above the split and the
+   sound after it (processing). */
+.sfx-deess-graph {
+  width: 256px;
+  height: 144px;
+}
+
+.sfx-deess-band {
+  fill: var(--accent-1-muted-bg);
+  opacity: 0.35;
+}
+
+.sfx-deess-grid {
+  stroke: var(--border-subtle);
+}
+
+.sfx-deess-axis {
+  fill: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.sfx-deess-input {
+  fill: var(--accent-2-muted-bg);
+  stroke: var(--accent-2-400);
+  stroke-width: 1;
+  stroke-opacity: 0.6;
+}
+
+.sfx-deess-removed {
+  fill: var(--accent-1-400);
+  opacity: 0.45;
+}
+
+.sfx-deess-meter .sfx-dyn-meter {
+  width: 256px;
+}
+
+.sfx-deess-max {
+  fill: none;
+  stroke: var(--accent-1-400);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.5;
+}
+
 .sfx-graph-knee-zone {
   fill: var(--accent-1-muted-bg);
   opacity: 0.5;

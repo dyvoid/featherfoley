@@ -49,9 +49,11 @@ import { detectSilenceTrimMs, measureSignalStats, SignalStats } from "./audio/le
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
 import { CompressorCard } from "./chain/cards/CompressorCard";
 import type { DynamicsLive } from "./chain/cards/DynamicsParts";
+import { DeEsserCard } from "./chain/cards/DeEsserCard";
 import { GateCard } from "./chain/cards/GateCard";
 import { compressorSettings, compressorTrace } from "./chain/compressor";
 import { useDynamicsTrace, type TraceFn } from "./chain/dynamics";
+import { deesserSettings, deesserTrace } from "./chain/deesser";
 import { gateSettings, gateTrace } from "./chain/gate";
 import { summarizeChain } from "./chain/describe";
 import { eqParamsFromSpec, eqSpecFromParams } from "./chain/eqParams";
@@ -178,6 +180,7 @@ const DYNAMICS: Readonly<
 > = {
   compressor: { settings: compressorSettings, trace: compressorTrace as TraceFn<unknown>, waveRangeDb: 24 },
   gate: { settings: gateSettings, trace: gateTrace as TraceFn<unknown>, waveRangeDb: 80 },
+  de_esser: { settings: deesserSettings, trace: deesserTrace as TraceFn<unknown>, waveRangeDb: 48 },
 };
 const isDynamics = (type: string): boolean => Object.prototype.hasOwnProperty.call(DYNAMICS, type);
 const NO_TRACE: TraceFn<unknown> = () => {
@@ -3326,7 +3329,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
       inputSeconds: (cropEndSamples - cropStartSamples) / Math.max(1, sampleRate),
       live,
     };
-    return m.type === "gate" ? <GateCard {...props} /> : <CompressorCard {...props} />;
+    if (m.type === "gate") {
+      return <GateCard {...props} />;
+    }
+    return m.type === "de_esser" ? <DeEsserCard {...props} /> : <CompressorCard {...props} />;
   };
 
   /** The EQ module's card body: the graph and band editor, on that module's parameters. */

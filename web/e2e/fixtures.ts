@@ -121,6 +121,8 @@ export interface ApiOptions {
   audioSampleRate: number;
   /** Serve a WAV with pauses (see makeWav) instead of a steady tone. */
   audioPauses: boolean;
+  /** The tone's frequency (Hz). */
+  audioFreqHz: number;
   /** Configured library folders ([] = first run, nothing set up). */
   roots: string[];
   /** Configured folders reported as not found on disk. */
@@ -146,6 +148,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   audioSeconds: 10,
   audioSampleRate: 44100,
   audioPauses: false,
+  audioFreqHz: 440,
   roots: ["/lib"],
   missingRoots: [],
   libraryFailures: 0,
@@ -163,7 +166,7 @@ export class MockApi {
 
   constructor(opts: Partial<ApiOptions> = {}) {
     this.opts = { ...DEFAULT_API_OPTIONS, ...opts };
-    this.wav = makeWav(this.opts.audioSeconds, this.opts.audioSampleRate, 440, this.opts.audioPauses);
+    this.wav = makeWav(this.opts.audioSeconds, this.opts.audioSampleRate, this.opts.audioFreqHz, this.opts.audioPauses);
     this.fx = new FxMock(
       () => this.wav,
       () => this.opts.hangAudio
