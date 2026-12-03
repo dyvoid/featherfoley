@@ -24,7 +24,7 @@ import sys
 import threading
 from collections.abc import Sequence
 from multiprocessing.connection import Client, Connection, Listener
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -218,7 +218,16 @@ class ProcessEmbedder:
 # --- child side -----------------------------------------------------------------------------
 
 
-def _serve(conn: Connection, factory: str, embedder_kwargs: dict[str, Any]) -> None:
+class _Channel(Protocol):
+    """What `_serve` needs of its connection. On Windows typeshed types `Client(...)` as
+    `Connection | PipeConnection`, so naming `Connection` here fails mypy there only."""
+
+    def send(self, obj: Any) -> None: ...
+
+    def recv(self) -> Any: ...
+
+
+def _serve(conn: _Channel, factory: str, embedder_kwargs: dict[str, Any]) -> None:
     try:
         import importlib
 
