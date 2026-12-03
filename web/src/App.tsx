@@ -2697,8 +2697,12 @@ export const App: React.FC = () => {
                 { keys: "↑ ↓", label: "Navigate" },
                 { keys: "Space", label: "Play" },
                 { keys: "E", label: "Edit in Studio" },
-                { keys: "R", label: "Show in Explorer" },
-                { keys: "F", label: "Favorite" },
+                ...(isLocal
+                  ? [
+                      { keys: "R", label: "Show in Explorer" },
+                      { keys: "F", label: "Favorite" },
+                    ]
+                  : []),
                 { keys: "Enter", label: "Inspector" },
                 { keys: "/", label: "Search" },
                 { keys: "Drag", label: "Export to DAW" },

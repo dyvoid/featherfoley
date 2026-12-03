@@ -28,6 +28,8 @@ test.describe("LAN client", () => {
   test("L21 no folder controls are rendered", async ({ app }) => {
     await expect(row(app, 0)).toBeVisible();
     await expect(foldersButton(app)).toHaveCount(0);
+    await expect(app.getByText("Show in Explorer", { exact: true })).toHaveCount(0);
+    await expect(app.getByText("Favorite", { exact: true })).toHaveCount(0);
     await expect(app.getByRole("button", { name: /Manage folders/ })).toHaveCount(0);
     await expect(foldersModal(app)).toHaveCount(0);
   });
