@@ -150,6 +150,33 @@ How item 4 (the CLI uses the running server) works:
 - The CLI imports neither torch nor LanceDB until a command runs in-process, so a call the server
   answers costs only Python start-up plus one local request.
 
+## Resolved in CLI3
+
+Library commands change the library, which the server also writes (its background indexer, the
+web UI's saves). How the two are kept apart:
+
+- **One writer per library.** A command marked `writes=True` goes to the server serving the
+  library when one runs, and runs in-process only when none does. On the server, the store's
+  write lock orders it with the server's own writers; two processes writing one LanceDB index
+  have no such lock. A write never falls back next to a server for its library: `--in-process`
+  is refused (exit 2), a server that answers but cannot take the command (an older version) is an
+  error (exit 5, restart it), and so is a server that took a write but did not confirm it.
+  `index` is a write that never runs on the server, so it is refused while one serves the
+  library; `rescan` starts the server's background indexer instead (`--wait` follows it).
+- **Same library, not same model.** Only commands that embed a query (`uses_model`: search,
+  similar) need the server to run the CLI's model; the rest, writes included, only need it to
+  serve the CLI's database.
+- **Known gap:** the CLI looks for a server on the config's `[server] port` only. `serve --port`
+  with another port warns that the CLI will not find it, and library changes from the CLI would
+  then be written next to it.
+- Root changes are saved where the web UI saves them (`settings.json` in the data folder), so a
+  server, a CLI process and the UI see the same roots. The web UI does not refresh by itself
+  after a change from the CLI.
+- Changes that name sounds fail as a whole when one is unknown, before anything is written.
+  `export` copies originals and never overwrites: a name that is taken gets ` (2)`, and a folder
+  export that fails midway takes back its copies.
+- Sounds can be piped in: `-` reads file_ids or paths from stdin, as UTF-8 with any BOM removed.
+
 ## Sources (2026-12-01)
 
 - Unity: [Unity CLI as the replacement for the in-Editor MCP server](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli.md),

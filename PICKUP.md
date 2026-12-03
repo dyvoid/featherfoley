@@ -9,11 +9,10 @@ What to do next and why.
 
 ## Next task
 
-Agents CLI3, library commands ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
-[Roadmap](docs/ROADMAP.md)): roots, index status and start, tags, favorites, notes, paths,
-multi-file export, each a `@command` in `backend/commands.py`. Commands that change the library
-must not go through the server path until the server's own writers (the background indexer, the
-UI's user-data saves) and the CLI's are known not to conflict. Then CLI4 to CLI6 in order.
+Agents CLI4, audio commands ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
+[Roadmap](docs/ROADMAP.md)): `fx modules`, `fx render`, `fx apply` over files, folders or search
+results, chains as JSON files. Saving results into the library is a library write: route it like
+the CLI3 writes (`writes=True`, through the server serving the library). Then CLI5 and CLI6.
 
 ## Open work
 

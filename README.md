@@ -78,11 +78,26 @@ uv run featherfoley search "slow wooden floor creak, large empty house" -k 20
 uv run featherfoley search "metallic clang dur:0.5-4 -voice" -q "door slam" --mode hybrid
 uv run featherfoley similar <file_id-or-path>
 uv run featherfoley detail <file_id-or-path>
-# With `featherfoley serve` running, search/similar/detail/stats answer from it (model already
-# loaded); --in-process skips it, --server requires it. Restart `serve` after updating the app:
-# the CLI does not use a server from an older version.
+# With `featherfoley serve` running, read commands answer from it (model already loaded);
+# --in-process skips it, --server requires it. Restart `serve` after updating the app: the CLI
+# does not use a server from an older version.
 # Windows PowerShell 5.1 with a UTF-8 $OutputEncoding adds a BOM when it pipes one program into
-# another; read such input with utf-8-sig, or redirect to a file instead.
+# another; featherfoley's own stdin ignores it, other programs may need utf-8-sig.
+
+# Library: roots, indexing, favorites, tags, notes, paths, export
+uv run featherfoley status                        # roots, background indexer, file counts
+uv run featherfoley roots add "D:/SFX/Foley"      # indexed right away when `serve` runs
+uv run featherfoley rescan --wait                 # background index run on the server
+uv run featherfoley favorite <sound>... [--off]
+uv run featherfoley tag <sound>... --add wind --remove draft
+uv run featherfoley note <sound> "use for the cliff scene"
+uv run featherfoley browse --favorites --user-tag wind
+uv run featherfoley paths <sound>...
+uv run featherfoley export <sound>... --to D:/Picks   # or --zip D:/picks.zip; never overwrites
+# '-' reads sounds from stdin, one per line:
+#   uv run featherfoley search wind | jq -r '.searches[].results[].file_id' | uv run featherfoley export - --to picks
+# While `serve` runs, library changes go through it (it is the library's one writer), and
+# `index` is refused there: use `rescan`.
 
 # 5. View library statistics
 uv run featherfoley stats
