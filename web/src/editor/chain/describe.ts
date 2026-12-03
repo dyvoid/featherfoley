@@ -64,6 +64,10 @@ export function summarizeModule(m: ChainModule, def: ModuleDef | undefined): str
       const mixText = mix < 100 ? `, mix ${mix.toFixed(0)}%` : "";
       return `Compressor: threshold ${num(m, "threshold_db").toFixed(1)} dB, ${num(m, "ratio").toFixed(1)}:1, ${makeup}${mixText}`;
     }
+    case "de_esser": {
+      const removed = m.params.listen_removed === true ? " (only what it removes)" : "";
+      return `De-esser: above ${Math.round(num(m, "frequency_hz"))} Hz, intensity ${num(m, "intensity_pct").toFixed(0)}%, at most ${num(m, "max_reduction_db").toFixed(1)} dB${removed}`;
+    }
     default:
       return label;
   }

@@ -1,6 +1,7 @@
 // The Studio's effects chain on the Edit tab: module list keys (S22), undo / redo (S23) and
 // the chain's behavior (P12). Spec: docs/testing/keyboard-contract.md
 import type { Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import {
   addModule,
   expect,
@@ -84,10 +85,8 @@ test.describe("Studio chain", () => {
     await expect
       .poll(async () => Math.abs((await bottom(picker)) - (await bottom(output))))
       .toBeLessThanOrEqual(1);
-    // Empty categories drop out; every shown column has a module.
     const headers = await picker.locator(".ds-cmd-header").allTextContents();
     expect(headers.length).toBeGreaterThan(1);
-    expect(headers).not.toContain("Cleanup");
     await add.click();
     await expect(picker).toHaveCount(0);
     await expect(moduleCard(app, "Gain")).toBeVisible();
@@ -705,6 +704,40 @@ test.describe("Compressor card", () => {
     await expect(wave).toHaveAttribute("data-reduction", "true");
     await moduleRow(app, "Compressor").getByRole("switch", { name: "Compressor on" }).click();
     await expect(wave).not.toHaveAttribute("data-reduction", "true");
+  });
+});
+
+test("P15 a category with no modules drops out of the picker", async ({ app }) => {
+  // The real registry without its Cleanup modules (routes added later take precedence).
+  const registry = JSON.parse(readFileSync(new URL("./fxModules.json", import.meta.url), "utf-8")) as {
+    modules: { category: string }[];
+  };
+  const trimmed = { ...registry, modules: registry.modules.filter((m) => m.category !== "Cleanup") };
+  await app.route("**/api/fx/modules", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(trimmed) })
+  );
+  await openStudio(app);
+  await studioShell(app).getByRole("button", { name: "Add module" }).click();
+  const headers = await modulePicker(app).locator(".ds-cmd-header").allTextContents();
+  expect(headers.length).toBeGreaterThan(1);
+  expect(headers).not.toContain("Cleanup");
+});
+
+test.describe("De-esser card", () => {
+  test("P13 its controls speak Hz, dB and %, and Listen to removed is a switch", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "De-esser");
+    const card = moduleCard(app, "De-esser");
+    const knob = (name: string) => card.getByRole("button", { name: `${name} value, type to set` });
+    await expect(knob("Frequency")).toContainText("3.00k Hz");
+    await expect(knob("Intensity")).toContainText("50 %");
+    await expect(knob("Max reduction")).toContainText("12.0 dB");
+    await setKnob(app, "De-esser", "Frequency", "6500");
+    await expect(knob("Frequency")).toContainText("6.50k Hz");
+    const removed = card.getByRole("switch", { name: "Listen to removed" });
+    await expect(removed).toHaveAttribute("aria-checked", "false");
+    await removed.click();
+    await expect(removed).toHaveAttribute("aria-checked", "true");
   });
 });
 

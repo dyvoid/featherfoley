@@ -15,6 +15,7 @@ import {
   SlidersVertical,
   TrendingUp,
   Volume2,
+  Wind,
   type LucideIcon,
 } from "lucide-react";
 
@@ -30,6 +31,7 @@ const ICONS: Record<string, LucideIcon> = {
   eq: SlidersVertical,
   pitch: Music,
   compressor: ChevronsDownUp,
+  de_esser: Wind,
 };
 
 export function moduleIcon(type: string): LucideIcon {

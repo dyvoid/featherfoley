@@ -130,7 +130,8 @@ function renderModule(
       // Not shifted: the real module is tested in tests/test_fx.py; the length is kept, as there.
       return chs.map((ch) => ch.slice());
     case "compressor":
-      // Not compressed: the real module is tested in tests/test_fx_filters.py; length kept.
+    case "de_esser":
+      // Not processed: the real modules are tested in tests/test_fx_filters.py; length kept.
       return chs.map((ch) => ch.slice());
     case "clipper": {
       const t = peakOf(chs) * Math.pow(10, -Math.min(12, num(p, "reduction_db", 3)) / 20);

@@ -564,6 +564,60 @@
         "title": "CompressorParams",
         "type": "object"
       }
+    },
+    {
+      "type": "de_esser",
+      "version": 1,
+      "label": "De-esser",
+      "description": "Tame harsh, hissing high frequencies (sibilance) when they get loud.",
+      "category": "Cleanup",
+      "changes_length": false,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "intensity_pct": {
+            "default": 50.0,
+            "description": "How readily harsh high frequencies are turned down. Raise it until the sharp sounds are tamed; 0% does nothing.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Intensity",
+            "type": "number",
+            "unit": "%"
+          },
+          "max_reduction_db": {
+            "default": 12.0,
+            "description": "The most the high frequencies can be turned down. Lower values keep more of the sharpness on the loudest moments.",
+            "maximum": 48.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Max reduction",
+            "type": "number",
+            "unit": "dB"
+          },
+          "frequency_hz": {
+            "default": 3000.0,
+            "description": "Where the reduced range starts: sound above this frequency is turned down, sound below it is left alone. At low sample rates the highest settings are out of reach and the highest one possible is used.",
+            "maximum": 8000.0,
+            "minimum": 500.0,
+            "scale": "log",
+            "step": 10,
+            "title": "Frequency",
+            "type": "number",
+            "unit": "Hz"
+          },
+          "listen_removed": {
+            "default": false,
+            "description": "Play only what the de-esser takes out, to hear whether it catches the right sounds. Turn it off for the processed sound.",
+            "title": "Listen to removed",
+            "type": "boolean"
+          }
+        },
+        "title": "De-esser",
+        "type": "object"
+      }
     }
   ]
 }

@@ -9,9 +9,10 @@ changes the sound's length.
 
 from __future__ import annotations
 
+import math
 from typing import Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from . import dsp
 from .ffmpeg_filter import run_filter
@@ -161,6 +162,144 @@ def _compressor(x: dsp.Audio, sr: int, p: CompressorParams) -> Processed:
     return Processed(run_filter(x, sr, compressor_graph(p)), {"makeup_db": makeup})
 
 
+# ----- De-esser -----
+
+#: The de-esser runs as if the sound were at this rate, whatever its real rate (the samples are
+#: relabelled, not resampled, so nothing changes but the filter's arithmetic). At other rates
+#: the filter's frequency control reaches only part of the range (at 96 kHz about 4.7 kHz at
+#: most), and below 44.1 kHz it scales the wrong way; relabelled, one table serves every rate.
+DEESS_REF_RATE = 44100
+#: The crossover (Hz, -3 dB) of the filter's split at DEESS_REF_RATE for its frequency option
+#: (0..1), measured with noise through the split at full de-essing (ADR 0018). For a crossover
+#: of X Hz at rate sr, look up X * DEESS_REF_RATE / sr. Monotonic up to the last row;
+#: above it the split stops behaving like a crossover.
+DEESS_FREQ_TABLE: tuple[tuple[float, float], ...] = (
+    (0.20, 141.0),
+    (0.24, 206.0),
+    (0.28, 283.0),
+    (0.32, 370.0),
+    (0.36, 475.0),
+    (0.40, 603.0),
+    (0.44, 746.0),
+    (0.48, 904.0),
+    (0.52, 1091.0),
+    (0.56, 1296.0),
+    (0.60, 1533.0),
+    (0.64, 1836.0),
+    (0.68, 2175.0),
+    (0.72, 2591.0),
+    (0.76, 3097.0),
+    (0.80, 3752.0),
+    (0.84, 4682.0),
+    (0.88, 6183.0),
+    (0.90, 7296.0),
+    (0.91, 8393.0),
+)
+#: How far Intensity's 0..100% moves the filter's detector sensitivity (dB). The filter's own
+#: scale is 0..78 dB; this span ends at its top for 96 kHz sound (see DEESS_RATE_COMP_DB).
+DEESS_INTENSITY_SPAN_DB = 58.0
+#: The detector reads sample-to-sample differences, which shrink as the rate rises: at 96 kHz
+#: the same sound needs about 20 dB more sensitivity than at 44.1 kHz. This many dB per decade
+#: of rate above DEESS_REF_RATE keeps a given Intensity about as strong at every rate.
+DEESS_RATE_COMP_DB = 60.0
+#: The filter's sensitivity scale at full intensity (its own constant).
+_DEESS_SENSE_MAX = 8192.0
+#: The filter's most reduction (dB) at its max-reduction option 0; 1 is none.
+_DEESS_MAX_REDUCTION_DB = 48.0
+
+
+class DeEsserParams(Params):
+    # The schema's title is shown with the registry; the class name would spell the filter's.
+    model_config = ConfigDict(extra="forbid", frozen=True, title="De-esser")
+
+    intensity_pct: float = _num(
+        50.0,
+        0.0,
+        100.0,
+        "Intensity",
+        "%",
+        step=1,
+        tip="How readily harsh high frequencies are turned down. Raise it until the sharp"
+        " sounds are tamed; 0% does nothing.",
+    )
+    max_reduction_db: float = _num(
+        12.0,
+        0.0,
+        _DEESS_MAX_REDUCTION_DB,
+        "Max reduction",
+        "dB",
+        step=0.5,
+        tip="The most the high frequencies can be turned down. Lower values keep more of the"
+        " sharpness on the loudest moments.",
+    )
+    frequency_hz: float = _num(
+        3000.0,
+        500.0,
+        8000.0,
+        "Frequency",
+        "Hz",
+        "log",
+        step=10,
+        tip="Where the reduced range starts: sound above this frequency is turned down, sound"
+        " below it is left alone. At low sample rates the highest settings are out of reach and"
+        " the highest one possible is used.",
+    )
+    listen_removed: bool = Field(
+        default=False,
+        title="Listen to removed",
+        description="Play only what the de-esser takes out, to hear whether it catches the"
+        " right sounds. Turn it off for the processed sound.",
+    )
+
+
+def deess_frequency_option(frequency_hz: float, sample_rate: int) -> tuple[float, float]:
+    """The filter's frequency option for a crossover at `frequency_hz`, and the crossover (Hz)
+    it gives at `sample_rate` (lower when the rate cannot reach the one asked for)."""
+    ref_hz = frequency_hz * DEESS_REF_RATE / sample_rate
+    table = DEESS_FREQ_TABLE
+    if ref_hz <= table[0][1]:
+        f, got = table[0]
+    elif ref_hz >= table[-1][1]:
+        f, got = table[-1]
+    else:
+        for (f0, h0), (f1, h1) in zip(table, table[1:], strict=False):
+            if h0 <= ref_hz <= h1:
+                t = (math.log(ref_hz) - math.log(h0)) / (math.log(h1) - math.log(h0))
+                f, got = f0 + t * (f1 - f0), ref_hz
+                break
+    return f, got * sample_rate / DEESS_REF_RATE
+
+
+def deess_intensity_option(intensity_pct: float, sample_rate: int) -> float:
+    """The filter's intensity option (0..1) for Intensity (%) at `sample_rate`."""
+    if intensity_pct <= 0:
+        return 0.0
+    sense_db = intensity_pct / 100 * DEESS_INTENSITY_SPAN_DB + DEESS_RATE_COMP_DB * math.log10(
+        sample_rate / DEESS_REF_RATE
+    )
+    # The filter's sensitivity is option**5 * _DEESS_SENSE_MAX.
+    return min(1.0, max(0.0, (10 ** (sense_db / 20) / _DEESS_SENSE_MAX) ** 0.2))
+
+
+def deesser_graph(p: DeEsserParams, sample_rate: int) -> str:
+    f, _ = deess_frequency_option(p.frequency_hz, sample_rate)
+    opts = {
+        "i": _opt(deess_intensity_option(p.intensity_pct, sample_rate), 0.0, 1.0),
+        "m": _opt(1.0 - p.max_reduction_db / _DEESS_MAX_REDUCTION_DB, 0.0, 1.0),
+        "f": _opt(f, 0.0, 1.0),
+        "s": "e" if p.listen_removed else "o",
+    }
+    graph = "deesser=" + ":".join(f"{k}={v}" for k, v in opts.items())
+    if sample_rate == DEESS_REF_RATE:
+        return graph
+    return f"asetrate={DEESS_REF_RATE},{graph},asetrate={sample_rate}"
+
+
+def _deesser(x: dsp.Audio, sr: int, p: DeEsserParams) -> Processed:
+    _, applied = deess_frequency_option(p.frequency_hz, sr)
+    return Processed(run_filter(x, sr, deesser_graph(p, sr)), {"frequency_hz": applied})
+
+
 FILTER_MODULES: list[ModuleDef] = [
     ModuleDef(
         "compressor",
@@ -171,4 +310,14 @@ FILTER_MODULES: list[ModuleDef] = [
         _compressor,
         category="Dynamics",
     ),
+    ModuleDef(
+        "de_esser",
+        1,
+        "De-esser",
+        "Tame harsh, hissing high frequencies (sibilance) when they get loud.",
+        DeEsserParams,
+        _deesser,
+        category="Cleanup",
+    ),
+
 ]

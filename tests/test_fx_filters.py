@@ -15,9 +15,12 @@ from featherfoley.fx.chain import ChainSpec, ModuleSpec, RenderError, render
 from featherfoley.fx.ffmpeg_filter import FilterError, run_filter
 from featherfoley.fx.ffmpeg_modules import (
     AUTO_MAKEUP_SHARE,
+    DEESS_FREQ_TABLE,
     FILTER_MODULES,
     CompressorParams,
     auto_makeup_db,
+    deess_frequency_option,
+    deess_intensity_option,
     static_gain_db,
 )
 from featherfoley.fx.store import FxStore
@@ -30,8 +33,12 @@ INSIDER_WORDS = ("ffmpeg", "acompressor", "agate", "alimiter", "afftdn", "acrush
 
 
 def _render(audio: F32, sr: int = SR, **params: Any) -> F32:
+    return _render_module("compressor", audio, sr, **params)
+
+
+def _render_module(kind: str, audio: F32, sr: int = SR, **params: Any) -> F32:
     store = FxStore(1 << 30)
-    chain = ChainSpec(modules=[ModuleSpec(id="c", type="compressor", version=1, params=params)])
+    chain = ChainSpec(modules=[ModuleSpec(id="c", type=kind, version=1, params=params)])
     return render(store, store.add_source(audio, sr), chain).audio
 
 
@@ -223,6 +230,155 @@ def test_compressor_silence_stays_silent() -> None:
 def test_compressor_rejects_bad_params(params: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
         _render(_noise(1, 1000), **params)
+
+
+# ----- Shared by every filter module -----
+
+#: Each filter module with settings that make it act hard on the test material.
+HARD_SETTINGS: dict[str, dict[str, Any]] = {
+    "compressor": {"threshold_db": -40, "ratio": 10, "attack_ms": 0.1},
+    "de_esser": {"intensity_pct": 100, "max_reduction_db": 48},
+}
+
+
+def test_every_filter_module_is_covered_here() -> None:
+    assert {m.kind for m in FILTER_MODULES} == set(HARD_SETTINGS)
+
+
+@pytest.mark.parametrize("kind", sorted(HARD_SETTINGS))
+@pytest.mark.parametrize("channels", [1, 2, 9])
+@pytest.mark.parametrize("sr", [8000, 44100, 96000])
+def test_filter_module_keeps_length_and_clicks_in_place(kind: str, channels: int, sr: int) -> None:
+    x = np.zeros((channels, sr), np.float32)
+    x[:, sr // 2] = 0.9
+    y = _render_module(kind, x, sr, **HARD_SETTINGS[kind])
+    assert y.shape == x.shape
+    assert np.all(np.argmax(np.abs(y), axis=1) == sr // 2)
+
+
+@pytest.mark.parametrize("kind", sorted(HARD_SETTINGS))
+def test_filter_module_silence_stays_silent(kind: str) -> None:
+    y = _render_module(kind, np.zeros((2, SR), np.float32), **HARD_SETTINGS[kind])
+    assert np.all(np.isfinite(y)) and float(np.abs(y).max()) < 1e-9
+
+
+# ----- De-esser -----
+
+
+def _band_db(x: F32, sr: int, lo: float, hi: float) -> float:
+    """RMS level (dB) of x between lo and hi Hz."""
+    spec = np.abs(np.fft.rfft(x, axis=-1)) ** 2
+    freqs = np.fft.rfftfreq(x.shape[-1], 1 / sr)
+    band = spec[..., (freqs >= lo) & (freqs < hi)].sum()
+    return 10 * math.log10(max(float(band), 1e-30))
+
+
+def _sibilant(sr: int, seconds: float = 2.0) -> F32:
+    """A low buzz with bursts of loud 5-9 kHz noise: something for a de-esser to catch."""
+    n = int(seconds * sr)
+    t = np.arange(n) / sr
+    buzz = sum(np.sin(2 * math.pi * 150 * k * t) / k for k in range(1, 12))
+    buzz = buzz / np.abs(buzz).max() * 0.25
+    spec = np.fft.rfft(np.random.default_rng(3).standard_normal(n))
+    freqs = np.fft.rfftfreq(n, 1 / sr)
+    spec[(freqs < 5000) | (freqs > 9000)] = 0
+    hiss = np.fft.irfft(spec, n)
+    hiss = hiss / np.sqrt(np.mean(hiss**2)) * 10 ** (-18 / 20)
+    bursts = (np.sin(2 * math.pi * 1.5 * t) > 0.6).astype(float)
+    return np.asarray([buzz * (1 - bursts) + hiss * bursts], np.float32)
+
+
+@pytest.mark.parametrize("sr", [44100, 48000, 96000])
+def test_deesser_turns_down_sibilance_and_leaves_the_rest(sr: int) -> None:
+    x = _sibilant(sr)
+    y = _render_module("de_esser", x, sr, intensity_pct=80, max_reduction_db=24)
+    assert _band_db(y, sr, 5000, 9000) < _band_db(x, sr, 5000, 9000) - 3
+    assert _band_db(y, sr, 100, 1000) == pytest.approx(_band_db(x, sr, 100, 1000), abs=0.5)
+
+
+@pytest.mark.parametrize("params", [{"intensity_pct": 0.0}, {"max_reduction_db": 0.0}])
+def test_deesser_neutral_settings_are_identity(params: dict[str, Any]) -> None:
+    x = _sibilant(SR)
+    y = _render_module("de_esser", x, **params)
+    assert np.allclose(y, x, atol=1e-5)
+
+
+def test_deesser_listen_to_removed_is_the_difference() -> None:
+    x = _sibilant(SR)
+    out = _render_module("de_esser", x, intensity_pct=80)
+    removed = _render_module("de_esser", x, intensity_pct=80, listen_removed=True)
+    assert np.allclose(out + removed, x, atol=1e-5)
+    assert float(np.abs(removed).max()) > 0.01
+
+
+def test_deesser_frequency_maps_hz_to_the_measured_table() -> None:
+    f_lo, h_lo = DEESS_FREQ_TABLE[5]
+    assert deess_frequency_option(h_lo, 44100) == pytest.approx((f_lo, h_lo))
+    # At another rate the table's crossover scales with the rate.
+    f, got = deess_frequency_option(3000.0, 96000)
+    assert got == pytest.approx(3000.0)
+    assert deess_frequency_option(3000.0 * 44100 / 96000, 44100)[0] == pytest.approx(f)
+    # Out of reach at a low rate: the highest crossover possible, reported as applied.
+    f, got = deess_frequency_option(8000.0, 16000)
+    assert f == DEESS_FREQ_TABLE[-1][0] and got == pytest.approx(
+        DEESS_FREQ_TABLE[-1][1] * 16000 / 44100
+    )
+    options = [deess_frequency_option(hz, 48000)[0] for hz in (500, 1000, 2000, 4000, 8000)]
+    assert options == sorted(options)
+
+
+@pytest.mark.parametrize("sr", [44100, 48000, 96000])
+def test_deesser_crossover_matches_the_frequency_asked_for(sr: int) -> None:
+    """Through the split at full de-essing, a tone at the frequency set comes out about 3 dB
+    down (the slope there is gentle, about 1 dB per half octave, hence the tolerance)."""
+    t = np.arange(sr) / sr
+    noise = np.random.default_rng(0).standard_normal(sr) * 0.02  # keeps the detector busy
+    for hz in (1000.0, 4000.0):
+        x = np.asarray([0.02 * np.sin(2 * math.pi * hz * t) + noise], np.float32)
+        y = _render_module(
+            "de_esser", x, sr, intensity_pct=100, max_reduction_db=48, frequency_hz=hz
+        )
+        skip = sr // 4
+        window = np.hanning(sr - skip)
+        k = round(hz * (sr - skip) / sr)
+        gain = abs(np.fft.rfft(y[0, skip:] * window)[k]) / abs(np.fft.rfft(x[0, skip:] * window)[k])
+        assert _db(gain) == pytest.approx(-3.0, abs=0.75), f"{hz} Hz at {sr} Hz"
+
+
+def test_deesser_intensity_is_about_as_strong_at_every_rate() -> None:
+    cuts = []
+    for sr in (44100, 48000, 96000):
+        x = _sibilant(sr)
+        y = _render_module("de_esser", x, sr, intensity_pct=85, max_reduction_db=24)
+        cuts.append(_band_db(x, sr, 5000, 9000) - _band_db(y, sr, 5000, 9000))
+    assert min(cuts) > 3 and max(cuts) - min(cuts) < 4, cuts
+    assert deess_intensity_option(0, 48000) == 0
+    assert deess_intensity_option(100, 96000) == pytest.approx(1.0, abs=0.01)
+
+
+def test_deesser_reports_the_applied_frequency_through_the_chain() -> None:
+    store = FxStore(1 << 30)
+    spec = ModuleSpec(id="d", type="de_esser", version=1, params={"frequency_hz": 8000.0})
+    res = render(store, store.add_source(_sibilant(16000), 16000), ChainSpec(modules=[spec]))
+    applied = res.info["d"]["frequency_hz"]
+    assert applied == pytest.approx(DEESS_FREQ_TABLE[-1][1] * 16000 / 44100)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"intensity_pct": -1.0},
+        {"intensity_pct": 101.0},
+        {"max_reduction_db": 49.0},
+        {"frequency_hz": 400.0},
+        {"frequency_hz": 9000.0},
+        {"listen_removed": "maybe"},
+        {"i": 0.5},
+    ],
+)
+def test_deesser_rejects_bad_params(params: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        _render_module("de_esser", _noise(1, 1000), **params)
 
 
 # ----- Through the API, as the Studio uses it -----
