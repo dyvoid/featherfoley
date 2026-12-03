@@ -9,12 +9,11 @@ What to do next and why.
 
 ## Next task
 
-Agents CLI2, server-backed execution ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
-[Roadmap](docs/ROADMAP.md)): the CLI uses a running local `featherfoley serve` and falls back to
-in-process. Every command already goes through `run_command` in `backend/commands.py`, so the
-server side can be one generic endpoint that runs a command by name. Each in-process call pays the
-torch import and, for text queries, the CLAP load; measure cold vs warm per command on the Windows
-machine. Then CLI3 to CLI6 in order.
+Agents CLI3, library commands ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
+[Roadmap](docs/ROADMAP.md)): roots, index status and start, tags, favorites, notes, paths,
+multi-file export, each a `@command` in `backend/commands.py`. Commands that change the library
+must not go through the server path until the server's own writers (the background indexer, the
+UI's user-data saves) and the CLI's are known not to conflict. Then CLI4 to CLI6 in order.
 
 ## Open work
 

@@ -152,7 +152,9 @@ and follows the output contract of [ADR 0013](docs/adr/0013-cli-first-agent-inte
 `--json/--no-json` (JSON by default when stdout is not a terminal), results on stdout, logs and
 progress on stderr, JSON errors and documented exit codes. Search hits are compact by default
 (`--detail` adds every stored field and the full tag set). `index` reports throughput, ETA, error
-counts and GPU memory on stderr.
+counts and GPU memory on stderr. `search`, `similar`, `detail` and `stats` use a running local
+`featherfoley serve` for the same library when there is one (`--server` / `--in-process` to
+choose), so they skip the model load.
 
 ---
 

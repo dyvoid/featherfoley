@@ -78,6 +78,8 @@ uv run featherfoley search "slow wooden floor creak, large empty house" -k 20
 uv run featherfoley search "metallic clang dur:0.5-4 -voice" -q "door slam" --mode hybrid
 uv run featherfoley similar <file_id-or-path>
 uv run featherfoley detail <file_id-or-path>
+# With `featherfoley serve` running, search/similar/detail/stats answer from it (model already
+# loaded); --in-process skips it, --server requires it.
 
 # 5. View library statistics
 uv run featherfoley stats
@@ -148,6 +150,7 @@ backend/            Python package `featherfoley`
   fx/               Studio effects chain: modules, chain executor, stage cache, /api/fx routes
   cli.py            Typer CLI: index, search, similar, detail, stats, eval, serve
   commands.py       Shared command layer behind the CLI (and MCP): params, results, errors
+  server_client.py  Runs CLI commands on a running local server when there is one
   config.py         Pydantic settings loaded from config.toml + persisted settings.json
   scan.py           Library walker, Windows long/unicode paths, manifest diffing
   ffmpeg.py         Which ffmpeg runs (bundled, or a configured override)

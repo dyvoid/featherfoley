@@ -129,6 +129,22 @@ The points item 3 left to CLI1:
   `-q/--query`, so a forgotten pair of quotes never splits one search into several.
 - stdout and stderr are UTF-8 whatever the console code page.
 
+## Resolved in CLI2
+
+How item 4 (the CLI uses the running server) works:
+
+- Only commands marked `server=True` in the registry go to a server: the read-only, quick ones.
+  Long or file-writing commands (index, eval) always run in the calling process.
+- The CLI only ever calls `127.0.0.1` on the configured `[server] port`, never the bind host, so
+  it cannot drive another machine. The server's `/api/commands/{name}` refuses LAN clients.
+- The server must serve the CLI's library: `/api/health` reports its database path and the CLI
+  compares it with its own config. Loopback calls bypass any proxy settings.
+- Default: try the server, fall back in-process (quietly when nothing listens, with a stderr line
+  when a server answered but could not be used). `--server` requires it (exit 5 otherwise),
+  `--in-process` skips it. JSON output carries `"execution": "server" | "in-process"`.
+- The CLI imports neither torch nor LanceDB until a command runs in-process, so a call the server
+  answers costs only Python start-up plus one local request.
+
 ## Sources (2026-12-01)
 
 - Unity: [Unity CLI as the replacement for the in-Editor MCP server](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli.md),
