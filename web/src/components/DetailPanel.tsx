@@ -341,108 +341,110 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
         </div>
 
         {/* Curation */}
-        <div className="sfx-inspector-section">
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: "var(--space-3)",
-            }}
-          >
-            <span className="ds-panel-title">Curation</span>
-            <button
-              type="button"
-              onClick={handleToggleFavorite}
-              className={`ds-btn ds-btn-sm ${
-                hit.favorite ? "ds-btn-danger" : "ds-btn-secondary"
-              }`}
-            >
-              <Heart size={14} />
-              {hit.favorite ? "Favorited" : "Favorite"}
-            </button>
-          </div>
-          {actionError && (
-            <div className="ds-input-error" style={{ marginBottom: "var(--space-2)" }}>
-              {actionError}
-            </div>
-          )}
-
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "var(--space-1)",
-              marginBottom: "var(--space-3)",
-            }}
-          >
-            {hit.user_tags.map((t) => (
-              <span key={t} className="ds-badge ds-badge-accent">
-                {t}
-                <button
-                  type="button"
-                  onClick={() => handleRemoveTag(t)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "inherit",
-                    marginLeft: 6,
-                    cursor: "pointer",
-                    padding: 0,
-                  }}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-
-          <form
-            onSubmit={handleAddTag}
-            style={{
-              display: "flex",
-              gap: "var(--space-2)",
-              marginBottom: "var(--space-3)",
-            }}
-          >
-            <div className="ds-input-box" style={{ flex: 1 }}>
-              <input
-                type="text"
-                value={tagInput}
-                onChange={(e) => setTagInput(e.target.value)}
-                placeholder="Add tag"
-                className="ds-input"
-              />
-            </div>
-            <button type="submit" className="ds-btn ds-btn-secondary">
-              Add
-            </button>
-          </form>
-
-          <div className="ds-input-field">
-            <label className="ds-input-label">Notes</label>
+        {isLocal && (
+          <div className="sfx-inspector-section">
             <div
-              className="ds-input-box"
               style={{
-                height: "auto",
-                padding: "var(--space-2) var(--space-3)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "var(--space-3)",
               }}
             >
-              <textarea
-                rows={2}
-                value={noteInput}
-                onChange={(e) => {
-                  noteDirtyRef.current = true;
-                  setNoteInput(e.target.value);
+              <span className="ds-panel-title">Curation</span>
+              <button
+                type="button"
+                onClick={handleToggleFavorite}
+                className={`ds-btn ds-btn-sm ${
+                  hit.favorite ? "ds-btn-danger" : "ds-btn-secondary"
+                }`}
+              >
+                <Heart size={14} />
+                {hit.favorite ? "Favorited" : "Favorite"}
+              </button>
+            </div>
+            {actionError && (
+              <div className="ds-input-error" style={{ marginBottom: "var(--space-2)" }}>
+                {actionError}
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "var(--space-1)",
+                marginBottom: "var(--space-3)",
+              }}
+            >
+              {hit.user_tags.map((t) => (
+                <span key={t} className="ds-badge ds-badge-accent">
+                  {t}
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveTag(t)}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "inherit",
+                      marginLeft: 6,
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleAddTag}
+              style={{
+                display: "flex",
+                gap: "var(--space-2)",
+                marginBottom: "var(--space-3)",
+              }}
+            >
+              <div className="ds-input-box" style={{ flex: 1 }}>
+                <input
+                  type="text"
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  placeholder="Add tag"
+                  className="ds-input"
+                />
+              </div>
+              <button type="submit" className="ds-btn ds-btn-secondary">
+                Add
+              </button>
+            </form>
+
+            <div className="ds-input-field">
+              <label className="ds-input-label">Notes</label>
+              <div
+                className="ds-input-box"
+                style={{
+                  height: "auto",
+                  padding: "var(--space-2) var(--space-3)",
                 }}
-                onBlur={handleSaveNote}
-                placeholder="Add production note"
-                className="ds-input"
-                style={{ resize: "vertical" }}
-              />
+              >
+                <textarea
+                  rows={2}
+                  value={noteInput}
+                  onChange={(e) => {
+                    noteDirtyRef.current = true;
+                    setNoteInput(e.target.value);
+                  }}
+                  onBlur={handleSaveNote}
+                  placeholder="Add production note"
+                  className="ds-input"
+                  style={{ resize: "vertical" }}
+                />
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Embedded Tags */}
         <div className="sfx-inspector-section">

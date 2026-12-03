@@ -424,11 +424,12 @@ const ResultRow = React.memo(function ResultRow({
           >
             {hit.filename}
           </span>
-          {hit.user_tags.map((t) => (
-            <span key={t} className="ds-badge ds-badge-accent">
-              {t}
-            </span>
-          ))}
+          {isLocal &&
+            hit.user_tags.map((t) => (
+              <span key={t} className="ds-badge ds-badge-accent">
+                {t}
+              </span>
+            ))}
         </div>
         <div className="sfx-row-folder" title={hit.folder}>
           {formatQuietFolder(hit.folder, hit.root)}
@@ -527,24 +528,26 @@ const ResultRow = React.memo(function ResultRow({
           <Sparkles size={14} />
         </button>
 
-        <button
-          type="button"
-          onClick={(e) => actions.favorite(e, hit)}
-          className={`sfx-icon-btn ${
-            hit.favorite ? "fav-active" : ""
-          }`}
-          aria-label={
-            hit.favorite
-              ? "Remove from favorites"
-              : "Add to favorites"
-          }
-          title="Toggle favorite (F)"
-        >
-          <Heart
-            size={14}
-            fill={hit.favorite ? "currentColor" : "none"}
-          />
-        </button>
+        {isLocal && (
+          <button
+            type="button"
+            onClick={(e) => actions.favorite(e, hit)}
+            className={`sfx-icon-btn ${
+              hit.favorite ? "fav-active" : ""
+            }`}
+            aria-label={
+              hit.favorite
+                ? "Remove from favorites"
+                : "Add to favorites"
+            }
+            title="Toggle favorite (F)"
+          >
+            <Heart
+              size={14}
+              fill={hit.favorite ? "currentColor" : "none"}
+            />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1366,7 +1369,7 @@ export const App: React.FC = () => {
       ) {
         e.preventDefault();
         const currentHit = results[selectedIndex];
-        if (currentHit) {
+        if (currentHit && isLocal) {
           void toggleFavoriteFile(currentHit);
         }
       } else if (e.key === "/") {
@@ -2112,16 +2115,20 @@ export const App: React.FC = () => {
                       }}
                     />
                   </label>
-                  <div className="sfx-divider-v" />
-                  <button
-                  type="button"
-                  onClick={() => setLibraryModalOpen(true)}
-                  className="ds-btn ds-btn-secondary sfx-btn-lg"
-                  title="Manage your library folders"
-                >
-                  <FolderOpen size={14} />
-                  {roots.length > 0 ? `Folders (${roots.length})` : "Folders"}
-                </button>
+                  {isLocal && (
+                    <>
+                      <div className="sfx-divider-v" />
+                      <button
+                        type="button"
+                        onClick={() => setLibraryModalOpen(true)}
+                        className="ds-btn ds-btn-secondary sfx-btn-lg"
+                        title="Manage your library folders"
+                      >
+                        <FolderOpen size={14} />
+                        {roots.length > 0 ? `Folders (${roots.length})` : "Folders"}
+                      </button>
+                    </>
+                  )}
                 </div>
               </form>
             )}
@@ -2215,28 +2222,32 @@ export const App: React.FC = () => {
                     />
                   </div>
 
-                  <div className="ds-input-field">
-                    <label className="ds-microlabel">Tag</label>
-                    <DsSelect
-                      value={filters.userTag}
-                      width={130}
-                      ariaLabel="Tag"
-                      options={[
-                        { value: "", label: "Any tag" },
-                        ...(availFilters?.user_tags || []).map((t) => ({
-                          value: t,
-                          label: `#${t}`,
-                        })),
-                      ]}
-                      onChange={(val) => changeFilters({ userTag: val })}
-                    />
-                  </div>
+                  {isLocal && (
+                    <>
+                      <div className="ds-input-field">
+                        <label className="ds-microlabel">Tag</label>
+                        <DsSelect
+                          value={filters.userTag}
+                          width={130}
+                          ariaLabel="Tag"
+                          options={[
+                            { value: "", label: "Any tag" },
+                            ...(availFilters?.user_tags || []).map((t) => ({
+                              value: t,
+                              label: `#${t}`,
+                            })),
+                          ]}
+                          onChange={(val) => changeFilters({ userTag: val })}
+                        />
+                      </div>
 
-                  <FilterCheck
-                    label="Favorites only"
-                    checked={filters.favoritesOnly}
-                    onChange={(on) => changeFilters({ favoritesOnly: on })}
-                  />
+                      <FilterCheck
+                        label="Favorites only"
+                        checked={filters.favoritesOnly}
+                        onChange={(on) => changeFilters({ favoritesOnly: on })}
+                      />
+                    </>
+                  )}
                   <FilterCheck
                     label="Loopable only"
                     checked={filters.minLoopScore !== ""}
@@ -2303,13 +2314,15 @@ export const App: React.FC = () => {
           <span style={{ flex: 1 }} title={indexing.error}>
             Scanning stopped: {indexing.error.split(/\r?\n/)[0]}
           </span>
-          <button
-            type="button"
-            onClick={() => void handleRescan(false)}
-            className="ds-btn ds-btn-secondary ds-btn-sm"
-          >
-            Try again
-          </button>
+          {isLocal && (
+            <button
+              type="button"
+              onClick={() => void handleRescan(false)}
+              className="ds-btn ds-btn-secondary ds-btn-sm"
+            >
+              Try again
+            </button>
+          )}
         </div>
       )}
 
@@ -2331,20 +2344,24 @@ export const App: React.FC = () => {
             {hasIndexedFiles &&
               " Files may have moved, so results can be out of date."}
           </span>
-          <button
-            type="button"
-            onClick={() => void handleRescan(false)}
-            className="ds-btn ds-btn-secondary ds-btn-sm"
-          >
-            Scan for changes
-          </button>
-          <button
-            type="button"
-            onClick={() => setLibraryModalOpen(true)}
-            className="ds-btn ds-btn-secondary ds-btn-sm"
-          >
-            Manage folders
-          </button>
+          {isLocal && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleRescan(false)}
+                className="ds-btn ds-btn-secondary ds-btn-sm"
+              >
+                Scan for changes
+              </button>
+              <button
+                type="button"
+                onClick={() => setLibraryModalOpen(true)}
+                className="ds-btn ds-btn-secondary ds-btn-sm"
+              >
+                Manage folders
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -2399,17 +2416,19 @@ export const App: React.FC = () => {
                 onToggle={toggleFolderFilter}
               />
             </div>
-            <div className="sfx-folder-foot">
-              <button
-                type="button"
-                onClick={() => setLibraryModalOpen(true)}
-                className="ds-btn ds-btn-ghost ds-btn-sm"
-                title="Add, remove or rescan your library folders"
-              >
-                <FolderOpen size={14} />
-                Manage folders
-              </button>
-            </div>
+            {isLocal && (
+              <div className="sfx-folder-foot">
+                <button
+                  type="button"
+                  onClick={() => setLibraryModalOpen(true)}
+                  className="ds-btn ds-btn-ghost ds-btn-sm"
+                  title="Add, remove or rescan your library folders"
+                >
+                  <FolderOpen size={14} />
+                  Manage folders
+                </button>
+              </div>
+            )}
           </aside>
         )}
         {hasIndexedFiles && folderPaneOpen && (

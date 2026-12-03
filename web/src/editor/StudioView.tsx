@@ -463,7 +463,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
   }, [saveDlg]);
 
-  const canSaveToLibrary = libraryRoots.length > 0;
+  // Saving writes into the host's library folders, so only the host machine offers it.
+  const canSaveToLibrary = isLocal && libraryRoots.length > 0;
   const onLoopPage = page === "loop";
   // The trim markers belong to the edit page, whichever module or tab is in front.
   const showCrop = page === "edit";

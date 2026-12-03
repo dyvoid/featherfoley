@@ -52,7 +52,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       </div>
     </div>
   );
-  const manage = roots.length > 0 && (
+  const manage = isLocal && roots.length > 0 && (
     <button type="button" className="ds-btn ds-btn-ghost" onClick={onManageFolders}>
       <FolderCog size={14} />
       Manage folders

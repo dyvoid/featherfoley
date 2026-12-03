@@ -45,7 +45,7 @@ Global principles:
 | L18 | Play from best match switch, Favorites only checkbox | Tab, then Space / Enter | Reachable by Tab and toggled by keyboard; exposes role and checked state. |
 | L19 | an error in the Library or the Studio (e.g. reveal failed, render failed) | click × | Errors show as the kit's toast (danger dot, what failed, why), the same in both tabs, above the status bar; one stays until its × dismisses it or a newer error replaces it, and is not repeated in the status line. Status messages (e.g. "Finding sounds similar to …") stay in the status line and clear after ~5 s. The "Similar to …" chip in the search bar is not transient and has an "Exit similarity view" button. |
 | L20 | Library modal / first-run screen | click / Enter | "Add folder…" opens the native picker and adds the pick. "or enter a path" reveals an empty, focused path field (no placeholder); Enter adds and hides it; Cancel hides it and returns focus to "or enter a path". |
-| L21 | UI opened from another machine on the LAN (`/api/library` reports `is_local: false`) | R | Does nothing (no reveal request). Reveal, Copy path, Add folder, Remove, Scan and Rebuild controls are not rendered; the Folders list is read-only. Search, playback, favorites, Studio and save-to-library work as usual. |
+| L21 | UI opened from another machine on the LAN (`/api/library` reports `is_local: false`) | R | Does nothing (no reveal request). Reveal, Copy path, every folder control (Folders button, Manage folders, Add, Remove, Scan, Rebuild), Save to Library, favorites, tags and notes are not rendered, and F does nothing; Ctrl+S in the Studio opens Download. Search, playback, similar search, Studio editing and Download work as usual. |
 
 ## Tabs
 
