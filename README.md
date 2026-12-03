@@ -103,12 +103,12 @@ uv run featherfoley serve --host 0.0.0.0
 ```
 
 Open `http://<that-machine's-IP>:8765` (e.g. `http://192.168.1.10:8765`) from the other computer;
-by machine name (`http://mypc.local:8765`) the app loads, but search, saving and favorites are
-refused (DNS-rebinding protection). Set up library folders by using the app
-on the host itself at `http://localhost:8765`; remote browsers can search, play, favorite, edit in
-the Studio and save into existing library folders, but folder setup and "Reveal in Explorer" are
-host-only and hidden there. There is no authentication, so use this on a trusted network only
-([ADR 0008](docs/adr/0008-lan-access-from-other-machines.md)).
+by machine name (`http://mypc.local:8765`) the app loads, but search and every other `POST` are
+refused (DNS-rebinding protection). Everything that writes to the library (folder setup, saving
+into it, favorites, tags, notes, "Reveal in Explorer") is done in the app on the host itself at
+`http://localhost:8765`; remote browsers can search, play, find similar sounds, edit in the Studio
+and download the result, and those host-only controls are hidden there. There is no authentication, so use this on a trusted network only
+([ADR 0008](docs/adr/0008-lan-access-from-other-machines.md), [ADR 0023](docs/adr/0023-lan-clients-are-read-only.md)).
 
 ### Running the MCP Server
 

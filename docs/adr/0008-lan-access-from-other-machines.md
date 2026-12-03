@@ -1,6 +1,6 @@
 # ADR 0008: Serving the UI to Other Machines on the LAN
 
-- **Status:** Accepted
+- **Status:** Accepted; item 4 superseded by [ADR 0023](0023-lan-clients-are-read-only.md)
 - **Date:** 2026-11-20
 
 ## Context
