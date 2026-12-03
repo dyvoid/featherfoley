@@ -43,7 +43,10 @@ sample for sample), and some filters add delay or change the sample count at the
 7. **Cards.** A filter module starts on a generated card. A parameter can carry `shown_when`
    (other parameters' values) so a control that does nothing in the current state is hidden
    rather than greyed out (DESIGN.md, Only what works now). Modules whose settings are hard to
-   judge by ear alone get a designed card with live indicators (ADR 0017). The Compressor's card
+   judge by ear alone get a designed card with live indicators (ADR 0017): the dynamics modules
+   (Compressor, Gate, Limiter) each show their transfer curve with the sound's level on it, a
+   gain-reduction meter and their gain reduction over the waveform, from a browser port of the
+   filter checked against the backend render. The Compressor's card
    draws its transfer curve and its gain reduction from `web/src/editor/chain/compressor.ts`,
    a port of the filter's detector and gain computer (one-pole attack / release on the
    channel-averaged level, squared for RMS, the knee in the log domain). It matched the

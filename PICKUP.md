@@ -18,7 +18,8 @@ CLI1 starts once the user accepts it.
 
 - FX batch 1 on the shared filter runner ([ADR 0016](docs/adr/0016-ffmpeg-filter-modules.md)):
   De-esser (sweep its unitless frequency value first, to label it in Hz), Gate, De-noise, Limiter
-  (a module of its own, apart from the Clipper), Bitcrusher.
+  (a module of its own, apart from the Clipper), Bitcrusher. Gate and Limiter get live cards like
+  the Compressor's (ADR 0016 item 7).
 - Compressor card on long files: its gain-reduction trace runs on the main thread once the
   settings settle (about 1 s per 10 min of stereo); move it to a Web Worker.
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
