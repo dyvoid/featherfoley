@@ -1512,7 +1512,8 @@ body.sfx-resizing-x {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1 1 240px;
+  /* Takes what the panel below leaves, down to the minimum; the panel shrinks past that. */
+  flex: 1 1 0;
   min-height: 180px;
   margin: var(--sfx-gutter);
   border: var(--border-width) solid var(--border-subtle);
@@ -1799,6 +1800,33 @@ body.sfx-resizing-x {
   flex-shrink: 0;
 }
 
+/* A short window scales the transport down (the play button and icon buttons keep the 28px
+   control floor) so the waveform and the rack keep their room. */
+@media (max-height: 860px) and (pointer: fine) {
+  .sfx-editor-transport-bar {
+    padding-block: var(--space-1);
+  }
+
+  .sfx-tp-pill {
+    padding: 2px 10px;
+  }
+
+  .sfx-tp-play-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .sfx-tp-play-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .sfx-tp-icon-btn {
+    width: 28px;
+    height: 28px;
+  }
+}
+
 @media (max-width: 1000px) {
   .sfx-meter-slot,
   .sfx-signal-meters .rms,
@@ -1952,11 +1980,14 @@ body.sfx-resizing-x {
 }
 
 /* The Edit / Create panel keeps one height whatever is in it, so the waveform above does not
-   jump: the tallest module (Tone & EQ's graph) sets it. Over 50vh, or where a module wraps on
-   narrow windows, it scrolls. */
+   jump: the tallest module (Tone & EQ's graph) sets the 384px basis. On a window too short for
+   it and the waveform's minimum, the panel shrinks down to --sfx-rack-min and its cards scroll
+   inside themselves, so the footer never leaves the screen. */
 .sfx-editor-rack.sfx-studio-panel {
-  flex: 0 0 auto;
-  height: 384px;
+  --sfx-rack-min: 200px;
+  flex: 0 1 384px;
+  min-height: var(--sfx-rack-min);
+  max-height: none;
   box-sizing: border-box;
 }
 
@@ -4153,6 +4184,12 @@ button.ds-check:focus-visible {
 /* The EQ in a chain card: a shorter graph so the band pills fit under the card header. */
 .sfx-module-card.custom .sfx-eq-graph {
   height: 168px;
+}
+
+@media (max-height: 820px) {
+  .sfx-module-card.custom .sfx-eq-graph {
+    height: 132px;
+  }
 }
 
 .sfx-module-card.custom .sfx-rack-card {
