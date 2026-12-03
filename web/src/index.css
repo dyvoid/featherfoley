@@ -3748,8 +3748,14 @@ button.ds-check:focus-visible {
 
 /* With the chain bypassed every module reads as bypassed, but each keeps its own switch (and
    its strike-through when it is off by itself). */
-.sfx-chain.chain-bypassed .sfx-chain-row-name {
-  color: var(--text-tertiary);
+/* The rows grey out whole (switch, icon, name, ×), as the cards' bodies fade; they still work.
+   A focused control comes back to full strength so its focus ring stays readable. */
+.sfx-chain.chain-bypassed .sfx-chain-row > * {
+  opacity: 0.45;
+}
+
+.sfx-chain.chain-bypassed .sfx-chain-row > :focus-visible {
+  opacity: 1;
 }
 
 .sfx-chain.chain-bypassed .sfx-module-card-body {
