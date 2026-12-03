@@ -45,6 +45,25 @@ BITRATES: dict[str, tuple[int, ...]] = {
 }
 
 
+#: Output sample rates offered; MP3 stops at 48 kHz, Opus takes only its own rates.
+SAMPLE_RATES: tuple[int, ...] = (
+    8000,
+    16000,
+    22050,
+    24000,
+    32000,
+    44100,
+    48000,
+    88200,
+    96000,
+    192000,
+)
+FORMAT_SAMPLE_RATES: dict[str, tuple[int, ...]] = {
+    "mp3": (8000, 16000, 22050, 24000, 32000, 44100, 48000),
+    "opus": (8000, 16000, 24000, 48000),
+}
+
+
 class TranscodeError(Exception):
     pass
 
@@ -54,6 +73,8 @@ class EncodeSpec:
     format: OutputFormat = "wav"
     bit_depth: int = 24
     bitrate_kbps: int = 192
+    #: Resample to this rate; None keeps the input's.
+    sample_rate: int | None = None
 
     @property
     def extension(self) -> str:
@@ -64,20 +85,26 @@ class EncodeSpec:
         return MEDIA_TYPES[self.format]
 
 
-def parse_spec(fmt: str, bit_depth: int | None, bitrate_kbps: int | None) -> EncodeSpec:
-    """Validate dialog options; raises ValueError with a user-facing message."""
+def parse_spec(
+    fmt: str, bit_depth: int | None, bitrate_kbps: int | None, sample_rate: int | None = None
+) -> EncodeSpec:
+    """Validate output options; raises ValueError with a user-facing message."""
     f = fmt.strip().lower().lstrip(".")
     if f not in EXTENSIONS:
         raise ValueError(f"Unsupported format: {fmt}")
+    if sample_rate is not None:
+        rates = FORMAT_SAMPLE_RATES.get(f, SAMPLE_RATES)
+        if sample_rate not in rates:
+            raise ValueError(f"{f.upper()} supports sample rates {rates} Hz, got {sample_rate}")
     if f in BIT_DEPTHS:
         depth = bit_depth if bit_depth is not None else 24
         if depth not in BIT_DEPTHS[f]:
             raise ValueError(f"{f.upper()} supports bit depth {BIT_DEPTHS[f]}, got {depth}")
-        return EncodeSpec(format=f, bit_depth=depth)  # type: ignore[arg-type]
+        return EncodeSpec(format=f, bit_depth=depth, sample_rate=sample_rate)  # type: ignore[arg-type]
     rate = bitrate_kbps if bitrate_kbps is not None else 192
     if rate not in BITRATES[f]:
         raise ValueError(f"{f.upper()} supports bitrates {BITRATES[f]} kbps, got {rate}")
-    return EncodeSpec(format=f, bitrate_kbps=rate)  # type: ignore[arg-type]
+    return EncodeSpec(format=f, bitrate_kbps=rate, sample_rate=sample_rate)  # type: ignore[arg-type]
 
 
 def _codec_args(spec: EncodeSpec) -> list[str]:
@@ -125,6 +152,7 @@ def transcode_file(
         "-vn",
         "-map_metadata",
         "-1",
+        *(["-ar", str(spec.sample_rate)] if spec.sample_rate else []),
         *_codec_args(spec),
         to_os_path(dst),
     ]

@@ -55,6 +55,7 @@ from .commands import (
     UserDataResult,
     run_command,
 )
+from .commands_fx import FxApplyResult, FxModulesResult, FxRenderResult, IndexFilesResult
 from .config import Config, load_config
 from .search_types import SearchMode
 from .server_client import ServerUnavailable, call_server, probe_server, server_url
@@ -1028,6 +1029,216 @@ def cmd_roots_remove(
         config_file,
         _render_roots_result,
         server=server,
+    )
+
+
+# --- Audio commands (CLI4) ----------------------------------------------------------------------
+
+fx_app = typer.Typer(
+    help="Effects chains: list the modules, render one sound, apply a chain to many.",
+    no_args_is_help=True,
+)
+app.add_typer(fx_app, name="fx")
+
+ChainArg = Annotated[
+    Path,
+    typer.Argument(
+        help="A chain JSON file (`featherfoley fx modules` shows the format).",
+        show_default=False,
+    ),
+]
+FormatOpt = Annotated[
+    str | None,
+    typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default: from the name."),
+]
+BitDepthOpt = Annotated[
+    int | None, typer.Option("--bit-depth", help="WAV 16/24/32 (float), FLAC 16/24. Default 24.")
+]
+BitrateOpt = Annotated[
+    int | None, typer.Option("--bitrate", help="MP3, Ogg, Opus bitrate in kbps. Default 192.")
+]
+SampleRateOpt = Annotated[
+    int | None, typer.Option("--sample-rate", help="Resample the output (Hz).")
+]
+NoIndexOpt = Annotated[
+    bool,
+    typer.Option(
+        "--no-index",
+        help="Do not index outputs written inside a library folder (they are by default).",
+    ),
+]
+
+
+#: Files per `index_files` request when the CLI indexes fx outputs (CPU CLAP: about 1 s each).
+INDEX_CHUNK = 25
+
+
+def _index_outputs(targets: list[str], ctx: CommandContext) -> tuple[Any, str] | None:
+    """Index files written into the library, through the server serving it when one runs."""
+    if not targets:
+        return None
+    files: list[Any] = []
+    execution = "in-process"
+    # In chunks, so each request to a server answers well within its timeout.
+    for i in range(0, len(targets), INDEX_CHUNK):
+        try:
+            part, execution = _run(
+                "index_files", {"paths": targets[i : i + INDEX_CHUNK]}, ctx, None
+            )
+        except CommandError as exc:
+            # The files are written; only indexing is missing, so this is not the command's error.
+            _log(
+                f"Written, but {len(targets) - i} file(s) not indexed: {exc.message} "
+                "`featherfoley rescan` indexes them later."
+            )
+            break
+        files += part.files
+        _log(f"Indexed {len(files)}/{len(targets)} ({execution}).")
+    if not files:
+        return None
+    result = IndexFilesResult(count=len(files), files=files)
+    bad = [f for f in result.files if f.status != "ok"]
+    for f in bad:
+        _log(f"Not indexed: {f.path}: {f.error}")
+    return result, execution
+
+
+@fx_app.command("modules")
+def cmd_fx_modules(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
+    """Every effect module, its parameters (range, default, unit) and the chain file format."""
+
+    def render(res: FxModulesResult) -> None:
+        table = Table(title="Effect modules")
+        table.add_column("Type", style="bold white")
+        table.add_column("v", justify="right")
+        table.add_column("Category")
+        table.add_column("Parameters")
+        table.add_column("What it does", style="dim")
+        for m in res.modules:
+            params = ", ".join(m.params.get("properties", {}))
+            table.add_row(
+                escape(m.type),
+                str(m.version),
+                escape(m.category),
+                escape(params),
+                escape(m.description),
+            )
+        console.print(table)
+        console.print("Full parameter schemas and the chain file format: --json.")
+
+    _execute("fx_modules", {}, as_json, config_file, render)
+
+
+@fx_app.command("render")
+def cmd_fx_render(
+    chain: ChainArg,
+    sound: Annotated[
+        str,
+        typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False),
+    ],
+    output: Annotated[
+        Path, typer.Option("--output", "-o", help="The file to write; must not exist.")
+    ],
+    fmt: FormatOpt = None,
+    bit_depth: BitDepthOpt = None,
+    bitrate: BitrateOpt = None,
+    sample_rate: SampleRateOpt = None,
+    no_index: NoIndexOpt = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Run an effects chain over one sound and write the result."""
+
+    def render(res: FxRenderResult) -> None:
+        f = res.file
+        console.print(
+            f"[bold green]Wrote[/bold green] {escape(f.target or '')} "
+            f"({f.duration_s:.2f} s, {f.sample_rate} Hz)"
+        )
+
+    def index(result: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
+        if no_index or not result.in_library:
+            return result, execution
+        done = _index_outputs([result.file.target], ctx)
+        return result.model_copy(update={"indexed": done[0] if done else None}), execution
+
+    _execute(
+        "fx_render",
+        {
+            "chain": os.path.abspath(chain),
+            "sound": _absolute_reference(sound),
+            "output": os.path.abspath(output),
+            "format": fmt,
+            "bit_depth": bit_depth,
+            "bitrate_kbps": bitrate,
+            "sample_rate": sample_rate,
+        },
+        as_json,
+        config_file,
+        render,
+        then=index,
+    )
+
+
+@fx_app.command("apply")
+def cmd_fx_apply(
+    chain: ChainArg,
+    sounds: Annotated[
+        list[str],
+        typer.Argument(
+            help="Sounds (file_id or path), audio files or folders; '-' reads them from stdin.",
+            show_default=False,
+        ),
+    ],
+    to: Annotated[Path, typer.Option("--to", help="The folder to write into.")],
+    recursive: Annotated[
+        bool, typer.Option("--recursive", "-r", help="Include subfolders of folders.")
+    ] = False,
+    suffix: Annotated[
+        str, typer.Option("--suffix", help="Added to each name before the extension.")
+    ] = "",
+    fmt: FormatOpt = None,
+    bit_depth: BitDepthOpt = None,
+    bitrate: BitrateOpt = None,
+    sample_rate: SampleRateOpt = None,
+    no_index: NoIndexOpt = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Run an effects chain over many sounds or folders, one file each; existing files are kept.
+    One failing file does not stop the rest: it is listed with its error."""
+
+    def render(res: FxApplyResult) -> None:
+        console.print(
+            f"[bold green]Wrote {res.count} file(s)[/bold green] to {escape(res.destination)}"
+        )
+        for f in res.files:
+            if f.error:
+                err_console.print(f"[red]Failed:[/red] {escape(f.source)}: {escape(f.error)}")
+
+    def index(result: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
+        if no_index or not result.in_library:
+            return result, execution
+        done = _index_outputs([f.target for f in result.files if f.target], ctx)
+        return result.model_copy(update={"indexed": done[0] if done else None}), execution
+
+    _execute(
+        "fx_apply",
+        lambda: {
+            "chain": os.path.abspath(chain),
+            "sounds": _sound_refs(sounds),
+            "destination": os.path.abspath(to),
+            "recursive": recursive,
+            "suffix": suffix,
+            "format": fmt,
+            "bit_depth": bit_depth,
+            "bitrate_kbps": bitrate,
+            "sample_rate": sample_rate,
+        },
+        as_json,
+        config_file,
+        render,
+        then=index,
     )
 
 

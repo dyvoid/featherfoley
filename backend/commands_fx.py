@@ -1,0 +1,489 @@
+"""Audio commands (CLI4, ADR 0013): the effects chain of ADR 0011, run headlessly.
+
+`fx_render` runs a chain file over one sound, `fx_apply` over many, writing encoded files
+(ADR 0006 formats). Both run in the calling process: rendering needs neither the search model nor
+the index, only the source audio. Writing the results into a library folder does not change the
+index by itself; `index_files` indexes them, and as a library write it goes through the server
+serving the library when one runs (`Command.writes`). The CLI chains the two.
+
+The effects code (numpy, scipy, ffmpeg) is imported where a command runs, so the CLI's import
+path stays light.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from contextlib import suppress
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .commands import (
+    MAX_SOUNDS,
+    CommandContext,
+    CommandError,
+    command,
+)
+
+if TYPE_CHECKING:
+    from .fx.chain import ChainSpec
+    from .transcode import EncodeSpec
+
+#: Extensions `fx_apply` picks up when it is given a folder (what the indexer reads).
+AUDIO_EXTENSIONS = (".wav", ".flac", ".mp3", ".ogg", ".opus", ".aif", ".aiff", ".m4a", ".wv")
+#: Most files one `fx_apply` call renders, folders expanded.
+MAX_APPLY_FILES = 5000
+
+
+# --- fx_modules ---------------------------------------------------------------------------------
+
+
+class FxModulesParams(BaseModel):
+    pass
+
+
+class FxModule(BaseModel):
+    type: str
+    version: int = Field(description="Put this in a chain file; older versions are migrated.")
+    label: str
+    description: str
+    category: str
+    changes_length: bool
+    params: dict[str, Any] = Field(description="JSON Schema of the module's parameters.")
+    presets: list[dict[str, Any]]
+
+
+class FxModulesResult(BaseModel):
+    categories: list[str]
+    modules: list[FxModule]
+    chain_schema: dict[str, Any] = Field(description="JSON Schema of a chain file.")
+
+
+@command("fx_modules", FxModulesParams, FxModulesResult)
+def fx_modules(ctx: CommandContext, p: FxModulesParams) -> FxModulesResult:
+    """Every effect module: what it does, its parameters with ranges and defaults, presets."""
+    from .fx.modules import describe_registry
+
+    reg = describe_registry()
+    return FxModulesResult(
+        categories=list(reg["categories"]),
+        modules=[FxModule.model_validate(m) for m in reg["modules"]],
+        chain_schema=_chain_file_schema(),
+    )
+
+
+def _chain_file_schema() -> dict[str, Any]:
+    from .fx.chain import ChainSpec
+
+    schema = ChainSpec.model_json_schema()
+    for key in ("region", "stop_after"):
+        schema.get("properties", {}).pop(key, None)
+    return schema
+
+
+# --- Chains and output formats ------------------------------------------------------------------
+
+
+def load_chain(chain: str | dict[str, Any]) -> ChainSpec:
+    """A chain from a JSON file path or an object, validated, with its modules' parameters
+    migrated to the current versions. A chain file has no region (that is per sound) and no
+    stop_after (a Studio view)."""
+    from .fx.chain import ChainSpec, prepare
+
+    if isinstance(chain, str):
+        path = Path(chain)
+        if not path.is_file():
+            raise CommandError("not_found", f"Chain file not found: {chain}")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            raise CommandError("invalid_argument", f"Not a JSON chain file: {exc}") from exc
+    else:
+        data = chain
+    if not isinstance(data, dict):
+        raise CommandError("invalid_argument", "A chain is a JSON object.")
+    for key in ("region", "stop_after"):
+        if data.get(key) is not None:
+            raise CommandError("invalid_argument", f"A chain file cannot set {key}.")
+    try:
+        spec = ChainSpec.model_validate(data)
+        prepare(spec)
+    except ValueError as exc:  # pydantic's ValidationError is one
+        raise CommandError("invalid_argument", f"Invalid chain: {_one_line(exc)}") from exc
+    return spec
+
+
+def _one_line(exc: Exception) -> str:
+    return " ".join(str(exc).split())
+
+
+class OutputParams(BaseModel):
+    format: Literal["wav", "flac", "mp3", "ogg", "opus"] | None = Field(
+        default=None,
+        description="Output format. Default: from the output file's extension, else wav.",
+    )
+    bit_depth: int | None = Field(
+        default=None, description="WAV 16, 24 or 32 (float); FLAC 16 or 24. Default 24."
+    )
+    bitrate_kbps: int | None = Field(
+        default=None, description="MP3, Ogg and Opus bitrate in kbps. Default 192."
+    )
+    sample_rate: int | None = Field(
+        default=None,
+        description="Resample the output to this rate in Hz. Default: the source's rate.",
+    )
+
+
+def _encode_spec(p: OutputParams, default_format: str) -> EncodeSpec:
+    from .transcode import BIT_DEPTHS, parse_spec
+
+    # The Studio's dialog sends both and the unused one is ignored; here a wrong one is an error.
+    fmt = p.format or default_format
+    if fmt in BIT_DEPTHS and p.bitrate_kbps is not None:
+        raise CommandError("invalid_argument", f"{fmt.upper()} is lossless: no bitrate.")
+    if fmt not in BIT_DEPTHS and p.bit_depth is not None:
+        raise CommandError("invalid_argument", f"{fmt.upper()} takes a bitrate, not a bit depth.")
+    try:
+        return parse_spec(p.format or default_format, p.bit_depth, p.bitrate_kbps, p.sample_rate)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", str(exc)) from exc
+
+
+def _render_to(
+    ctx: CommandContext, chain: ChainSpec, source_path: str, target: str, spec: EncodeSpec
+) -> tuple[float, int]:
+    """Decode `source_path`, render `chain` over it and encode the result to `target`, which
+    must not exist; written through a temporary file, so a failure leaves nothing. Returns the
+    output's duration in seconds and its sample rate."""
+    import soundfile as sf
+
+    from .decode import DecodeError, decode_audio_planar
+    from .fx.chain import RenderError, render
+    from .fx.store import FxStore
+    from .scan import to_os_path
+    from .transcode import TranscodeError, transcode_file
+
+    cfg = ctx.config
+    try:
+        audio, sr = decode_audio_planar(source_path, cfg.paths.ffmpeg, cfg.paths.ffprobe)
+    except DecodeError as exc:
+        raise CommandError("invalid_argument", f"Could not decode {source_path}: {exc}") from exc
+    store = FxStore(cfg.studio.fx_cache_mb * 1024 * 1024)
+    try:
+        result = render(store, store.add_source(audio, sr), chain)
+    except RenderError as exc:
+        raise CommandError("failed", f"{Path(source_path).name}: {exc}") from exc
+    del audio, store
+
+    os_target = to_os_path(target)
+    # Both temporaries sit next to the target: same drive (the render can be GBs; the system temp
+    # drive may be small), and the final rename stays atomic. RF64 has no 4 GB limit.
+    # Not named .wav: an index run scanning this folder meanwhile must not pick it up.
+    wav_tmp = f"{os_target}.{os.getpid()}.render.tmp"
+    out_tmp = f"{os_target}.{os.getpid()}.partial"
+    try:
+        sf.write(wav_tmp, result.audio.T, result.sample_rate, subtype="FLOAT", format="RF64")
+        transcode_file(wav_tmp, out_tmp, spec, cfg.paths.ffmpeg)
+        # rename, not replace: it refuses an existing target atomically, even one that appeared
+        # while this file was rendering.
+        os.rename(out_tmp, os_target)
+    except FileExistsError as exc:
+        raise CommandError(
+            "invalid_argument", f"Already exists, not overwritten: {target}"
+        ) from exc
+    except TranscodeError as exc:
+        raise CommandError("failed", f"Encoding {Path(target).name} failed: {exc}") from exc
+    finally:
+        for leftover in (wav_tmp, out_tmp):
+            with suppress(OSError):
+                os.remove(leftover)
+    frames = result.audio.shape[1]
+    out_rate = spec.sample_rate or result.sample_rate
+    return round(frames / result.sample_rate, 3), out_rate
+
+
+def _source_path(ctx: CommandContext, ref: str) -> tuple[str, str | None]:
+    """The file to read for `ref` (a file_id, an indexed path or any audio file) and its
+    file_id when it is indexed."""
+    from .scan import to_os_path
+
+    row = ctx.store.get_file_by_id_or_path(ref)
+    path = os.path.normpath(str(row["path"])) if row is not None else ref
+    if not os.path.isfile(to_os_path(path)):
+        what = "Not on disk" if row is not None else "Not a file or a sound in the library"
+        raise CommandError("not_found", f"{what}: {ref}")
+    return path, (str(row["file_id"]) if row is not None else None)
+
+
+def _library_root(ctx: CommandContext, path: str) -> str | None:
+    """The configured library root `path` lies under, or None."""
+    from .scan import normalize_path
+
+    key = normalize_path(path).lower()
+    roots = [normalize_path(r) for r in ctx.config.library.roots if str(r).strip()]
+    for root in sorted(roots, key=len, reverse=True):
+        if key.startswith(root.lower().rstrip("/") + "/"):
+            return root
+    return None
+
+
+class RenderedFile(BaseModel):
+    source: str
+    source_file_id: str | None = Field(description="Set when the source is in the library.")
+    target: str | None = Field(description="The file written; null when this one failed.")
+    duration_s: float | None = None
+    sample_rate: int | None = None
+    error: str | None = Field(default=None, description="Why this file failed.")
+
+
+class IndexedFile(BaseModel):
+    file_id: str
+    path: str
+    status: str = Field(description="ok, or error with the reason in `error`.")
+    error: str | None = None
+
+
+class IndexFilesResult(BaseModel):
+    count: int
+    files: list[IndexedFile]
+
+
+class FxRenderResult(BaseModel):
+    file: RenderedFile
+    in_library: bool = Field(
+        description="The output is inside a library root, so `index_files` can index it."
+    )
+    indexed: IndexFilesResult | None = Field(
+        default=None, description="Set when the CLI indexed the output right away."
+    )
+
+
+# --- fx_render ----------------------------------------------------------------------------------
+
+
+class FxRenderParams(OutputParams):
+    chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
+    sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
+    output: str = Field(min_length=1, description="The file to write; must not exist.")
+
+
+@command("fx_render", FxRenderParams, FxRenderResult)
+def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
+    """Run an effects chain over one sound and write the result."""
+    from .transcode import EXTENSIONS
+
+    chain = load_chain(p.chain)
+    source, fid = _source_path(ctx, p.sound)
+    target = os.path.abspath(p.output)
+    ext = Path(target).suffix.lower().lstrip(".")
+    spec = _encode_spec(p, ext if ext in EXTENSIONS else "wav")
+    if Path(target).suffix.lower() != spec.extension:
+        raise CommandError(
+            "invalid_argument", f"{spec.format.upper()} output needs a {spec.extension} name."
+        )
+    from .scan import to_os_path
+
+    if os.path.exists(to_os_path(target)):
+        raise CommandError("invalid_argument", f"Already exists, not overwritten: {target}")
+    if not os.path.isdir(to_os_path(os.path.dirname(target))):
+        raise CommandError("not_found", f"Folder not found: {os.path.dirname(target)}")
+    duration, rate = _render_to(ctx, chain, source, target, spec)
+    return FxRenderResult(
+        file=RenderedFile(
+            source=source,
+            source_file_id=fid,
+            target=target,
+            duration_s=duration,
+            sample_rate=rate,
+        ),
+        in_library=_library_root(ctx, target) is not None,
+    )
+
+
+# --- fx_apply -----------------------------------------------------------------------------------
+
+
+class FxApplyParams(OutputParams):
+    chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
+    sounds: list[str] = Field(
+        min_length=1,
+        max_length=MAX_SOUNDS,
+        description="file_ids, indexed paths, audio files or folders (their audio files).",
+    )
+    destination: str = Field(
+        min_length=1, description="The folder to write into (created if needed)."
+    )
+    recursive: bool = Field(
+        default=False, description="Take audio files in subfolders of folders too."
+    )
+    suffix: str = Field(
+        default="", max_length=64, description="Added to each file's name before the extension."
+    )
+
+    @field_validator("suffix")
+    @classmethod
+    def _plain_suffix(cls, v: str) -> str:
+        if any(c in v for c in '<>:"/\\|?*') or v != v.strip():
+            raise ValueError("suffix must be usable in a file name")
+        return v
+
+    @model_validator(mode="after")
+    def _no_blank_sounds(self) -> FxApplyParams:
+        if any(not s.strip() for s in self.sounds):
+            raise ValueError("sounds must not be empty")
+        return self
+
+
+class FxApplyResult(BaseModel):
+    destination: str
+    count: int = Field(description="Files written.")
+    failed: int = Field(description="Files that failed; each has its error in `files`.")
+    files: list[RenderedFile]
+    in_library: bool = Field(
+        description="The destination is inside a library root, so `index_files` can index it."
+    )
+    indexed: IndexFilesResult | None = Field(
+        default=None, description="Set when the CLI indexed the outputs right away."
+    )
+    warnings: list[str] = Field(default_factory=list)
+
+
+def _expand(ctx: CommandContext, refs: list[str], recursive: bool) -> list[str]:
+    """Folders become their audio files (sorted); everything else stays as given."""
+    from .scan import normalize_path, to_os_path
+
+    out: list[str] = []
+    for ref in refs:
+        os_ref = to_os_path(ref) if os.path.isabs(ref) else ref
+        if os.path.isdir(os_ref):
+            walker = (
+                (os.path.join(d, f) for d, _, fs in os.walk(os_ref) for f in fs)
+                if recursive
+                else (e.path for e in os.scandir(os_ref) if e.is_file())
+            )
+            # Back to the plain form (no \\?\ prefix) for messages and results.
+            found = (os.path.normpath(normalize_path(f)) for f in walker)
+            out += sorted(
+                (f for f in found if Path(f).suffix.lower() in AUDIO_EXTENSIONS), key=str.lower
+            )
+        else:
+            out.append(ref)
+    if len(out) > MAX_APPLY_FILES:
+        raise CommandError(
+            "invalid_argument", f"{len(out)} files; one call takes at most {MAX_APPLY_FILES}."
+        )
+    if not out:
+        raise CommandError("not_found", "No audio files in what was given.")
+    return out
+
+
+@command("fx_apply", FxApplyParams, FxApplyResult)
+def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
+    """Run an effects chain over many sounds or folders, one output file each."""
+    from .commands import _unique_name
+
+    chain = load_chain(p.chain)
+    spec = _encode_spec(p, "wav")
+    from .scan import to_os_path
+
+    dest = os.path.abspath(p.destination)
+    os_dest = to_os_path(dest)
+    if os.path.exists(os_dest) and not os.path.isdir(os_dest):
+        raise CommandError("invalid_argument", f"Not a folder: {dest}")
+    refs = _expand(ctx, p.sounds, p.recursive)
+    os.makedirs(os_dest, exist_ok=True)
+    taken = {n.lower() for n in os.listdir(os_dest)}
+
+    files: list[RenderedFile] = []
+    for i, ref in enumerate(refs, start=1):
+        try:
+            source, fid = _source_path(ctx, ref)
+            name = _unique_name(Path(source).stem + p.suffix + spec.extension, taken)
+            target = os.path.join(dest, name)
+            duration, rate = _render_to(ctx, chain, source, target, spec)
+            files.append(
+                RenderedFile(
+                    source=source,
+                    source_file_id=fid,
+                    target=target,
+                    duration_s=duration,
+                    sample_rate=rate,
+                )
+            )
+            ctx.log(f"[{i}/{len(refs)}] {name}")
+        except Exception as exc:  # noqa: BLE001 - one file's failure is reported, the rest go on
+            reason = (
+                exc.message if isinstance(exc, CommandError) else f"{type(exc).__name__}: {exc}"
+            )
+            files.append(RenderedFile(source=ref, source_file_id=None, target=None, error=reason))
+            ctx.log(f"[{i}/{len(refs)}] failed: {reason}")
+    failed = sum(1 for f in files if f.error is not None)
+    if failed == len(files):
+        first = files[0].error
+        more = f" (and {failed - 1} more)" if failed > 1 else ""
+        raise CommandError("failed", f"No file was written: {first}{more}")
+    return FxApplyResult(
+        destination=dest,
+        count=len(files) - failed,
+        failed=failed,
+        files=files,
+        in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
+        warnings=[f"{failed} of {len(files)} files failed; see their error."] if failed else [],
+    )
+
+
+# --- index_files --------------------------------------------------------------------------------
+
+
+class IndexFilesParams(BaseModel):
+    paths: list[str] = Field(
+        min_length=1,
+        max_length=MAX_SOUNDS,
+        description="Absolute paths of audio files inside library roots.",
+    )
+
+
+@command("index_files", IndexFilesParams, IndexFilesResult, server=True, writes=True)
+def index_files(ctx: CommandContext, p: IndexFilesParams) -> IndexFilesResult:
+    """Index specific files inside the library now, e.g. the outputs of `fx apply`."""
+    from .indexer import index_single_file
+    from .scan import compute_file_id, normalize_path, to_os_path
+
+    rooted: list[tuple[str, str]] = []
+    for path in p.paths:
+        norm = normalize_path(path)
+        root = _library_root(ctx, norm)
+        if root is None:
+            raise CommandError("invalid_argument", f"Not inside a library root: {path}")
+        if not os.path.isfile(to_os_path(norm)):
+            raise CommandError("not_found", f"File not found: {path}")
+        rooted.append((norm, root))
+    out: list[IndexedFile] = []
+    with ctx.engine.model.lazy(ctx.store) as model:
+        for norm, root in rooted:
+            try:
+                rec = index_single_file(
+                    path=norm,
+                    root=root,
+                    config=ctx.config,
+                    store=ctx.store,
+                    embedder=model,
+                    rebuild_fts=False,
+                )
+            except Exception as exc:  # noqa: BLE001 - reported per file, the rest go on
+                out.append(
+                    IndexedFile(
+                        file_id=compute_file_id(norm), path=norm, status="error", error=str(exc)
+                    )
+                )
+                continue
+            out.append(
+                IndexedFile(
+                    file_id=rec.file_id, path=rec.path, status=rec.status, error=rec.error or None
+                )
+            )
+    if any(f.status == "ok" for f in out):
+        ctx.store.rebuild_fts_index()  # once for the batch, not per file
+    return IndexFilesResult(count=len(out), files=out)

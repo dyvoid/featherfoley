@@ -12,6 +12,7 @@ and the agent reference from, so parameter and field descriptions are user-facin
 
 from __future__ import annotations
 
+import importlib
 import json
 from collections.abc import Callable
 from contextlib import suppress
@@ -1472,3 +1473,8 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
     return ExportResult(
         destination=dest, zip=p.zip, count=len(files), total_bytes=total, files=files
     )
+
+
+# The audio commands register themselves on import (kept apart: this module is long enough).
+# Imported as a module, not by name, so importing `commands_fx` first works too.
+importlib.import_module(f"{__package__}.commands_fx")

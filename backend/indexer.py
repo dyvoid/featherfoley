@@ -221,8 +221,10 @@ def index_single_file(
     config: Config,
     store: SfxStore,
     embedder: EmbedderProtocol,
+    rebuild_fts: bool = True,
 ) -> FileRecord:
-    """Decode, extract features/metadata, embed, and upsert a single audio file."""
+    """Decode, extract features/metadata, embed, and upsert a single audio file. Indexing several
+    in a row: pass rebuild_fts=False and call `store.rebuild_fts_index()` once after the last."""
     norm_file = normalize_path(path)
     norm_root = normalize_path(root)
     os_file = to_os_path(norm_file)
@@ -258,7 +260,7 @@ def index_single_file(
     f_rec, chunks = _embed_item(decoded_item, embedder)
     config.peaks_dir.mkdir(parents=True, exist_ok=True)
     _write_peaks_cache(config.peaks_dir, decoded_item)
-    store.upsert_batch([f_rec], chunks, rebuild_fts=True)
+    store.upsert_batch([f_rec], chunks, rebuild_fts=rebuild_fts)
     return f_rec
 
 
