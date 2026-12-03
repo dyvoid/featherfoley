@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -16,11 +15,12 @@ import numpy.typing as npt
 
 from .config import Config
 from .decode import decode_file
+from .model_host import ModelHost
 from .scan import to_os_path
 from .search_types import MAX_K, SearchMode, SortMode
 
 if TYPE_CHECKING:
-    from .embed import EmbedderProtocol
+    from .embed_common import EmbedderProtocol
 
 from .store import ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
 
@@ -199,20 +199,22 @@ class SearchEngine:
     """Executes hybrid, vector-only, keyword-only, and audio similarity queries."""
 
     def __init__(
-        self, config: Config, store: SfxStore, embedder: EmbedderProtocol | None = None
+        self,
+        config: Config,
+        store: SfxStore,
+        embedder: EmbedderProtocol | None = None,
+        model: ModelHost | None = None,
     ) -> None:
         self.config = config
         self.store = store
-        self._embedder = embedder
-        self._embedder_lock = threading.Lock()
+        #: The model's owner: loads it on demand and unloads it when idle (ADR 0024).
+        self.model = model or ModelHost(config, embedder=embedder)
         self._model_checked = False
 
     @property
     def embedder_model_id(self) -> str:
         """The model queries are embedded with, without loading it."""
-        if self._embedder is not None:
-            return self._embedder.model_id
-        return self.config.embedding.model_id
+        return self.model.model_id
 
     def _ensure_model_compatible(self) -> None:
         if self._model_checked:
@@ -226,23 +228,6 @@ class SearchEngine:
                 "Vector results would be meaningless; reindex or fix the configured model."
             )
         self._model_checked = True
-
-    @property
-    def embedder(self) -> EmbedderProtocol:
-        if self._embedder is None:
-            with self._embedder_lock:
-                if self._embedder is None:
-                    from .embed import ClapEmbedder
-
-                    self._embedder = ClapEmbedder(
-                        model_id=self.config.embedding.model_id,
-                        precision=self.config.embedding.precision,
-                        window_s=self.config.embedding.window_s,
-                        hop_s=self.config.embedding.hop_s,
-                        max_chunks_per_file=self.config.embedding.max_chunks_per_file,
-                        batch_size=self.config.embedding.batch_size,
-                    )
-        return self._embedder
 
     def search(
         self,
@@ -323,7 +308,7 @@ class SearchEngine:
         best_chunk_by_file: dict[str, tuple[float, float, float, int]] = {}
 
         if mode in ("hybrid", "audio_only") and parsed.semantic_query.strip():
-            q_vec = self.embedder.embed_text(parsed.semantic_query)
+            q_vec = self.model.embed_text(parsed.semantic_query)
             raw_chunks = self.store.search_chunks_knn(
                 query_vec=q_vec,
                 limit=vec_limit,
@@ -484,7 +469,8 @@ class SearchEngine:
             ffprobe_bin=self.config.paths.ffprobe,
             target_sr=48000,
         )
-        embedded = self.embedder.embed_audio(decoded.samples, sample_rate=decoded.sample_rate)
+        with self.model.use() as emb:
+            embedded = emb.embed_audio(decoded.samples, sample_rate=decoded.sample_rate)
         return self._similar_by_file_vec(
             q_vec=embedded.file_vec,
             top_k=top_k,

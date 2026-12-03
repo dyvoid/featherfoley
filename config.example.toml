@@ -36,6 +36,21 @@ port = 8765
 # memory comes on top (a few times the audio's size while it runs).
 fx_cache_mb = 1024
 
+[model]
+# The search model (text search, find similar) takes memory: VRAM on a GPU, RAM otherwise.
+# These decide when it is loaded. Restart the server after changing them.
+#
+# start_warm: true loads it while the server starts, so the first search is quick.
+#             false loads it on the first search instead (that search waits a few seconds).
+start_warm = true
+#
+# keep_warm_minutes: how long it stays loaded after the last search.
+#   -1  keep it loaded until the server quits (never unload)
+#    0  unload it as soon as a search is done (every search loads it again)
+#    N  unload it after N minutes without a search, e.g. 10
+# An unload frees all of its memory; the next search loads it again.
+keep_warm_minutes = -1
+
 [variants.rrf_k20]
 search = { rrf_k = 20 }
 

@@ -19,7 +19,7 @@ import os
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from .commands import EXIT_CODES, CommandError
 from .config import Config
@@ -66,8 +66,14 @@ def _same_path(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
-def probe_server(config: Config, *, check_model: bool = True) -> str:
-    """The base URL of a running server for this config's library, or ServerUnavailable.
+class ServerInfo(NamedTuple):
+    url: str
+    #: The server's search model state (ADR 0024), or None from a server too old to say.
+    model_state: str | None
+
+
+def probe_server(config: Config, *, check_model: bool = True) -> ServerInfo:
+    """A running server for this config's library, or ServerUnavailable.
     `check_model=False` accepts a server with another embedding model: library writes (roots,
     favorites, tags) do not use the model, and they must go to the server that owns the index."""
     url = server_url(config)
@@ -90,7 +96,8 @@ def probe_server(config: Config, *, check_model: bool = True) -> str:
         raise ServerUnavailable(
             f"the server at {url} is configured for another model ({model})", "other_model"
         )
-    return url
+    state = health.get("model_state")
+    return ServerInfo(url, state if isinstance(state, str) else None)
 
 
 def call_server(url: str, name: str, params: dict[str, Any]) -> dict[str, Any]:

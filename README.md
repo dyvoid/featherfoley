@@ -78,9 +78,9 @@ uv run featherfoley search "slow wooden floor creak, large empty house" -k 20
 uv run featherfoley search "metallic clang dur:0.5-4 -voice" -q "door slam" --mode hybrid
 uv run featherfoley similar <file_id-or-path>
 uv run featherfoley detail <file_id-or-path>
-# With `featherfoley serve` running, read commands answer from it (model already loaded);
-# --in-process skips it, --server requires it. Restart `serve` after updating the app: the CLI
-# does not use a server from an older version.
+# With `featherfoley serve` running, read commands answer from it (its model loads per `[model]`
+# in config.toml); --in-process skips it, --server requires it. Restart `serve` after updating the
+# app: the CLI does not use a server from an older version.
 # Windows PowerShell 5.1 with a UTF-8 $OutputEncoding adds a BOM when it pipes one program into
 # another; featherfoley's own stdin ignores it, other programs may need utf-8-sig.
 
@@ -112,6 +112,15 @@ npm run build
 cd ..
 uv run featherfoley serve
 ```
+
+### When the search model is in memory
+
+Text searches and "find similar" use a search model that takes memory (VRAM on a GPU, RAM
+otherwise) and a few seconds to load. `[model]` in `config.toml` decides when it is loaded:
+`start_warm` loads it when the server starts, and `keep_warm_minutes` is how long it stays loaded
+after its last use (-1, the default: until the server quits; 0: unload right after each search).
+An unload gives its memory back to the system; the next search loads it again and the Library
+shows that it is loading ([ADR 0024](docs/adr/0024-search-model-lifecycle.md)).
 
 ### Using the UI from another machine on your LAN
 
@@ -175,7 +184,10 @@ backend/            Python package `featherfoley`
   decode.py         ffmpeg decoding, in-process probe (ffprobe optional)
   metadata.py       Container tags, BWF bext, iXML, and path/filename tokenizer
   features.py       Duration, integrated LUFS, peak dBFS, loop score, waveform peaks
-  embed.py          Deterministic 10s/5s CLAP embedder + LRU query cache
+  embed_common.py   Embedder protocol and deterministic 10s/5s windowing (no torch)
+  embed.py          CLAP embedder, run in the model process
+  model_host.py     Loads the search model on demand, unloads it when idle
+  model_worker.py   The search model's own process
   indexer.py        Multi-worker CPU decode + GPU batch indexer with progressive commits
   store.py          LanceDB tables (files, chunks, user_data), browse pagination, and FTS/KNN queries
   search.py         Hybrid retrieval, inline query parser, RRF fusion, sort modes, similarity

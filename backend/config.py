@@ -71,6 +71,15 @@ class ServerConfig(BaseModel):
     port: int = Field(default=8765, ge=1, le=65535)
 
 
+class ModelConfig(BaseModel):
+    """When the search model is in memory (ADR 0024)."""
+
+    start_warm: bool = True
+    #: Minutes the model stays loaded after its last use: -1 keeps it until the server quits,
+    #: 0 unloads it as soon as nothing uses it.
+    keep_warm_minutes: int = Field(default=-1, ge=-1)
+
+
 class StudioConfig(BaseModel):
     #: Memory for Studio sources and rendered effect stages, shared; LRU beyond it.
     fx_cache_mb: int = Field(default=1024, ge=64)
@@ -84,6 +93,7 @@ class Config(BaseModel):
     search: SearchConfig = Field(default_factory=SearchConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)
     studio: StudioConfig = Field(default_factory=StudioConfig)
+    model: ModelConfig = Field(default_factory=ModelConfig)
     variants: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @property

@@ -131,6 +131,10 @@ def _context(config_file: Path | None) -> CommandContext:
     return CommandContext(config=cfg, log=_log)
 
 
+#: Commands that may need the search model (a text query, or an audio file to compare).
+MODEL_COMMANDS = frozenset({"search", "similar"})
+
+
 def _run(name: str, params: dict[str, Any], ctx: CommandContext, server: bool | None) -> Any:
     """Run on a running local server when the command allows it, else in this process.
     `server`: None tries the server first, True requires it, False never uses it.
@@ -140,7 +144,9 @@ def _run(name: str, params: dict[str, Any], ctx: CommandContext, server: bool | 
         return _run_write(cmd, params, ctx, server)
     if cmd.server and server is not False:
         try:
-            url = probe_server(ctx.config, check_model=cmd.uses_model)
+            url, model_state = probe_server(ctx.config, check_model=cmd.uses_model)
+            if cmd.uses_model and model_state not in (None, "ready"):
+                _log("The server's search model is not loaded yet; it loads now if needed.")
             payload = call_server(url, name, params)
         except ServerUnavailable as exc:
             if server:
@@ -169,7 +175,7 @@ def _library_server(config: Config) -> str | None:
     does. A server that answers but cannot take commands may serve it: that is an error, since
     writing next to it could conflict with its own writes."""
     try:
-        return probe_server(config, check_model=False)
+        return probe_server(config, check_model=False).url
     except ServerUnavailable as exc:
         if exc.kind != "unusable":
             return None
@@ -636,6 +642,9 @@ def cmd_serve(
         _open_browser_when_ready(bind_host, bind_port)
 
     fastapi_app = create_app(config=cfg)
+    if cfg.model.start_warm:
+        # Loads in the background while the server comes up (ADR 0024).
+        fastapi_app.state.engine.model.start_warm()
     err_console.print(
         f"[bold green]Starting FeatherFoley server on http://{bind_host}:{bind_port}[/bold green]"
     )

@@ -12,7 +12,8 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -28,15 +29,17 @@ from starlette.concurrency import run_in_threadpool
 from .commands import COMMANDS, HTTP_STATUS, CommandContext, CommandError, run_command
 from .config import Config, load_config
 from .decode import decode_audio_pcm
-from .embed import EmbedderProtocol
+from .embed_common import EmbedderProtocol
 from .features import compute_waveform_peaks
 from .ffmpeg import AUTO, resolve_ffmpeg
 from .fx.routes import FX_HEADERS, build_fx_router
 from .fx.store import FxStore
 from .indexer import IndexStats, index_single_file, run_indexer
+from .model_host import ModelHost
+from .model_worker import ModelLoadError
 from .scan import compute_file_id, normalize_path, to_os_path
 from .search import SearchEngine, SearchMode, SortMode
-from .store import ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
+from .store import FileRecord, ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
 from .transcode import EXTENSIONS, EncodeSpec, TranscodeError, parse_spec, transcode_file
 
 NATIVE_BROWSER_EXTS: set[str] = {".mp3", ".ogg", ".opus", ".m4a", ".aac", ".flac"}
@@ -154,14 +157,16 @@ class BackgroundIndexManager:
                     self._latest_stats = dataclasses.replace(st)
 
             try:
-                final_stats = run_indexer(
-                    config=self.config,
-                    store=self.store,
-                    embedder=self.engine.embedder,
-                    roots=roots,
-                    reindex=reindex,
-                    progress_callback=_on_progress,
-                )
+                # The model loads only when a file needs embedding, and stays for the whole run.
+                with self.engine.model.lazy(self.store) as model:
+                    final_stats = run_indexer(
+                        config=self.config,
+                        store=self.store,
+                        embedder=model,
+                        roots=roots,
+                        reindex=reindex,
+                        progress_callback=_on_progress,
+                    )
                 with self._lock:
                     self._latest_stats = final_stats
             except Exception as exc:
@@ -497,13 +502,20 @@ def create_app(
     config: Config | None = None,
     store: SfxStore | None = None,
     embedder: EmbedderProtocol | None = None,
+    model: ModelHost | None = None,
 ) -> FastAPI:
     cfg = config or load_config()
     st = store or SfxStore(cfg.db_dir)
-    engine = SearchEngine(config=cfg, store=st, embedder=embedder)
+    engine = SearchEngine(config=cfg, store=st, embedder=embedder, model=model)
     index_mgr = BackgroundIndexManager(config=cfg, store=st, engine=engine)
 
-    app = FastAPI(title="FeatherFoley API", version="0.2.0")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        # The model process ends with the server.
+        engine.model.close()
+
+    app = FastAPI(title="FeatherFoley API", version="0.2.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -542,6 +554,19 @@ def create_app(
     async def model_mismatch_handler(request: Request, exc: ModelMismatchError) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
 
+    @app.exception_handler(ModelLoadError)
+    async def model_load_handler(request: Request, exc: ModelLoadError) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": f"The search model could not be loaded: {exc}"},
+        )
+
+    @app.get("/api/model")
+    def api_model_status() -> dict[str, Any]:
+        """Whether the search model is in memory (ADR 0024). Polled by the web app while a search
+        waits, so it can say the model is loading."""
+        return engine.model.status()
+
     @app.get("/api/health")
     def api_health(request: Request) -> dict[str, Any]:
         if not _is_local_client(request):
@@ -551,6 +576,7 @@ def create_app(
             "status": "ok",
             "database_path": str(cfg.db_dir),
             "embedding_model": engine.embedder_model_id,
+            "model_state": engine.model.state,
         }
 
     @app.post("/api/commands/{name}")
@@ -1072,15 +1098,14 @@ def create_app(
                 except OSError:
                     pass
 
+        def index_saved() -> FileRecord:
+            with engine.model.lazy(st) as model:
+                return index_single_file(
+                    path=target_norm, root=root, config=cfg, store=st, embedder=model
+                )
+
         try:
-            f_rec = await run_in_threadpool(
-                index_single_file,
-                path=target_norm,
-                root=root,
-                config=cfg,
-                store=st,
-                embedder=engine.embedder,
-            )
+            f_rec = await run_in_threadpool(index_saved)
         except Exception as exc:
             if not overwrite:
                 try:

@@ -9,7 +9,7 @@ from mcp.server.mcpserver import MCPServer
 
 from .commands import CommandContext, CommandError, compact_hit, run_command
 from .config import Config, load_config
-from .embed import EmbedderProtocol
+from .embed_common import EmbedderProtocol
 from .search import SearchEngine, SearchHit, SearchMode
 from .store import SearchFilters, SfxStore
 
@@ -24,10 +24,15 @@ def create_mcp_server(
     config: Config | None = None,
     store: SfxStore | None = None,
     embedder: EmbedderProtocol | None = None,
+    start_warm: bool = False,
 ) -> MCPServer:
     cfg = config or load_config()
     st = store or SfxStore(cfg.db_dir)
+    # Its own model owner, under the same [model] settings as the web server
+    # (ADR 0024); routing MCP through a running server instead is CLI6.
     engine = SearchEngine(config=cfg, store=st, embedder=embedder)
+    if start_warm:
+        engine.model.start_warm()
 
     mcp = MCPServer(
         name="FeatherFoley",
@@ -157,7 +162,8 @@ def run_mcp_server(
     port: int = 8766,
     config: Config | None = None,
 ) -> None:
-    mcp = create_mcp_server(config=config)
+    cfg = config or load_config()
+    mcp = create_mcp_server(config=cfg, start_warm=cfg.model.start_warm)
     if transport == "stdio":
         mcp.run(transport="stdio")
     else:

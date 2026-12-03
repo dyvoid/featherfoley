@@ -15,11 +15,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from .config import Config
 from .decode import DecodeError, decode_file
-from .embed import AudioWindow, EmbedderProtocol, compute_mean_file_vec, slice_audio_windows
+from .embed_common import (
+    AudioWindow,
+    EmbedderProtocol,
+    compute_mean_file_vec,
+    slice_audio_windows,
+)
 from .features import AcousticFeatures, compute_waveform_peaks, extract_features
 from .metadata import extract_metadata
 from .scan import (
@@ -136,13 +140,13 @@ def _decode_worker_fn(
         return _failed_item(item, f"Unexpected decode error: {exc}")
 
 
-def _get_gpu_memory_mb() -> float:
-    if not torch.cuda.is_available():
+def _get_gpu_memory_mb(embedder: EmbedderProtocol) -> float:
+    """The model's peak GPU memory, when the embedder can tell (the real model can; fakes can't)."""
+    probe = getattr(embedder, "gpu_memory_mb", None)
+    if probe is None:
         return 0.0
     try:
-        alloc = torch.cuda.max_memory_allocated()
-        reserved = torch.cuda.max_memory_reserved()
-        return round(float(max(alloc, reserved)) / (1024.0 * 1024.0), 1)
+        return float(probe())
     except Exception:
         return 0.0
 
@@ -258,14 +262,14 @@ def index_single_file(
     return f_rec
 
 
-def _update_throughput(stats: IndexStats, t0: float) -> None:
+def _update_throughput(stats: IndexStats, t0: float, embedder: EmbedderProtocol) -> None:
     elapsed = max(1e-6, time.perf_counter() - t0)
     audio_hours = stats.total_audio_seconds / 3600.0
     stats.elapsed_seconds = round(elapsed, 3)
     stats.files_per_min = round(((stats.indexed_ok + stats.indexed_errors) / elapsed) * 60.0, 2)
     stats.audio_hours_per_min = round((audio_hours / elapsed) * 60.0, 3)
     stats.audio_hours_per_hour = round(audio_hours / (elapsed / 3600.0), 2)
-    stats.gpu_memory_mb = _get_gpu_memory_mb()
+    stats.gpu_memory_mb = _get_gpu_memory_mb(embedder)
 
 
 def _is_under(path_low: str, root_low: str) -> bool:
@@ -379,7 +383,7 @@ def run_indexer(
 
     if not diff.to_index:
         stats.elapsed_seconds = round(time.perf_counter() - t0, 3)
-        stats.gpu_memory_mb = _get_gpu_memory_mb()
+        stats.gpu_memory_mb = _get_gpu_memory_mb(embedder)
         if progress_callback:
             progress_callback(stats)
         return stats
@@ -510,7 +514,7 @@ def run_indexer(
                 stats.total_chunks += len(decoded_item.windows)
                 stats.total_audio_seconds += decoded_item.features.duration_s
 
-            _update_throughput(stats, t0)
+            _update_throughput(stats, t0, embedder)
 
             should_commit_first = not committed_first_ok and stats.indexed_ok >= 1
             if should_commit_first or len(pending_files) >= commit_every:
@@ -540,5 +544,5 @@ def run_indexer(
     store.create_vector_indices(embedder.embedding_dim)
     store.optimize_tables()
 
-    _update_throughput(stats, t0)
+    _update_throughput(stats, t0, embedder)
     return stats

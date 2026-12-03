@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 from ..config import Config
-from ..embed import EmbedderProtocol
+from ..embed_common import EmbedderProtocol
 from ..scan import normalize_path
 from ..search import SearchEngine, SearchHit, SearchMode
 from ..store import SfxStore

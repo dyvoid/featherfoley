@@ -35,7 +35,7 @@ from .search_types import MAX_K, SearchMode
 # The engine, the store and the model are imported where a command runs, not here: a CLI call
 # that a running server answers must not pay for loading torch and LanceDB.
 if TYPE_CHECKING:
-    from .embed import EmbedderProtocol
+    from .embed_common import EmbedderProtocol
     from .search import SearchEngine, SearchHit
     from .store import SearchFilters, SfxStore, UserDataRecord
 
@@ -223,6 +223,7 @@ def parse_params(name: str, params: BaseModel | dict[str, Any]) -> BaseModel:
 
 def run_command(name: str, ctx: CommandContext, params: BaseModel | dict[str, Any]) -> BaseModel:
     """Run a registered command. Every failure leaves as a `CommandError`."""
+    from .model_worker import ModelLoadError
     from .store import ModelMismatchError
 
     parsed = parse_params(name, params)
@@ -232,6 +233,10 @@ def run_command(name: str, ctx: CommandContext, params: BaseModel | dict[str, An
         raise
     except ModelMismatchError as exc:
         raise CommandError("model_mismatch", str(exc)) from exc
+    except ModelLoadError as exc:
+        raise CommandError(
+            "backend_unavailable", f"The search model could not be loaded: {exc}"
+        ) from exc
     except Exception as exc:  # noqa: BLE001 - the boundary: anything else is a bug or an I/O fault
         raise CommandError("internal", f"{type(exc).__name__}: {exc}") from exc
 
@@ -858,23 +863,25 @@ def run_eval(ctx: CommandContext, p: EvalParams) -> EvalResult:
         raise CommandError("invalid_argument", f"Could not read {p.queries_file}: {exc}") from exc
 
     summaries = []
-    for name in names:
-        if name in BUILTIN_EVAL_VARIANTS:
-            v_cfg, v_mode = ctx.config, name
-        else:
-            v_cfg = ctx.config.apply_variant(name)
-            v_mode = ctx.config.variants[name].get("mode", "hybrid")
-        summaries.append(
-            evaluate_queries(
-                config=v_cfg,
-                store=ctx.store,
-                queries=queries,
-                embedder=_LazyEmbedder(ctx),
-                variant_name=name,
-                default_mode=v_mode,
-                recall_miss_threshold=p.recall_threshold,
+    # Borrowed on the first text query and held to the end, so keyword-only evals never load it.
+    with ctx.engine.model.lazy(ctx.store) as model:
+        for name in names:
+            if name in BUILTIN_EVAL_VARIANTS:
+                v_cfg, v_mode = ctx.config, name
+            else:
+                v_cfg = ctx.config.apply_variant(name)
+                v_mode = ctx.config.variants[name].get("mode", "hybrid")
+            summaries.append(
+                evaluate_queries(
+                    config=v_cfg,
+                    store=ctx.store,
+                    queries=queries,
+                    embedder=model,
+                    variant_name=name,
+                    default_mode=v_mode,
+                    recall_miss_threshold=p.recall_threshold,
+                )
             )
-        )
 
     md_path, json_path = save_eval_run(
         summaries, output_dir=p.output_dir, show_misses=p.show_misses
@@ -886,22 +893,6 @@ def run_eval(ctx: CommandContext, p: EvalParams) -> EvalResult:
         report_json=str(json_path),
         warnings=eval_warnings(len(queries), scored),
     )
-
-
-class _LazyEmbedder:
-    """Loads CLAP on first use through the context's engine, so keyword-only evals never do."""
-
-    def __init__(self, ctx: CommandContext) -> None:
-        self._ctx = ctx
-
-    @property
-    def model_id(self) -> str:
-        if self._ctx.embedder is not None:
-            return self._ctx.embedder.model_id
-        return self._ctx.config.embedding.model_id
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._ctx.engine.embedder, name)
 
 
 # --- Library (CLI3) -----------------------------------------------------------------------------
