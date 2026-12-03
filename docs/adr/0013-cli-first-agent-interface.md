@@ -137,11 +137,16 @@ How item 4 (the CLI uses the running server) works:
   Long or file-writing commands (index, eval) always run in the calling process.
 - The CLI only ever calls `127.0.0.1` on the configured `[server] port`, never the bind host, so
   it cannot drive another machine. The server's `/api/commands/{name}` refuses LAN clients.
-- The server must serve the CLI's library: `/api/health` reports its database path and the CLI
-  compares it with its own config. Loopback calls bypass any proxy settings.
+- The server must serve the CLI's library with the CLI's model: `/api/health` reports its
+  database path and embedding model (to local clients only) and the CLI compares both with its
+  own config. Otherwise the server's other settings apply. Loopback calls bypass any proxy
+  settings. Relative paths are made absolute on the CLI side, since the server has its own
+  working directory.
 - Default: try the server, fall back in-process (quietly when nothing listens, with a stderr line
   when a server answered but could not be used). `--server` requires it (exit 5 otherwise),
-  `--in-process` skips it. JSON output carries `"execution": "server" | "in-process"`.
+  `--in-process` skips it. JSON output carries `"execution": "server" | "in-process"`. A server
+  that took the command but did not answer in time is an error (exit 5), not a fallback, so a
+  slow command never runs twice; an answer the CLI cannot parse (another app version) falls back.
 - The CLI imports neither torch nor LanceDB until a command runs in-process, so a call the server
   answers costs only Python start-up plus one local request.
 
