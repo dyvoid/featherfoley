@@ -79,7 +79,10 @@ uv run featherfoley search "metallic clang dur:0.5-4 -voice" -q "door slam" --mo
 uv run featherfoley similar <file_id-or-path>
 uv run featherfoley detail <file_id-or-path>
 # With `featherfoley serve` running, search/similar/detail/stats answer from it (model already
-# loaded); --in-process skips it, --server requires it.
+# loaded); --in-process skips it, --server requires it. Restart `serve` after updating the app:
+# the CLI does not use a server from an older version.
+# Windows PowerShell 5.1 with a UTF-8 $OutputEncoding adds a BOM when it pipes one program into
+# another; read such input with utf-8-sig, or redirect to a file instead.
 
 # 5. View library statistics
 uv run featherfoley stats
