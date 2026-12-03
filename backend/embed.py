@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+import warnings
 from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -192,9 +193,13 @@ def resolve_device(requested: str | None = None) -> str:
     """Pick the device for CLAP: the requested one, else CUDA when it can actually run, else CPU."""
     if requested:
         return requested
-    if not torch.cuda.is_available():
-        return "cpu"
-    reason = _cuda_unusable_reason()
+    # Torch warns at length (several lines per GPU) when it meets a GPU its build has no kernels
+    # for. The reason below says the same in one line, so keep its warnings out of the output.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        if not torch.cuda.is_available():
+            return "cpu"
+        reason = _cuda_unusable_reason()
     if reason is not None:
         logger.warning("Running CLAP on the CPU (slower): %s", reason)
         return "cpu"

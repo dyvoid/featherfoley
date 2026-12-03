@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -755,3 +757,26 @@ def test_tag_text_is_cleaned_at_index_time(tmp_path: Path) -> None:
     tags = json.loads(tags_json)
     assert tags == {"title": "Caf door"}
     assert "�" not in search_text
+
+
+def test_unsupported_gpu_logs_one_line_and_no_torch_warnings(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from featherfoley import embed
+
+    def noisy_available() -> bool:
+        warnings.warn("Found GPU0 which is of cuda capability 6.1 ...", UserWarning, stacklevel=1)
+        return True
+
+    def noisy_reason() -> str:
+        warnings.warn("PyTorch no longer supports this GPU ...", UserWarning, stacklevel=1)
+        return "GTX (sm_61) is not supported by this PyTorch build"
+
+    monkeypatch.setattr(embed.torch.cuda, "is_available", noisy_available)
+    monkeypatch.setattr(embed, "_cuda_unusable_reason", noisy_reason)
+    with warnings.catch_warnings(record=True) as caught, caplog.at_level(logging.WARNING):
+        warnings.simplefilter("always")
+        assert embed.resolve_device() == "cpu"
+    assert caught == []
+    assert len(caplog.records) == 1
+    assert "Running CLAP on the CPU" in caplog.records[0].getMessage()
