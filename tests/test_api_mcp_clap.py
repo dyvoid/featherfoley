@@ -233,7 +233,9 @@ def _save_edited_client(tmp_path: Path) -> tuple[TestClient, Path, Path, str, st
     store = SfxStore(cfg.db_dir)
     embedder = FakeEmbedder(embedding_dim=16)
     run_indexer(config=cfg, store=store, embedder=embedder)
-    client = TestClient(create_app(config=cfg, store=store, embedder=embedder))
+    client = TestClient(
+        create_app(config=cfg, store=store, embedder=embedder), client=("127.0.0.1", 50000)
+    )
     return client, wav, aiff, compute_file_id(wav), compute_file_id(aiff)
 
 
@@ -258,7 +260,9 @@ def test_audio_range_header_edge_cases(tmp_path: Path) -> None:
     store = SfxStore(cfg.db_dir)
     embedder = FakeEmbedder(embedding_dim=16)
     run_indexer(config=cfg, store=store, embedder=embedder)
-    client = TestClient(create_app(config=cfg, store=store, embedder=embedder))
+    client = TestClient(
+        create_app(config=cfg, store=store, embedder=embedder), client=("127.0.0.1", 50000)
+    )
     fid = compute_file_id(wav)
     size = wav.stat().st_size
     url = f"/api/audio/{fid}"
@@ -689,6 +693,11 @@ def test_host_only_endpoints_refuse_lan_clients(tmp_path: Path) -> None:
     assert lan.post("/api/library/rescan").status_code == 403
     assert lan.post("/api/library/pick-folder").status_code == 403
     assert lan.post("/api/files/whatever/reveal").status_code == 403
+    # Writes to the library (saved audio, favorites, tags, notes) are host-only too.
+    wav = {"file": ("x.wav", b"RIFF", "audio/wav")}
+    assert lan.post("/api/library/save?folder=x&name=y", files=wav).status_code == 403
+    assert lan.post("/api/files/whatever/save-edited", files=wav).status_code == 403
+    assert lan.put("/api/files/whatever/user", json={"favorite": True}).status_code == 403
     # Nothing was changed by the refused calls, and the host machine still can.
     assert len(local.get("/api/library").json()["roots"]) == 1
     assert local.post("/api/library/roots", json={"path": str(extra)}).status_code == 200

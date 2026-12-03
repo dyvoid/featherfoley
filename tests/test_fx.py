@@ -458,7 +458,12 @@ def _client(tmp_path: Path, cache_mb: int = 64) -> tuple[TestClient, str]:
     store = SfxStore(cfg.db_dir)
     embedder = FakeEmbedder(embedding_dim=16)
     run_indexer(config=cfg, store=store, embedder=embedder)
-    return TestClient(create_app(config=cfg, store=store, embedder=embedder)), compute_file_id(wav)
+    return (
+        TestClient(
+            create_app(config=cfg, store=store, embedder=embedder), client=("127.0.0.1", 50000)
+        ),
+        compute_file_id(wav),
+    )
 
 
 def _decode(r: Any) -> F32:

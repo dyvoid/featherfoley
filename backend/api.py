@@ -457,7 +457,7 @@ def _is_local_client(request: Request) -> bool:
 
 
 def _require_local(request: Request) -> None:
-    """Host-machine-only actions (folder setup, reveal) refuse LAN clients."""
+    """Host-machine-only actions (folder setup, reveal, library writes) refuse LAN clients."""
     if not _is_local_client(request):
         raise HTTPException(
             status_code=403,
@@ -931,7 +931,10 @@ def create_app(
         )
 
     @app.put("/api/files/{file_id}/user")
-    def api_update_user_data(file_id: str, body: UserDataUpdateBody) -> dict[str, Any]:
+    def api_update_user_data(
+        file_id: str, body: UserDataUpdateBody, request: Request
+    ) -> dict[str, Any]:
+        _require_local(request)
         f_row = st.get_file_by_id_or_path(file_id)
         if f_row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
@@ -1126,6 +1129,7 @@ def create_app(
     @app.post("/api/files/{file_id}/save-edited")
     async def api_save_edited_file(
         file_id: str,
+        request: Request,
         file: UploadFile = File(...),
         suffix: str = Query(".loop"),
         name: str | None = Query(None),
@@ -1137,6 +1141,7 @@ def create_app(
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
     ) -> dict[str, Any]:
+        _require_local(request)
         f_row = st.get_file_by_id_or_path(file_id)
         if f_row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
@@ -1203,6 +1208,7 @@ def create_app(
 
     @app.post("/api/library/save")
     async def api_save_to_library(
+        request: Request,
         file: UploadFile = File(...),
         folder: str = Query(...),
         name: str = Query(...),
@@ -1214,6 +1220,7 @@ def create_app(
         bitrate: int | None = Query(None),
     ) -> dict[str, Any]:
         """Save Studio output into a library folder; the source need not be in the library."""
+        _require_local(request)
         try:
             spec = parse_spec(format, bit_depth, bitrate)
         except ValueError as exc:
