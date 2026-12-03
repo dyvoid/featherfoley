@@ -21,6 +21,6 @@
 | **Agents CLI2: Server-backed execution** | Open | The CLI calls a running `featherfoley serve` (warm model) and falls back to in-process | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Agents CLI3: Library commands** | Open | Roots, index status and start, tags, favorites, notes, paths, multi-file export | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Agents CLI4: Audio commands** | Open | `fx modules`, `fx render`, `fx apply` over files, folders or search results; chains as JSON files | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
-| **Agents CLI5: Agent skill and docs** | Open | `SKILL.md`, `featherfoley skill install <agent>`, generated command reference | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
+| **Agents CLI5: Agent skill and docs** | Open | `SKILL.md` (task-first recipes, not an API dump), `featherfoley skill install <agent>` (or print it to stdout); the command and module reference is generated from the command layer and `describe_registry()`, so it cannot drift | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Agents CLI6: MCP adapter** | Open | `featherfoley mcp` generated from the command layer replaces `mcp_server.py`; dependency sign-off first | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Desktop wrapper (optional)** | Open (roadmap) | A Tauri or Electron window around the web UI with the Python backend as a sidecar; separate, later decision | [ADR 0012](adr/0012-bundled-ffmpeg.md) |
