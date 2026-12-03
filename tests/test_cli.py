@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,12 @@ from .conftest import FakeEmbedder, write_sine_wav
 UNICODE_NAME = "door_slam_☃_ドア.wav"
 
 
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
 @pytest.fixture()
 def library(tmp_path: Path) -> dict[str, Any]:
     root = tmp_path / "sfx"
@@ -40,7 +47,9 @@ def library(tmp_path: Path) -> dict[str, Any]:
         "[paths]\n"
         f"data_dir = {json.dumps((tmp_path / 'data').as_posix())}\n"
         "[embedding]\n"
-        'model_id = "test/fake-clap"\n',
+        'model_id = "test/fake-clap"\n'
+        # A free port, so a real server on the default port is never used by these tests.
+        f"[server]\nport = {_free_port()}\n",
         encoding="utf-8",
     )
     cfg = load_config(cfg_path)

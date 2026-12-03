@@ -32,6 +32,7 @@ from rich.table import Table
 from typer._click import exceptions as click_exc
 
 from .commands import (
+    COMMANDS,
     EXIT_CODES,
     CommandContext,
     CommandError,
@@ -45,7 +46,8 @@ from .commands import (
     run_command,
 )
 from .config import Config, load_config
-from .search import SearchMode
+from .search_types import SearchMode
+from .server_client import ServerUnavailable, call_server, probe_server
 
 app = typer.Typer(
     name="featherfoley",
@@ -119,22 +121,44 @@ def _context(config_file: Path | None) -> CommandContext:
     return CommandContext(config=cfg, log=_log)
 
 
+def _run(name: str, params: dict[str, Any], ctx: CommandContext, server: bool | None) -> Any:
+    """Run on a running local server when the command allows it, else in this process.
+    `server`: None tries the server first, True requires it, False never uses it."""
+    cmd = COMMANDS[name]
+    if cmd.server and server is not False:
+        try:
+            url = probe_server(ctx.config)
+            payload = call_server(url, name, params)
+        except ServerUnavailable as exc:
+            if server:
+                raise CommandError("backend_unavailable", f"Server required, but {exc}.") from exc
+            if not str(exc).startswith("no server"):
+                _log(f"Running in-process: {exc}.")
+        else:
+            _log(f"Answered by the server at {url}.")
+            return cmd.result.model_validate(payload), "server"
+    elif server:
+        raise CommandError("usage", f"'{name}' always runs in-process.")
+    return run_command(name, ctx, params), "in-process"
+
+
 def _execute(
     name: str,
     params: dict[str, Any],
     json_flag: bool | None,
     config_file: Path | None,
     render: Callable[[Any], None],
+    server: bool | None = False,
 ) -> None:
     """Run command `name` and print its result, or its error with the contract's exit code."""
     json_mode = _json_mode(json_flag)
     try:
-        result = run_command(name, _context(config_file), params)
+        result, execution = _run(name, params, _context(config_file), server)
     except CommandError as exc:
         _emit_error(exc, json_mode)
         raise typer.Exit(code=exc.exit_code) from exc
     if json_mode:
-        _write_json(result.model_dump(mode="json"))
+        _write_json({"execution": execution, **result.model_dump(mode="json")})
     else:
         render(result)
     for warning in getattr(result, "warnings", []):
@@ -146,6 +170,15 @@ JsonFlag = Annotated[
     typer.Option(
         "--json/--no-json",
         help="JSON output. Default: JSON when stdout is not a terminal.",
+        show_default=False,
+    ),
+]
+ServerFlag = Annotated[
+    bool | None,
+    typer.Option(
+        "--server/--in-process",
+        help="Where to run. Default: a running local `featherfoley serve` for this library if "
+        "there is one (fast, model already loaded), else in this process. --server requires it.",
         show_default=False,
     ),
 ]
@@ -214,6 +247,7 @@ def cmd_search(
     ] = None,
     detail: Detail = False,
     as_json: JsonFlag = None,
+    server: ServerFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
     """Search the library by description, keywords and filters."""
@@ -244,6 +278,7 @@ def cmd_search(
         as_json,
         config_file,
         render,
+        server=server,
     )
 
 
@@ -256,6 +291,7 @@ def cmd_similar(
     k: TopK = None,
     detail: Detail = False,
     as_json: JsonFlag = None,
+    server: ServerFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
     """Find sounds that sound like a reference file."""
@@ -269,6 +305,7 @@ def cmd_similar(
         as_json,
         config_file,
         render,
+        server=server,
     )
 
 
@@ -278,6 +315,7 @@ def cmd_detail(
         str, typer.Argument(help="A file_id or an indexed file path.", show_default=False)
     ],
     as_json: JsonFlag = None,
+    server: ServerFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
     """Everything stored about one sound: metadata, tags, analysis windows, user data."""
@@ -305,11 +343,13 @@ def cmd_detail(
             table.add_row(escape(name), escape(value))
         console.print(table)
 
-    _execute("detail", {"sound": sound}, as_json, config_file, render)
+    _execute("detail", {"sound": sound}, as_json, config_file, render, server=server)
 
 
 @app.command("stats")
-def cmd_stats(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
+def cmd_stats(
+    as_json: JsonFlag = None, server: ServerFlag = None, config_file: ConfigFile = None
+) -> None:
     """Library counts, total duration, the embedding model and the values filters can take."""
 
     def render(res: StatsResult) -> None:
@@ -337,7 +377,7 @@ def cmd_stats(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
         )
         console.print(table)
 
-    _execute("stats", {}, as_json, config_file, render)
+    _execute("stats", {}, as_json, config_file, render, server=server)
 
 
 @app.command("index")

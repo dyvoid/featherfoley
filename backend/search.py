@@ -9,30 +9,20 @@ import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
 
 from .config import Config
 from .decode import decode_file
-from .embed import EmbedderProtocol
 from .scan import to_os_path
+from .search_types import MAX_K, SearchMode, SortMode
+
+if TYPE_CHECKING:
+    from .embed import EmbedderProtocol
+
 from .store import ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
-
-# Upper bound for k everywhere (matches the HTTP API's le=500).
-MAX_K = 500
-
-SearchMode = Literal["hybrid", "audio_only", "keyword_only"]
-SortMode = Literal[
-    "relevance",
-    "name_asc",
-    "name_desc",
-    "duration_asc",
-    "duration_desc",
-    "lufs_desc",
-    "lufs_asc",
-]
 
 _INLINE_DUR_RE = re.compile(
     r"\bdur:(?:(\d+(?:\.\d+)?))?-(?:(\d+(?:\.\d+)?))?(?=\s|$|[,.;:)\]])", re.IGNORECASE

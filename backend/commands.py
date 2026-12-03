@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from pydantic import (
     BaseModel,
@@ -29,10 +29,14 @@ from pydantic import (
 )
 
 from .config import Config
-from .decode import DecodeError
-from .embed import EmbedderProtocol
-from .search import MAX_K, SearchEngine, SearchHit, SearchMode
-from .store import ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
+from .search_types import MAX_K, SearchMode
+
+# The engine, the store and the model are imported where a command runs, not here: a CLI call
+# that a running server answers must not pay for loading torch and LanceDB.
+if TYPE_CHECKING:
+    from .embed import EmbedderProtocol
+    from .search import SearchEngine, SearchHit
+    from .store import SearchFilters, SfxStore
 
 # --- Errors -------------------------------------------------------------------------------------
 
@@ -45,6 +49,17 @@ ErrorCode = Literal[
     "failed",
     "internal",
 ]
+
+#: HTTP status per error code, for the server's command endpoint.
+HTTP_STATUS: dict[str, int] = {
+    "usage": 400,
+    "invalid_argument": 400,
+    "not_found": 404,
+    "model_mismatch": 409,
+    "backend_unavailable": 503,
+    "failed": 422,
+    "internal": 500,
+}
 
 #: Exit status per error code. 0 is success; the table is part of the CLI contract.
 EXIT_CODES: dict[str, int] = {
@@ -88,18 +103,26 @@ class CommandContext:
         store: SfxStore | None = None,
         embedder: EmbedderProtocol | None = None,
         log: Callable[[str], None] | None = None,
+        engine: SearchEngine | None = None,
     ) -> None:
         self.config = config
         self._store = store
         self.embedder = embedder
         self._log = log
+        if engine is not None:
+            # A running server's warm engine; cached_property reads the instance dict first.
+            self.__dict__["engine"] = engine
 
     @cached_property
     def store(self) -> SfxStore:
+        from .store import SfxStore
+
         return self._store if self._store is not None else SfxStore(self.config.db_dir)
 
     @cached_property
     def engine(self) -> SearchEngine:
+        from .search import SearchEngine
+
         return SearchEngine(config=self.config, store=self.store, embedder=self.embedder)
 
     def log(self, message: str) -> None:
@@ -121,17 +144,22 @@ class Command(Generic[P, R]):
     params: type[P]
     result: type[R]
     run: Callable[[CommandContext, P], R]
+    #: Read-only and quick: a running server may answer it (CLI2). Long or file-writing commands
+    #: (index, eval) always run in the calling process.
+    server: bool = False
 
 
 COMMANDS: dict[str, Command[Any, Any]] = {}
 
 
 def command(
-    name: str, params: type[P], result: type[R]
+    name: str, params: type[P], result: type[R], *, server: bool = False
 ) -> Callable[[Callable[[CommandContext, P], R]], Callable[[CommandContext, P], R]]:
     def register(fn: Callable[[CommandContext, P], R]) -> Callable[[CommandContext, P], R]:
         summary = (fn.__doc__ or "").strip().splitlines()[0] if fn.__doc__ else name
-        COMMANDS[name] = Command(name=name, summary=summary, params=params, result=result, run=fn)
+        COMMANDS[name] = Command(
+            name=name, summary=summary, params=params, result=result, run=fn, server=server
+        )
         return fn
 
     return register
@@ -163,6 +191,8 @@ def parse_params(name: str, params: BaseModel | dict[str, Any]) -> BaseModel:
 
 def run_command(name: str, ctx: CommandContext, params: BaseModel | dict[str, Any]) -> BaseModel:
     """Run a registered command. Every failure leaves as a `CommandError`."""
+    from .store import ModelMismatchError
+
     parsed = parse_params(name, params)
     try:
         return COMMANDS[name].run(ctx, parsed)
@@ -330,6 +360,8 @@ class FilterParams(BaseModel):
         return self
 
     def to_filters(self) -> SearchFilters:
+        from .store import SearchFilters
+
         return SearchFilters(
             min_duration=self.min_duration,
             max_duration=self.max_duration,
@@ -390,7 +422,7 @@ class SearchResult(BaseModel):
     searches: list[QueryResults] = Field(description="One entry per query, in the order given.")
 
 
-@command("search", SearchParams, SearchResult)
+@command("search", SearchParams, SearchResult, server=True)
 def search(ctx: CommandContext, p: SearchParams) -> SearchResult:
     """Search the library by description, keywords and filters."""
     filters = p.to_filters()
@@ -420,9 +452,11 @@ class SimilarResult(BaseModel):
     )
 
 
-@command("similar", SimilarParams, SimilarResult)
+@command("similar", SimilarParams, SimilarResult, server=True)
 def similar(ctx: CommandContext, p: SimilarParams) -> SimilarResult:
     """Find sounds that sound like a reference file."""
+    from .decode import DecodeError
+
     try:
         hits = ctx.engine.find_similar(file_id_or_path=p.reference, k=p.k)
     except FileNotFoundError as exc:
@@ -484,9 +518,11 @@ def _opt_round(val: Any, digits: int) -> float | None:
     return round(float(val), digits) if val is not None else None
 
 
-@command("detail", DetailParams, SoundDetail)
+@command("detail", DetailParams, SoundDetail, server=True)
 def detail(ctx: CommandContext, p: DetailParams) -> SoundDetail:
     """Everything stored about one sound: metadata, tags, analysis windows, user data."""
+    from .store import UserDataRecord
+
     st = ctx.store
     row = st.get_file_by_id_or_path(p.sound)
     if row is None:
@@ -571,7 +607,7 @@ class StatsResult(BaseModel):
     available_filters: AvailableFilters = Field(description="Values the filters can take.")
 
 
-@command("stats", StatsParams, StatsResult)
+@command("stats", StatsParams, StatsResult, server=True)
 def stats(ctx: CommandContext, p: StatsParams) -> StatsResult:
     """Library counts, total duration, the embedding model and the values filters can take."""
     return StatsResult(

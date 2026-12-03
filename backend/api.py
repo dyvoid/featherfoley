@@ -18,13 +18,14 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import soundfile as sf
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from .commands import COMMANDS, HTTP_STATUS, CommandContext, CommandError, run_command
 from .config import Config, load_config
 from .decode import decode_audio_pcm
 from .embed import EmbedderProtocol
@@ -543,7 +544,25 @@ def create_app(
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
-        return {"status": "ok"}
+        # database_path lets a local CLI check that this server serves its library (CLI2).
+        return {"status": "ok", "database_path": str(cfg.db_dir)}
+
+    @app.post("/api/commands/{name}")
+    def api_run_command(
+        name: str, request: Request, params: dict[str, Any] = Body(default_factory=dict)
+    ) -> JSONResponse:
+        """Run a shared command with this server's warm engine (ADR 0013): the CLI's fast path."""
+        _require_local(request)
+        cmd = COMMANDS.get(name)
+        if cmd is None or not cmd.server:
+            err = CommandError("usage", f"The server does not run '{name}'")
+            return JSONResponse(status_code=404, content=err.to_dict())
+        ctx = CommandContext(config=cfg, store=st, engine=engine)
+        try:
+            result = run_command(name, ctx, params)
+        except CommandError as exc:
+            return JSONResponse(status_code=HTTP_STATUS[exc.code], content=exc.to_dict())
+        return JSONResponse(content=result.model_dump(mode="json"))
 
     @app.get("/api/library")
     def api_get_library(request: Request) -> dict[str, Any]:
