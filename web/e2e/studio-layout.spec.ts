@@ -1,6 +1,15 @@
 // Studio layout on short windows (DESIGN.md Readability Rule 4): the rack panel shrinks and its
 // cards scroll inside themselves, so nothing overflows and the footer stays on screen.
-import { addModule, moduleCard, openStudio, studioShell, test, expect } from "./fixtures";
+import type { Page } from "@playwright/test";
+import { addModule, moduleCard, moduleRow, openStudio, studioShell, test, expect } from "./fixtures";
+
+// Headless Chromium hides scrollbars, which would hide the room they take: show them here.
+test.use({
+  launchOptions: {
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+    ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
+  },
+});
 
 const SIZES: Array<[number, number]> = [
   [1024, 768],
@@ -42,21 +51,60 @@ test.describe("Studio layout on short windows", () => {
 });
 
 // ADR 0019: every card fits the panel at its full height (three rows of knobs at most), so no
-// card body scrolls when the window leaves the panel its basis.
-test("every module card fits the panel at full height without scrolling", async ({ app }) => {
-  await app.setViewportSize({ width: 1440, height: 900 });
-  await openStudio(app);
-  const mods = ["Gain", "Normalize", "Clipper", "Fades", "Reverse", "Utility", "EQ", "Pitch", "Compressor"];
-  for (const mod of mods) await addModule(app, mod);
-  const rack = await studioShell(app).locator(".sfx-editor-rack.sfx-studio-panel").evaluate((el) => {
-    const basis = parseFloat(getComputedStyle(el).getPropertyValue("--sfx-rack-height"));
-    return { basis, height: el.getBoundingClientRect().height };
-  });
-  expect(rack.height).toBeCloseTo(rack.basis, 0);
-  for (const mod of mods) {
-    const overflow = await moduleCard(app, mod)
+// card body scrolls when the window leaves the panel its basis. The chain's scrollbar is always
+// there, so this holds whether or not the cards overflow sideways.
+test.describe("module cards at the panel's full height", () => {
+  const MODS = ["Gain", "Normalize", "Clipper", "Fades", "Reverse", "Utility", "EQ", "Pitch", "Compressor", "De-esser", "Gate"];
+  const DYNAMICS = ["Compressor", "De-esser", "Gate"];
+
+  const bodyOverflow = (app: Page, mod: string) =>
+    moduleCard(app, mod)
       .locator(".sfx-module-card-body")
       .evaluate((el) => el.scrollHeight - el.clientHeight);
-    expect(overflow, `${mod} card body scrolls`).toBeLessThanOrEqual(0);
-  }
+
+  const railScrollbar = (app: Page) =>
+    studioShell(app)
+      .locator(".sfx-chain-cards")
+      .evaluate((el: HTMLElement) => ({ bar: el.offsetHeight - el.clientHeight, overflows: el.scrollWidth > el.clientWidth }));
+
+  test("every module card fits without scrolling, selected or not", async ({ app }) => {
+    await app.setViewportSize({ width: 1440, height: 900 });
+    await openStudio(app);
+    for (const mod of MODS) await addModule(app, mod);
+    const rack = await studioShell(app).locator(".sfx-editor-rack.sfx-studio-panel").evaluate((el) => {
+      const probe = document.createElement("div");
+      probe.style.height = "var(--sfx-rack-height)";
+      el.appendChild(probe);
+      const basis = probe.getBoundingClientRect().height;
+      probe.remove();
+      return { basis, height: el.getBoundingClientRect().height };
+    });
+    expect(rack.height).toBeCloseTo(rack.basis, 0);
+    expect(await railScrollbar(app)).toEqual({ bar: 10, overflows: true });
+    // Gain leads the chain and is selected, so each dynamics card shows its hint, not its meter.
+    await moduleRow(app, "Gain").getByRole("button", { name: "Gain", exact: true }).click();
+    for (const mod of MODS) {
+      expect(await bodyOverflow(app, mod), `${mod} card body scrolls`).toBeLessThanOrEqual(0);
+    }
+    for (const mod of DYNAMICS) {
+      await expect(moduleCard(app, mod).getByText("Select this module to measure its input.")).toBeVisible();
+      const card = moduleCard(app, mod);
+      const before = await card.boundingBox();
+      await moduleRow(app, mod).getByRole("button", { name: mod, exact: true }).click();
+      await expect(card.getByRole("meter", { name: "Gain reduction" })).toBeVisible();
+      expect(await bodyOverflow(app, mod), `${mod} card body scrolls when selected`).toBeLessThanOrEqual(0);
+      expect((await card.boundingBox())?.height, `${mod} card changes height`).toBe(before?.height);
+    }
+  });
+
+  test("with one card the rail keeps its scrollbar and the card its height", async ({ app }) => {
+    await app.setViewportSize({ width: 1440, height: 900 });
+    await openStudio(app);
+    await addModule(app, "Compressor");
+    expect(await railScrollbar(app)).toEqual({ bar: 10, overflows: false });
+    const alone = (await moduleCard(app, "Compressor").boundingBox())?.height;
+    for (const mod of MODS.filter((m) => m !== "Compressor")) await addModule(app, mod);
+    expect((await railScrollbar(app)).overflows).toBe(true);
+    expect((await moduleCard(app, "Compressor").boundingBox())?.height).toBe(alone);
+  });
 });

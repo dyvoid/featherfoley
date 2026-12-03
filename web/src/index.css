@@ -1980,12 +1980,16 @@ body.sfx-resizing-x {
 }
 
 /* The Edit / Create panel keeps one height whatever is in it, so the waveform above does not
-   jump. --sfx-rack-height is the height of a card with three rows of knobs (the Compressor's),
-   the most any card may stack (ADR 0019); every other card fits inside it. On a window too short
-   for it and the waveform's minimum, the panel shrinks down to --sfx-rack-min and its cards
+   jump. --sfx-card-height is the height of a card with three rows of knobs (the Compressor's),
+   the most any card may stack (ADR 0019); every other card fits inside it. The panel adds its
+   padding and the chain's scrollbar, which is always there (.sfx-chain-cards). On a window too
+   short for it and the waveform's minimum, the panel shrinks down to --sfx-rack-min and its cards
    scroll inside themselves, so the footer never leaves the screen. */
 .sfx-editor-rack.sfx-studio-panel {
-  --sfx-rack-height: 356px;
+  --sfx-card-height: 336px;
+  --sfx-rack-height: calc(
+    var(--sfx-card-height) + 2 * var(--sfx-gutter) + var(--space-1) + var(--scrollbar-size)
+  );
   --sfx-rack-min: 200px;
   flex: 0 1 var(--sfx-rack-height);
   min-height: var(--sfx-rack-min);
@@ -3729,16 +3733,38 @@ button.ds-check:focus-visible {
   flex-shrink: 0;
 }
 
-/* Middle: the cards, side by side, scrolling sideways. */
-/* The kit's thin scrollbar runs along the bottom when the cards overflow. */
+/* Middle: the cards, side by side, scrolling sideways. The scrollbar along the bottom is always
+   there, with an empty track while the cards fit, so the cards' height does not depend on how
+   many there are. It is the kit's styled scrollbar (the webkit layer, which a non-auto
+   scrollbar-width would switch off), so it is --scrollbar-size tall, the room the panel's height
+   budgets for it. */
 .sfx-chain-cards {
   display: flex;
   gap: var(--sfx-gutter);
   flex: 1;
   min-width: 0;
   padding-bottom: var(--space-1);
-  overflow-x: auto;
+  overflow-x: scroll;
   overflow-y: hidden;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+/* The track is a faint rail the thumb's width, so the bar reads as a scrollbar with nothing to
+   scroll while the cards fit. */
+.sfx-chain-cards::-webkit-scrollbar-track {
+  border: var(--scrollbar-inset) solid transparent;
+  border-radius: var(--scrollbar-radius);
+  background: var(--surface-hover);
+  background-clip: content-box;
+}
+
+/* Browsers without the webkit layer get the standard thin scrollbar, no taller than the kit's. */
+@supports not selector(::-webkit-scrollbar) {
+  .sfx-chain-cards {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--surface-hover);
+  }
 }
 
 .sfx-chain-cards-empty {
@@ -4383,7 +4409,8 @@ button.ds-check:focus-visible {
   opacity: 0.45;
 }
 
-.sfx-deess-meter .sfx-dyn-meter {
+.sfx-deess-meter .sfx-dyn-meter,
+.sfx-deess-meter .sfx-dyn-hint {
   width: 256px;
 }
 
@@ -4434,6 +4461,14 @@ button.ds-check:focus-visible {
 
 .sfx-dyn-side {
   align-items: flex-start;
+}
+
+/* The meter's slot also holds the hint that stands in for it: two lines of hint text, so the card
+   keeps its height whichever is shown. */
+.sfx-dyn-readout {
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+  min-height: 2lh;
 }
 
 .sfx-dyn-hint {

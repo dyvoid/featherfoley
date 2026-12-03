@@ -7,7 +7,7 @@
 
 import React from "react";
 import { compressorSettings, transferDb, useCompressorTrace } from "../compressor";
-import { markedReadout, ReductionMeter, TransferGraph, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
+import { markedReadout, ReductionReadout, TransferGraph, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
 import {
   isShown,
   LevelInfo,
@@ -51,8 +51,7 @@ export const CompressorCard: React.FC<CardProps & { live: DynamicsLive | null }>
           now={now}
           label={`Compressor curve: threshold ${s.thresholdDb.toFixed(1)} dB, ratio ${s.ratio.toFixed(1)}:1, knee ${s.kneeDb.toFixed(1)} dB`}
         />
-        <ReductionMeter db={gainDb} now={now} rangeDb={METER_RANGE_DB} />
-        {!p.live?.input && p.live?.hint && <p className="sfx-card-hint sfx-dyn-hint">{p.live.hint}</p>}
+        <ReductionReadout db={gainDb} now={now} rangeDb={METER_RANGE_DB} live={p.live} />
         <LevelInfo info={p.info} />
       </div>
       <div className="sfx-card-col sfx-dyn-side">

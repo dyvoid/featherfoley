@@ -693,8 +693,11 @@ test.describe("Compressor card", () => {
     // Selected: it measures its real input (the Gain's output).
     await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
     await moduleRow(app, "Gain").getByRole("button", { name: "Gain", exact: true }).click();
-    await expect(meter).toHaveAttribute("aria-valuetext", "not measured");
-    await expect(card.getByText("Select the Compressor to measure the sound reaching it.")).toBeVisible();
+    // Its input is not known here: the hint takes the meter's place.
+    await expect(card.getByText("Select this module to measure its input.")).toBeVisible();
+    await expect(meter).toHaveCount(0);
+    await moduleRow(app, "Compressor").getByRole("button", { name: "Compressor", exact: true }).click();
+    await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
   });
 
   test("P14 a viewed Compressor draws its gain reduction over the waveform", async ({ app }) => {
@@ -757,8 +760,11 @@ test.describe("Gate card", () => {
     const meter = card.getByRole("meter", { name: "Gain reduction" });
     await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
     await moduleRow(app, "Gain").getByRole("button", { name: "Gain", exact: true }).click();
-    await expect(meter).toHaveAttribute("aria-valuetext", "not measured");
-    await expect(card.getByText("Select the Gate to measure the sound reaching it.")).toBeVisible();
+    // Its input is not known here: the hint takes the meter's place.
+    await expect(card.getByText("Select this module to measure its input.")).toBeVisible();
+    await expect(meter).toHaveCount(0);
+    await moduleRow(app, "Gate").getByRole("button", { name: "Gate", exact: true }).click();
+    await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
   });
 
   test("P14 a viewed Gate draws its gain reduction over the waveform", async ({ app }) => {

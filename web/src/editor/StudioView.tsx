@@ -3314,7 +3314,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       : () => eqInputPosition(reversed, true);
     const live: DynamicsLive = {
       input: viewed ? viewed.input : first ? regionInput : null,
-      hint: selectedModule === m.id ? undefined : `Select the ${def.label} to measure the sound reaching it.`,
+      hint: selectedModule === m.id ? undefined : "Select this module to measure its input.",
       sampleRate,
       position,
       playing: isPlaying,

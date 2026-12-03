@@ -147,6 +147,25 @@ export const TransferGraph: React.FC<{
   );
 };
 
+/** The reduction meter, or, when the sound reaching the module is not known here, the hint that
+ * says how to get it: a meter with nothing to measure would only show a dash. Both share one slot
+ * of fixed height, so the card keeps its size whichever is shown. */
+export const ReductionReadout: React.FC<{
+  db: number | null;
+  now: boolean;
+  rangeDb: number;
+  live: DynamicsLive | null;
+  className?: string;
+}> = ({ db, now, rangeDb, live, className }) => (
+  <div className={`sfx-dyn-readout ${className ?? ""}`}>
+    {!live?.input && live?.hint ? (
+      <p className="sfx-card-hint sfx-dyn-hint">{live.hint}</p>
+    ) : (
+      <ReductionMeter db={db} now={now} rangeDb={rangeDb} />
+    )}
+  </div>
+);
+
 /** Gain reduction as an amount (dB taken off): now while playing, the most while stopped. A full
  * bar is `rangeDb`. */
 export const ReductionMeter: React.FC<{ db: number | null; now: boolean; rangeDb: number }> = ({
