@@ -3053,7 +3053,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               </button>
             </div>
           </div>
-          <div className="sfx-editor-stage-view" aria-busy={live && rendering ? true : undefined}>
+          <div className="sfx-editor-stage-view" aria-busy={live && (rendering || paramsPending) ? true : undefined}>
             {live && rendering && !decoding ? (
               <div className="sfx-render-badge" role="status">
                 <span className="ds-spinner" />

@@ -1089,6 +1089,8 @@ test.describe("Studio errors", () => {
     // Not repeated in the status line; no hints for keys that are gone.
     await expect(app.locator(".sfx-statusbar:visible")).not.toContainText("Render failed");
     await expect(app.locator(".sfx-statusbar:visible")).not.toContainText("Loop / Variations / Split");
+    // The knob's render is deferred until its value settles; dismiss after it failed too.
+    await renderSettled(app);
     await toast.getByRole("button", { name: "Dismiss error" }).click();
     await expect(toast).toHaveCount(0);
   });
