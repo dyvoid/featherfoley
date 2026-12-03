@@ -270,18 +270,23 @@ def extract_metadata(
     stem = p.stem
 
     merged_tags: dict[str, str] = {}
+    # Probe values that lost characters in decoding; the WAV chunk parser's value wins for these.
+    lossy_probe_keys: set[str] = set()
     if probe_tags:
         for k, v in probe_tags.items():
             key, val = clean_tag_text(str(k)), clean_tag_text(str(v)) if v else ""
             if key and val:
                 merged_tags[key] = val
+                if "\ufffd" in str(v):
+                    lossy_probe_keys.add(key)
 
     if p.suffix.lower() in (".wav", ".bwf"):
         wav_tags = parse_wav_chunks(path)
         for k, v in wav_tags.items():
             key, val = clean_tag_text(k), clean_tag_text(v) if v else ""
-            if key and val and key not in merged_tags:
-                merged_tags[key] = val
+            if not key or not val or (key in merged_tags and key not in lossy_probe_keys):
+                continue
+            merged_tags[key] = val
 
     filename_tokens = tokenize_identifier(stem)
 

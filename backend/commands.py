@@ -19,9 +19,17 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, Field, SerializeAsAny, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from .config import Config
+from .decode import DecodeError
 from .embed import EmbedderProtocol
 from .search import MAX_K, SearchEngine, SearchHit, SearchMode
 from .store import ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
@@ -297,6 +305,8 @@ def _hits(hits: list[SearchHit], detail: bool) -> list[CompactHit]:
 
 
 class FilterParams(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     min_duration: float | None = Field(None, ge=0, description="Minimum duration in seconds.")
     max_duration: float | None = Field(None, ge=0, description="Maximum duration in seconds.")
     min_lufs: float | None = Field(None, description="Minimum integrated loudness (LUFS).")
@@ -310,6 +320,14 @@ class FilterParams(BaseModel):
     min_loop_score: float | None = Field(
         None, ge=0, le=1, description="Minimum loopability score, 0 to 1."
     )
+
+    @model_validator(mode="after")
+    def _ranges_in_order(self) -> FilterParams:
+        for lo, hi in (("min_duration", "max_duration"), ("min_lufs", "max_lufs")):
+            lo_v, hi_v = getattr(self, lo), getattr(self, hi)
+            if lo_v is not None and hi_v is not None and lo_v > hi_v:
+                raise ValueError(f"{lo} is above {hi}")
+        return self
 
     def to_filters(self) -> SearchFilters:
         return SearchFilters(
@@ -362,7 +380,9 @@ class SearchParams(FilterParams):
 class QueryResults(BaseModel):
     query: str
     count: int
-    results: list[SerializeAsAny[CompactHit]]
+    results: list[FullHit | CompactHit] = Field(
+        description="Compact hits, or full hits when detail is set."
+    )
 
 
 class SearchResult(BaseModel):
@@ -395,7 +415,9 @@ class SimilarParams(BaseModel):
 class SimilarResult(BaseModel):
     reference: str
     count: int
-    results: list[SerializeAsAny[CompactHit]]
+    results: list[FullHit | CompactHit] = Field(
+        description="Compact hits, or full hits when detail is set."
+    )
 
 
 @command("similar", SimilarParams, SimilarResult)
@@ -405,6 +427,8 @@ def similar(ctx: CommandContext, p: SimilarParams) -> SimilarResult:
         hits = ctx.engine.find_similar(file_id_or_path=p.reference, k=p.k)
     except FileNotFoundError as exc:
         raise CommandError("not_found", str(exc)) from exc
+    except DecodeError as exc:
+        raise CommandError("invalid_argument", f"Not a readable audio file: {p.reference}") from exc
     except ValueError as exc:
         raise CommandError("failed", str(exc)) from exc
     return SimilarResult(reference=p.reference, count=len(hits), results=_hits(hits, p.detail))
@@ -683,6 +707,8 @@ BUILTIN_EVAL_VARIANTS: tuple[SearchMode, ...] = ("hybrid", "audio_only", "keywor
 
 
 class EvalParams(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     queries_file: str = Field(min_length=1, description="The YAML query set to evaluate.")
     variants: list[str] | None = Field(
         None,

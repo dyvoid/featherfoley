@@ -129,12 +129,18 @@ def test_search_hits_are_compact_by_default_and_full_with_detail(run: Any) -> No
 
 
 def test_search_runs_several_queries_with_shared_filters(run: Any) -> None:
-    res = run("search", "forest", "rain", "--mode", "keyword_only", "--max-dur", "1.2")
+    res = run("search", "forest", "-q", "rain", "--mode", "keyword_only", "--max-dur", "1.2")
     assert res.exit_code == 0, res.output
     searches = _json(res)["searches"]
     assert [s["query"] for s in searches] == ["forest", "rain"]
     assert searches[0]["count"] == 0  # the forest file is 2 s long
     assert searches[1]["results"][0]["filename"] == "rain_roof.wav"
+
+
+def test_unquoted_words_are_one_query(run: Any) -> None:
+    searches = _json(run("search", "forest", "wind", "--mode", "keyword_only"))["searches"]
+    assert [s["query"] for s in searches] == ["forest wind"]
+    assert searches[0]["results"][0]["filename"] == "forest_wind.wav"
 
 
 @pytest.mark.parametrize(
@@ -145,6 +151,10 @@ def test_search_runs_several_queries_with_shared_filters(run: Any) -> None:
         (["search", "x", "-k", "100000"], "k"),
         (["search", "   "], "empty"),
         (["search", "x", "--min-loop", "2"], "min_loop_score"),
+        (["search", "x", "--min-lufs", "nan"], "min_lufs"),
+        (["search", "x", "--max-dur", "inf"], "max_duration"),
+        (["search", "x", "--min-dur", "3", "--max-dur", "1"], "min_duration is above"),
+        (["search"], "queries"),
         (["similar", "x", "-k", "0"], "k"),
         (["similar", ""], "reference"),
     ],
@@ -167,6 +177,10 @@ def test_similar_by_file_id_and_unknown_reference(run: Any, library: dict[str, A
     missing = run("similar", "nothing/here.wav")
     assert missing.exit_code == 3
     assert _json(missing)["error"]["code"] == "not_found"
+
+    not_audio = run("similar", str(library["config_path"]))
+    assert not_audio.exit_code == 2
+    assert "Not a readable audio file" in _json(not_audio)["error"]["message"]
 
 
 def test_detail_by_id_and_by_path(run: Any, library: dict[str, Any]) -> None:
@@ -217,9 +231,10 @@ def test_index_reports_counts_and_logs_to_stderr(run: Any, library: dict[str, An
     write_sine_wav(library["root"] / "Ambience" / "new_birds.wav", freq_hz=800.0, duration_s=1)
     res = run("index")
     assert res.exit_code == 0, res.output
-    out = _json(res)
+    out = _json(res)  # stdout is exactly one JSON document
     assert out["indexed_ok"] == 1
     assert out["unchanged"] == 3
+    assert "[1/1]" in res.stderr
 
 
 def test_missing_config_file_exits_3(tmp_path: Path) -> None:
@@ -273,6 +288,8 @@ def test_every_command_has_json_schemas_for_params_and_result() -> None:
         assert cmd.summary
         assert cmd.params.model_json_schema()["type"] == "object"
         assert cmd.result.model_json_schema()["type"] == "object"
+    hit_schemas = json.dumps(COMMANDS["search"].result.model_json_schema())
+    assert "FullHit" in hit_schemas and "search_text" in hit_schemas
 
 
 def test_unexpected_failures_become_internal_errors(library: dict[str, Any]) -> None:

@@ -59,7 +59,8 @@ app = typer.Typer(
     pretty_exceptions_enable=False,
 )
 console = Console()
-err_console = Console(stderr=True)
+# soft_wrap: a redirected stderr would otherwise be hard-wrapped at 80 columns, mid-path.
+err_console = Console(stderr=True, soft_wrap=True)
 
 R = TypeVar("R", bound=BaseModel)
 
@@ -167,14 +168,22 @@ Detail = Annotated[
 
 @app.command("search")
 def cmd_search(
-    queries: Annotated[
-        list[str],
+    words: Annotated[
+        list[str] | None,
         typer.Argument(
-            help="One or more queries, run with the same filters. Inline filters work too "
+            help="The query; unquoted words form one query. Inline filters work too "
             '(dur:<2, fmt:wav, loop:true, fav:true, tag:x, -exclude, "phrase").',
             show_default=False,
         ),
-    ],
+    ] = None,
+    more: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--query",
+            "-q",
+            help="Another query, run with the same filters (repeatable).",
+        ),
+    ] = None,
     k: TopK = None,
     mode: Annotated[
         SearchMode,
@@ -216,7 +225,7 @@ def cmd_search(
     _execute(
         "search",
         {
-            "queries": queries,
+            "queries": ([" ".join(words)] if words else []) + list(more or []),
             "k": k,
             "mode": mode,
             "min_duration": min_dur,
@@ -274,7 +283,7 @@ def cmd_detail(
     """Everything stored about one sound: metadata, tags, analysis windows, user data."""
 
     def render(d: SoundDetail) -> None:
-        table = Table(title=d.filename, show_header=False)
+        table = Table(title=escape(d.filename), show_header=False)
         table.add_column("Field", style="cyan")
         table.add_column("Value")
         rows: list[tuple[str, str]] = [
@@ -572,7 +581,8 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.WARNING, format="%(message)s", stream=sys.stderr)
     args = list(sys.argv[1:] if argv is None else argv)
     try:
-        rv = app(args=args, prog_name="featherfoley", standalone_mode=False)
+        # args=None from the console script keeps Typer's wildcard expansion on Windows.
+        rv = app(args=argv, prog_name="featherfoley", standalone_mode=False)
     except click_exc.UsageError as exc:
         if _argv_wants_json(args):
             _write_json(CommandError("usage", exc.format_message()).to_dict())
