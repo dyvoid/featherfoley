@@ -3733,6 +3733,29 @@ button.ds-check:focus-visible {
   flex-shrink: 0;
 }
 
+/* The chain's own switch, under Add module: its track lines up with the rows' switches (row
+   padding and border, the grip, the gap). */
+.sfx-chain-list .sfx-chain-bypass {
+  min-height: 28px;
+  padding: 0 0 0 calc(7px + 14px + var(--space-2));
+  cursor: pointer;
+}
+
+.sfx-chain-bypass .ds-switch-label {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* With the chain bypassed every module reads as bypassed, but each keeps its own switch (and
+   its strike-through when it is off by itself). */
+.sfx-chain.chain-bypassed .sfx-chain-row-name {
+  color: var(--text-tertiary);
+}
+
+.sfx-chain.chain-bypassed .sfx-module-card-body {
+  opacity: 0.5;
+}
+
 /* Middle: the cards, side by side, scrolling sideways. The scrollbar along the bottom is always
    there, with an empty track while the cards fit, so the cards' height does not depend on how
    many there are. It is the kit's styled scrollbar (the webkit layer, which a non-auto
@@ -4585,6 +4608,7 @@ button.ds-check:focus-visible {
 }
 
 .sfx-chain-row.bypassed .sfx-module-icon,
-.sfx-module-card.bypassed .sfx-module-icon {
+.sfx-module-card.bypassed .sfx-module-icon,
+.sfx-chain.chain-bypassed .sfx-module-icon {
   color: var(--text-tertiary);
 }

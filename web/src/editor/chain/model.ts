@@ -22,12 +22,19 @@ export interface ChainDoc {
   modules: ChainModule[];
   /** The Output card's fader, after every module. */
   outputGainDb: number;
+  /**
+   * The chain's own switch: every module bypassed at once, each keeping its own switch for when
+   * the chain is back on. The trim and the Output fader still apply. It is part of the edit, so
+   * what plays is what is saved (see `playedChain`).
+   */
+  bypassed: boolean;
 }
 
 export const EMPTY_CHAIN: ChainDoc = {
   trim: { startMs: 0, endMs: 0 },
   modules: [],
   outputGainDb: 0,
+  bypassed: false,
 };
 
 
@@ -36,6 +43,7 @@ export type ChainAction =
   | { kind: "remove"; id: string }
   | { kind: "move"; id: string; to: number }
   | { kind: "enable"; id: string; enabled: boolean }
+  | { kind: "bypass"; bypassed: boolean }
   | { kind: "params"; id: string; params: Record<string, unknown> }
   | { kind: "outputGain"; db: number }
   | { kind: "trim"; startMs: number; endMs: number };
@@ -85,6 +93,8 @@ export function applyChainAction(doc: ChainDoc, a: ChainAction): ChainDoc {
         ...doc,
         modules: mods.map((m) => (m.id === a.id && m.enabled !== a.enabled ? { ...m, enabled: a.enabled } : m)),
       };
+    case "bypass":
+      return a.bypassed === doc.bypassed ? doc : { ...doc, bypassed: a.bypassed };
     case "params":
       return {
         ...doc,
@@ -99,6 +109,17 @@ export function applyChainAction(doc: ChainDoc, a: ChainAction): ChainDoc {
         ? doc
         : { ...doc, trim: { startMs: a.startMs, endMs: a.endMs } };
   }
+}
+
+/**
+ * The chain as it plays and is saved: with the chain bypassed, every module is off. The edited
+ * document keeps each module's own switch; everything that renders, measures or saves the sound
+ * reads this instead.
+ */
+export function playedChain(doc: ChainDoc): ChainDoc {
+  return doc.bypassed && doc.modules.some((m) => m.enabled)
+    ? { ...doc, modules: doc.modules.map((m) => (m.enabled ? { ...m, enabled: false } : m)) }
+    : doc;
 }
 
 /** Trimmed region [start, end) in source frames, as the markers show it. */

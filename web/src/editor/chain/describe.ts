@@ -84,9 +84,13 @@ export function summarizeChain(
   if (trimLine) {
     lines.push(trimLine);
   }
-  for (const m of doc.modules) {
-    if (m.enabled) {
-      lines.push(summarizeModule(m, defs.find((d) => d.type === m.type)));
+  if (doc.bypassed && doc.modules.some((m) => m.enabled)) {
+    lines.push("All modules bypassed");
+  } else {
+    for (const m of doc.modules) {
+      if (m.enabled) {
+        lines.push(summarizeModule(m, defs.find((d) => d.type === m.type)));
+      }
     }
   }
   if (Math.abs(doc.outputGainDb) > 0.01) {

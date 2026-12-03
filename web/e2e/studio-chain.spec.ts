@@ -574,6 +574,138 @@ test.describe("Studio chain", () => {
   });
 });
 
+test.describe("Studio chain bypass", () => {
+  test.beforeEach(async ({ app }) => {
+    await openStudio(app);
+  });
+
+  const bypass = (page: Page) =>
+    studioShell(page).getByRole("switch", { name: "All modules on", exact: true });
+  /** The modules' switches in the last render request the Studio sent. */
+  const watchRenders = (page: Page) => {
+    const sent: { enabled: boolean }[][] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/api/fx/render") && r.method() === "POST") {
+        sent.push((r.postDataJSON() as { chain: { modules: { enabled: boolean }[] } }).chain.modules);
+      }
+    });
+    return () => sent[sent.length - 1]?.map((m) => m.enabled);
+  };
+
+  test("P18 mouse: the chain's switch bypasses every module; each keeps its own switch", async ({
+    app,
+  }) => {
+    const last = watchRenders(app);
+    await expect(bypass(app)).toHaveCount(0); // nothing to bypass yet
+    await addModule(app, "Gain");
+    await setKnob(app, "Gain", "Gain", "6");
+    await addModule(app, "Clipper");
+    await moduleRow(app, "Gain").getByRole("switch", { name: "Gain on" }).click();
+    await renderSettled(app);
+    expect(last()).toEqual([false, true]);
+    const editTab = studioShell(app).getByRole("tab", { name: "Edit" });
+    await expect(editTab.locator(".sfx-module-dot")).toHaveCount(1);
+
+    await bypass(app).click();
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "false");
+    await expect(studioShell(app).locator(".sfx-chain")).toHaveClass(/chain-bypassed/);
+    await renderSettled(app);
+    expect(last()).toEqual([false, false]);
+    // The module switches keep their own state; the module view says what plays.
+    await expect(moduleRow(app, "Clipper").getByRole("switch", { name: "Clipper on" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await expect(
+      studioShell(app).locator(".sfx-view-pill").getByRole("button", { name: "Clipper (bypassed)" })
+    ).toBeVisible();
+    await expect(editTab.locator(".sfx-module-dot")).toHaveCount(0);
+
+    // Back on: each module as it was.
+    await bypass(app).click();
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "true");
+    await renderSettled(app);
+    expect(last()).toEqual([false, true]);
+
+    // A module switched while the chain is bypassed keeps that for when it is back on.
+    await bypass(app).click();
+    await moduleRow(app, "Gain").getByRole("switch", { name: "Gain on" }).click();
+    await renderSettled(app);
+    expect(last()).toEqual([false, false]);
+    await bypass(app).click();
+    await renderSettled(app);
+    expect(last()).toEqual([true, true]);
+
+    // Removing every module hides the switch.
+    for (const l of ["Gain", "Clipper"]) {
+      await moduleRow(app, l).getByRole("button", { name: `Remove ${l}` }).click();
+    }
+    await expect(bypass(app)).toHaveCount(0);
+  });
+
+  test("P18 the bypass is an edit: undone with Ctrl+Z and named in the output dialog", async ({
+    app,
+  }) => {
+    await addModule(app, "Gain");
+    await setKnob(app, "Gain", "Gain", "6");
+    await bypass(app).click();
+    await app.keyboard.press("Control+s");
+    const dlg = app.getByRole("dialog");
+    await expect(dlg.locator(".sfx-included")).toContainText("All modules bypassed");
+    await expect(dlg.locator(".sfx-included")).not.toContainText("Gain");
+    await app.keyboard.press("Escape");
+    await expect(dlg).toHaveCount(0);
+    await app.keyboard.press("Control+z");
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "true");
+    await app.keyboard.press("Control+Shift+z");
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "false");
+  });
+
+  test("S27 B toggles the chain's bypass from anywhere on the Edit tab, not in a text field", async ({
+    app,
+  }) => {
+    const last = watchRenders(app);
+    // No module: B does nothing and is not taken.
+    expect(await keydownPrevented(app, { key: "b", code: "KeyB" })).toBe(false);
+    await addModule(app, "Gain");
+    await setKnob(app, "Gain", "Gain", "6");
+    await renderSettled(app);
+    await expect(app.locator(".sfx-statusbar:visible")).toContainText("Bypass chain");
+
+    // A focused module row (keyboard-only use) keeps B working.
+    await rowName(app, "Gain").focus();
+    await app.keyboard.press("b");
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "false");
+    await renderSettled(app);
+    expect(last()).toEqual([false]);
+    await expect(app.locator(".sfx-statusbar:visible")).toContainText("Chain on");
+
+    // The switch itself by Tab and Space.
+    await bypass(app).focus();
+    await app.keyboard.press("Space");
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "true");
+
+    // Typed into a text field, not a shortcut.
+    await trimStartField(app).focus();
+    await app.keyboard.press("b");
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "true");
+    await app.keyboard.press("Escape");
+
+    // Auto-repeat does nothing.
+    await app.keyboard.down("b");
+    await app.keyboard.down("b");
+    await app.keyboard.up("b");
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "false");
+    await app.keyboard.press("b");
+
+    // On the Create tab the switch is not shown and B is not handled.
+    await app.keyboard.press("c");
+    expect(await keydownPrevented(app, { key: "b", code: "KeyB" })).toBe(false);
+    await app.keyboard.press("c");
+    await expect(bypass(app)).toHaveAttribute("aria-checked", "true");
+  });
+});
+
 test.describe("Studio chain memory", () => {
   test.use({ apiOptions: { audioSeconds: 30 } });
 

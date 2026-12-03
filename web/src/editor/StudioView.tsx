@@ -64,6 +64,7 @@ import {
   EMPTY_CHAIN,
   historyReducer,
   initialHistory,
+  playedChain,
   rendersNothing,
   toFxChain,
   trimRegion,
@@ -251,9 +252,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Edit page state
   // The edit page's chain (trim, modules, output fader) with its undo history (ADR 0011).
   const [history, dispatchHistory] = useReducer(historyReducer, undefined, () => initialHistory());
-  const doc = history.present;
-  const docRef = useRef(doc);
-  docRef.current = doc;
+  /** The edited chain, as the chain panel shows it (each module's own switch). */
+  const editedDoc = history.present;
+  const docRef = useRef(editedDoc);
+  docRef.current = editedDoc;
+  /** The chain as it plays and is saved: everything that renders or measures reads this. */
+  const doc = useMemo(() => playedChain(editedDoc), [editedDoc]);
+  /** The chain's switch acts only when there is a module to bypass. */
+  const canBypassChain = editedDoc.modules.length > 0;
+  const toggleChainBypass = useCallback(
+    () =>
+      dispatchHistory({
+        kind: "do",
+        action: { kind: "bypass", bypassed: !docRef.current.bypassed },
+        now: performance.now(),
+      }),
+    []
+  );
   /** Apply a chain edit; edits with the same `key` in quick succession are one undo step. */
   const dispatchChain = useCallback(
     (action: ChainAction, key?: string) =>
@@ -2256,7 +2271,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const chainActive = doc.modules.some((m) => m.enabled) || Math.abs(doc.outputGainDb) > 0.01;
   const dirty =
     source.kind === "derived" ||
-    doc !== EMPTY_CHAIN ||
+    editedDoc !== EMPTY_CHAIN ||
     loopTouched ||
     variations.length > 0;
   const onStatusRef = useRef(onStatus);
@@ -2554,6 +2569,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
           }
           break;
         }
+        case "KeyB":
+          // The chain's switch, where it shows: the Edit tab with a module in the chain.
+          if (page === "edit" && panelTab === "edit" && canBypassChain) {
+            e.preventDefault();
+            toggleChainBypass();
+          }
+          break;
         case "KeyC":
           e.preventDefault();
           goToPage("edit");
@@ -2590,6 +2612,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
     openOutputDialog,
     saveDlg,
     outputBusy,
+    panelTab,
+    canBypassChain,
+    toggleChainBypass,
   ]);
 
   const totalSamples = procLen;
@@ -2667,7 +2692,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const editIncluded = useMemo(
     () =>
       summarizeChain(
-        doc,
+        editedDoc,
         moduleDefs ?? [],
         doc.trim.startMs > 0 || doc.trim.endMs > 0
           ? `Trim ${(cropStartSamples / sampleRate).toFixed(2)}–${(
@@ -2675,7 +2700,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             ).toFixed(2)} s`
           : null
       ),
-    [doc, moduleDefs, cropStartSamples, cropEndSamples, sampleRate]
+    [editedDoc, moduleDefs, cropStartSamples, cropEndSamples, sampleRate]
   );
 
   const fromEdit = editIncluded.length > 0 ? "Edits from the edit page" : "The sound as loaded";
@@ -3249,6 +3274,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 { keys: "← →", label: "Nudge (Shift: 10 ms)" },
               ]
             : []),
+          ...(panelTab === "edit" && canBypassChain
+            ? [{ keys: "B", label: editedDoc.bypassed ? "Chain on" : "Bypass chain" }]
+            : []),
           { keys: "C", label: "Edit / Create" },
           { keys: "Ctrl+Z", label: "Undo" },
           { keys: "Ctrl+S", label: "Save" },
@@ -3444,7 +3472,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
               aria-labelledby="sfx-panel-tab-edit"
             >
               <ChainPanel
-                doc={doc}
+                doc={editedDoc}
+                onToggleBypass={toggleChainBypass}
                 defs={moduleDefs}
                 categories={moduleCategories}
                 registryError={registryError}

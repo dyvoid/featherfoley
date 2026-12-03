@@ -25,6 +25,8 @@ export interface ChainPanelProps {
   registryError: string;
   /** Apply an edit; edits with the same `key` in quick succession are one undo step. */
   dispatch: (action: ChainAction, key?: string) => void;
+  /** Bypass the whole chain, or turn it back on (B does the same). */
+  onToggleBypass: () => void;
   /** A module id, or OUTPUT_ID. */
   selected: string;
   onSelect: (id: string) => void;
@@ -87,6 +89,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   categories,
   registryError,
   dispatch,
+  onToggleBypass,
   selected,
   onSelect,
   collapsed,
@@ -219,7 +222,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   const selectedModule = doc.modules.find((m) => m.id === selected);
 
   return (
-    <div className="sfx-chain">
+    <div className={`sfx-chain ${doc.bypassed ? "chain-bypassed" : ""}`}>
       <aside className="sfx-chain-list" aria-label="Chain">
         <button
           ref={addButton}
@@ -234,6 +237,27 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
           <Plus size={14} />
           Add module
         </button>
+        {doc.modules.length > 0 && (
+          // The chain's own switch: every module off at once, each keeping its own switch.
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!doc.bypassed}
+            aria-label="All modules on"
+            className="ds-switch-item sfx-chain-switch sfx-chain-bypass"
+            title={
+              doc.bypassed
+                ? "Every module bypassed (B turns them back on as they were)"
+                : "Bypass every module at once; each keeps its own switch (B)"
+            }
+            onClick={onToggleBypass}
+          >
+            <span className={`ds-switch-track ${doc.bypassed ? "" : "on"}`}>
+              <span className="ds-switch-thumb" />
+            </span>
+            <span className="ds-switch-label">All modules</span>
+          </button>
+        )}
         <ul
           ref={listRef}
           className="sfx-chain-rows"
