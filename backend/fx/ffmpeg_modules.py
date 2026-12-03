@@ -196,7 +196,8 @@ DEESS_FREQ_TABLE: tuple[tuple[float, float], ...] = (
     (0.91, 8393.0),
 )
 #: How far Intensity's 0..100% moves the filter's detector sensitivity (dB). The filter's own
-#: scale is 0..78 dB; this span ends at its top for 96 kHz sound (see DEESS_RATE_COMP_DB).
+#: scale is 0..78 dB; this span ends at its top for 96 kHz sound (see DEESS_RATE_COMP_DB), so
+#: above 96 kHz the top of the control reaches the filter's limit early and does no more.
 DEESS_INTENSITY_SPAN_DB = 58.0
 #: The detector reads sample-to-sample differences, which shrink as the rate rises: at 96 kHz
 #: the same sound needs about 20 dB more sensitivity than at 44.1 kHz. This many dB per decade
@@ -209,7 +210,8 @@ _DEESS_MAX_REDUCTION_DB = 48.0
 
 
 class DeEsserParams(Params):
-    # The schema's title is shown with the registry; the class name would spell the filter's.
+    # The schema's title is shown with the registry; the class name, lower-cased, contains the
+    # filter's name.
     model_config = ConfigDict(extra="forbid", frozen=True, title="De-esser")
 
     intensity_pct: float = _num(

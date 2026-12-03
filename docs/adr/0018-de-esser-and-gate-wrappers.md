@@ -58,6 +58,8 @@ batch 1 do not map onto such units directly:
 - The de-esser's time constants are per sample at the reference rate, so at 96 kHz it reacts
   about twice as fast in milliseconds as at 48 kHz. Its controls have no times, so nothing
   shown is wrong, but it may sound different by rate.
+- Above 96 kHz the rate compensation reaches the filter's own limit before 100% (at 192 kHz
+  from about 70%), so the top of the Intensity control does no more there.
 - The split's coefficient also shrinks with the sample's level (the filter scales it by
   1 - |sample|), so on loud material the effective crossover moves down on peaks.
 - Nothing was auditioned: defaults (Intensity, Max reduction, Frequency; the Gate's threshold,
