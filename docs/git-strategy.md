@@ -1,11 +1,14 @@
 # Git Strategy for FeatherFoley
 
-## Core Approach: Trunk-Based Development
+## Core Approach: Develop Branch, Releases on Main
 
-Single `main` branch. Short-lived branches (hours, not days). Everything merges fast or gets scrapped.
+`develop` is the integration branch: all work lands there. `main` follows releases only and moves
+when a release is cut, so it always matches the latest released version. Feature branches are
+short-lived (hours, not days) and branch from `develop`. Everything merges fast or gets scrapped.
 
-Direct commits to `main` are the exception, not the norm -- see [Branch Protection](#branch-protection)
-for the two cases where they're allowed.
+Direct commits to `develop` are the exception, not the norm -- see
+[Branch Protection](#branch-protection) for the cases where they're allowed. Nothing is committed to
+`main` directly.
 
 ---
 
@@ -30,16 +33,19 @@ branch name is allowed from remote sessions.
 
 ## Merging
 
-- **Fast-forward only** -- no merge commits, history stays linear. Never merge `main` into a branch.
-- **Rebase onto `main`** before landing, pushed or not. A pushed branch that fell behind `main` is
+- **Fast-forward only** -- no merge commits, history stays linear. Never merge `develop` or `main` into a branch.
+- **Rebase onto `develop`** before landing, pushed or not. A pushed branch that fell behind `develop` is
   rebased and force-pushed (`--force-with-lease`) by whoever owns it; branches are short-lived and
   single-owner, so this rewrites nothing anyone else holds. An agent that cannot force-push asks
   the user to rebase it.
-- **Land locally**: fast-forward `main` to the branch and push. GitHub's merge button makes a merge
+- **Land locally**: fast-forward `develop` to the branch and push. GitHub's merge button makes a merge
   commit, so don't use it.
 - **Landing includes cleanup**: delete the branch, local and remote, as part of the same step.
   Nothing is left behind for later.
 - **No squashing** -- each atomic commit is a meaningful unit; squashing destroys the audit trail
+- **Releases**: fast-forward `main` to `develop` (or to the release commit on it), then tag. Same
+  rules: no merge commits, no GitHub merge button. Fixes for a released version land on `develop`
+  first like any other work.
 
 ---
 
@@ -76,7 +82,7 @@ them.
 
 ## Feature Flags
 
-Use config toggles (`config.toml`) or feature flags to manage incomplete or experimental work on `main` (for example, `loop_score` estimation or alternative embedding checkpoints). Merge when the code is safe; enable by default when verified by the evaluation harness.
+Use config toggles (`config.toml`) or feature flags to manage incomplete or experimental work on `develop` (for example, `loop_score` estimation or alternative embedding checkpoints). Merge when the code is safe; enable by default when verified by the evaluation harness.
 
 ---
 
@@ -101,9 +107,9 @@ High-blast-radius files always get manual review:
 
 ## CI
 
-CI is load-bearing for trunk-based development -- slow or weak pipelines break the entire strategy.
+CI is load-bearing for this strategy -- slow or weak pipelines break the entire strategy.
 
-Before anything merges to `main`:
+Before anything lands on `develop` or `main` (CI runs on pushes to both and on pull requests targeting them):
 
 - Linting, formatting, and type checks must pass (`ruff`, `black --check`, `mypy` for Python; `npm run build`, which type-checks with `tsc -b`, and `npm run typecheck:e2e` for Web)
 - All existing `pytest` tests must pass (including window determinism, manifest diffing, and path normalization)
@@ -118,9 +124,10 @@ Before anything merges to `main`:
 
 Enforce the strategy at the repo level on GitHub:
 
-- No direct push to `main`, with two exceptions:
+- `main` only moves at a release, by fast-forward from `develop`.
+- No direct push to `develop`, with two exceptions:
   - Non-functional changes (documentation, comments, formatting) that touch no runtime behavior
-  - The user has explicitly authorized a direct commit to `main` for this change
+  - The user has explicitly authorized a direct commit to `develop` for this change
 - Neither exception is a standing default -- re-evaluate every time. When in doubt, branch.
 - Remote agent sessions push to a properly named branch (see [Branch Naming](#branch-naming)), not
   the auto-assigned one. Local agent sessions (on the user's machine) never push; the user pushes.

@@ -47,7 +47,7 @@ tweak it" list: per knob, the file and setting (`config.toml` key, module parame
 Never claim a runtime, audio or visual result you did not observe; say what you could not run.
 
 ### Never do
-- Commit directly to `main`, except the two cases in [Git Strategy](docs/git-strategy.md#branch-protection)
+- Commit directly to `main` (it moves only at a release), or to `develop` except the two cases in [Git Strategy](docs/git-strategy.md#branch-protection)
 - Delete or rename files without being asked
 - Make a structural decision without recording an ADR in `docs/adr/`
 - Change a system an ADR covers without reading it first; if the change goes against it, stop and ask
