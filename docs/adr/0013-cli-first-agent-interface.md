@@ -216,6 +216,26 @@ web UI's saves). How the two are kept apart:
 - **Checked by an agent working from the skill alone**: find, filter by metadata, favorite and tag,
   browse, render and batch-apply a chain, zip, find similar, and undo, each right the first time.
 
+## Resolved in CLI6
+
+- **`featherfoley mcp` replaces `serve --mcp`**, on the MCP Python SDK 2.x (the 2026-07-28 spec).
+  Tools are generated from `COMMANDS` and named after the commands; the hand-written tools and
+  their names (`search_sounds`, `batch_search`, `get_sound`, ...) are gone, as item 6 allowed.
+- **Not every command is a tool:** `index` (hours long, refused while a server serves the library;
+  `rescan` asks the server) and `eval` (a developer's tool) stay CLI-only, and `index_files` runs as
+  the second half of `fx_render` and `fx_apply`, as in the CLI.
+- **Tools run where the CLI would run the command.** The CLI's routing moved to
+  `backend/dispatch.py` and both front ends use it, so the one-writer rule and the model check hold
+  for MCP clients too. The MCP process keeps its own model only when no server serves the library.
+- **Errors are the CLI's error object** (`{"error": {"code", "message"}}`) with `isError` set.
+  Arguments that fail the input schema get the SDK's own message.
+- **Over HTTP beyond loopback the tools are read-only**: tools that change the library or write
+  files are not served, as for LAN clients of the web app
+  ([ADR 0023](0023-lan-clients-are-read-only.md)). Authentication for remote agents is still not
+  decided here.
+- **Paths are on the machine running FeatherFoley.** An MCP client has no working directory there,
+  so chains go inline as JSON objects and paths should be absolute.
+
 ## Sources (2026-12-01)
 
 - Unity: [Unity CLI as the replacement for the in-Editor MCP server](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli.md),

@@ -157,12 +157,18 @@ uv run featherfoley skill show             # print SKILL.md (--reference for the
 ### Running the MCP Server
 
 ```powershell
-# Stdio transport (for Claude Desktop / Windsurf / Devin / Cursor MCP clients)
-uv run featherfoley serve --mcp --mcp-transport stdio
+# Stdio, for a local MCP client (Claude Desktop, Cursor, ...): the command its config launches
+uv run featherfoley mcp
 
-# Streamable HTTP transport
-uv run featherfoley serve --mcp --mcp-transport streamable-http --host 127.0.0.1 --port 8766
+# Streamable HTTP; on a host other machines reach, only tools that change nothing are served
+uv run featherfoley mcp --transport streamable-http --host 127.0.0.1 --port 8766
 ```
+
+Every CLI command is a tool of the same name (`search`, `similar`, `browse`, `favorite`,
+`fx_apply`, ...), with the same parameters, results and errors; `index` and `eval` stay CLI-only.
+Searches and library changes go through a running `featherfoley serve` when there is one. Clients
+set up for `serve --mcp` and the old tool names (`search_sounds`, `get_sound`, ...) need updating:
+the command is now `featherfoley mcp`.
 
 ## Verification & Testing
 
@@ -207,7 +213,7 @@ backend/            Python package `featherfoley`
   store.py          LanceDB tables (files, chunks, user_data), browse pagination, and FTS/KNN queries
   search.py         Hybrid retrieval, inline query parser, RRF fusion, sort modes, similarity
   api.py            FastAPI HTTP server, background index manager, HTTP Range streaming, transcode cache
-  mcp_server.py     MCP server (search_sounds, batch_search, find_similar, get_sound, library_stats)
+  mcp_server.py     MCP adapter: the commands as MCP tools (`featherfoley mcp`)
   eval/harness.py   Evaluation harness (Recall@10/50, MRR, nDCG@20, variant comparison)
 web/                React + TypeScript + Vite + dyvoided.2 design system SPA
   src/components/   MiniWaveform, SpectrumMeter, DetailPanel, FolderTree, DsSelect/DsRange
