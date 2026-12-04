@@ -1142,7 +1142,8 @@ def cmd_skill_install(
     agent: Annotated[
         str | None,
         typer.Argument(
-            help="claude (~/.claude/skills), or codex, cursor or gemini (~/.agents/skills).",
+            help="claude (~/.claude/skills), codex (~/.codex/skills), or cursor or gemini "
+            "(~/.agents/skills). With --project: .agents/skills, or .claude/skills for claude.",
             show_default=False,
         ),
     ] = None,

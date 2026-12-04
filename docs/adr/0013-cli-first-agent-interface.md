@@ -249,6 +249,12 @@ web UI's saves). How the two are kept apart:
   `rescan` takes `wait`; the wait holds the process's command lock only per progress check, so
   other tools answer meanwhile.
 
+## Corrected after CLI6
+
+- Codex reads user skills from `~/.codex/skills`, not `~/.agents/skills` (`.agents/skills` is its
+  project folder), so install targets are per scope: `skill.AGENT_SKILL_DIRS` holds a user and a
+  project folder for each agent. Gemini CLI reads `.agents/skills` in both scopes.
+
 ## Sources (2026-12-01)
 
 - Unity: [Unity CLI as the replacement for the in-Editor MCP server](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli.md),

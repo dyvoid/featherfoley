@@ -86,7 +86,9 @@ def test_install_writes_the_skill_and_updates_it(tmp_path: Path) -> None:
     ("agent", "project", "expected"),
     [
         ("claude", False, "home/.claude/skills/featherfoley"),
-        ("codex", False, "home/.agents/skills/featherfoley"),
+        ("codex", False, "home/.codex/skills/featherfoley"),
+        ("codex", True, "proj/.agents/skills/featherfoley"),
+        ("gemini", False, "home/.agents/skills/featherfoley"),
         ("gemini", True, "proj/.agents/skills/featherfoley"),
         ("cursor", True, "proj/.agents/skills/featherfoley"),
     ],

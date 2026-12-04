@@ -343,7 +343,7 @@ Write SKILL.md and a command reference generated from this version. Installing a
 
 | Argument or option | What it does |
 |---|---|
-| `AGENT` | claude (~/.claude/skills), or codex, cursor or gemini (~/.agents/skills). |
+| `AGENT` | claude (~/.claude/skills), codex (~/.codex/skills), or cursor or gemini (~/.agents/skills). With --project: .agents/skills, or .claude/skills for claude. |
 | `--project` | Install into this folder's project, not your home. |
 | `--dir` PATH | Install into DIR/featherfoley instead, for any other agent. |
 

@@ -34,14 +34,15 @@ SKILL_NAME = "featherfoley"
 SKILL_FILE = "SKILL.md"
 REFERENCE_FILE = "reference.md"
 
-#: Where each agent looks for skills, relative to the home folder (or, with --project, to the
-#: project folder). Claude Code reads its own folder; Codex, Cursor and Gemini CLI share the
-#: cross-agent `.agents/skills`. Agents move these between releases: `--dir` covers the rest.
-AGENT_SKILL_DIRS: dict[str, str] = {
-    "claude": ".claude/skills",
-    "codex": ".agents/skills",
-    "cursor": ".agents/skills",
-    "gemini": ".agents/skills",
+#: Where each agent looks for skills: (under the home folder, under a project folder). Claude Code
+#: reads its own folders; Codex reads `~/.codex/skills` for the user and `.agents/skills` in a
+#: project; Gemini CLI and Cursor read the cross-agent `.agents/skills` in both. Agents move these
+#: between releases: `--dir` covers the rest.
+AGENT_SKILL_DIRS: dict[str, tuple[str, str]] = {
+    "claude": (".claude/skills", ".claude/skills"),
+    "codex": (".codex/skills", ".agents/skills"),
+    "cursor": (".agents/skills", ".agents/skills"),
+    "gemini": (".agents/skills", ".agents/skills"),
 }
 
 #: Options every command takes the same way; the reference describes them once.
@@ -72,15 +73,13 @@ def skill_dir(agent: str | None, project: bool, base: Path | None) -> Path:
         return base / SKILL_NAME
     if agent is None:
         raise CommandError("usage", "Name an agent (claude, codex, cursor, gemini) or give --dir.")
-    rel = AGENT_SKILL_DIRS[agent]
+    user_rel, project_rel = AGENT_SKILL_DIRS[agent]
     if project:
-        root = Path.cwd()
-    elif agent == "claude" and os.environ.get("CLAUDE_CONFIG_DIR"):
+        return Path.cwd() / project_rel / SKILL_NAME
+    if agent == "claude" and os.environ.get("CLAUDE_CONFIG_DIR"):
         # Claude Code keeps its user folder there when this is set.
         return Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills" / SKILL_NAME
-    else:
-        root = Path.home()
-    return root / rel / SKILL_NAME
+    return Path.home() / user_rel / SKILL_NAME
 
 
 def install(
