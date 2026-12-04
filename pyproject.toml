@@ -49,6 +49,9 @@ featherfoley = "featherfoley.cli:main"
 [tool.setuptools]
 packages = ["featherfoley", "featherfoley.eval", "featherfoley.fx"]
 
+[tool.setuptools.package-data]
+featherfoley = ["agent_skill/*.md"]
+
 [tool.setuptools.package-dir]
 featherfoley = "backend"
 "featherfoley.eval" = "backend/eval"

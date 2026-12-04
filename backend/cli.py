@@ -262,6 +262,23 @@ def _execute(
         err_console.print(f"[yellow]Warning:[/yellow] {escape(warning)}")
 
 
+F = TypeVar("F", bound=Callable[..., Any])
+
+
+def _runs(*names: str) -> Callable[[F], F]:
+    """Names the command-layer commands a CLI command runs, for the generated reference
+    (`skill.build_reference`): the CLI's words do not always match them."""
+    unknown = [n for n in names if n not in COMMANDS]
+    if unknown:
+        raise ValueError(f"Unknown commands: {unknown}")
+
+    def mark(fn: F) -> F:
+        fn.__featherfoley_runs__ = names  # type: ignore[attr-defined]
+        return fn
+
+    return mark
+
+
 JsonFlag = Annotated[
     bool | None,
     typer.Option(
@@ -316,6 +333,7 @@ Sounds = Annotated[
 
 
 @app.command("search")
+@_runs("search")
 def cmd_search(
     words: Annotated[
         list[str] | None,
@@ -391,6 +409,7 @@ def cmd_search(
 
 
 @app.command("similar")
+@_runs("similar")
 def cmd_similar(
     reference: Annotated[
         str,
@@ -418,6 +437,7 @@ def cmd_similar(
 
 
 @app.command("detail")
+@_runs("detail")
 def cmd_detail(
     sound: Annotated[
         str, typer.Argument(help="A file_id or an indexed file path.", show_default=False)
@@ -457,6 +477,7 @@ def cmd_detail(
 
 
 @app.command("stats")
+@_runs("stats")
 def cmd_stats(
     as_json: JsonFlag = None, server: ServerFlag = None, config_file: ConfigFile = None
 ) -> None:
@@ -491,6 +512,7 @@ def cmd_stats(
 
 
 @app.command("index")
+@_runs("index")
 def cmd_index(
     roots: Annotated[
         list[str] | None,
@@ -546,6 +568,7 @@ def cmd_index(
 
 
 @app.command("eval")
+@_runs("eval")
 def cmd_eval(
     queries_file: Annotated[
         Path, typer.Argument(help="The YAML query set to evaluate.", show_default=False)
@@ -671,7 +694,7 @@ def _read_stdin() -> str:
     puts in front of what it pipes into a program."""
     buffer = getattr(sys.stdin, "buffer", None)
     if buffer is None:
-        return sys.stdin.read().lstrip("﻿")
+        return sys.stdin.read().lstrip("ï»¿")
     try:
         return bytes(buffer.read()).decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -695,6 +718,7 @@ def _render_user_data(res: UserDataResult) -> None:
 
 
 @app.command("favorite")
+@_runs("favorite")
 def cmd_favorite(
     sounds: Sounds,
     off: Annotated[bool, typer.Option("--off", help="Unmark them instead.")] = False,
@@ -714,6 +738,7 @@ def cmd_favorite(
 
 
 @app.command("tag")
+@_runs("tag")
 def cmd_tag(
     sounds: Sounds,
     add: Annotated[
@@ -739,6 +764,7 @@ def cmd_tag(
 
 
 @app.command("note")
+@_runs("note")
 def cmd_note(
     sound: Annotated[
         str, typer.Argument(help="A file_id or an indexed file path.", show_default=False)
@@ -762,6 +788,7 @@ def cmd_note(
 
 
 @app.command("browse")
+@_runs("browse")
 def cmd_browse(
     favorites: Favorites = False,
     user_tag: UserTag = None,
@@ -827,6 +854,7 @@ def cmd_browse(
 
 
 @app.command("paths")
+@_runs("paths")
 def cmd_paths(
     sounds: Sounds,
     as_json: JsonFlag = None,
@@ -851,6 +879,7 @@ def cmd_paths(
 
 
 @app.command("export")
+@_runs("export")
 def cmd_export(
     sounds: Sounds,
     to: Annotated[
@@ -921,6 +950,7 @@ def _render_status(res: StatusResult) -> None:
 
 
 @app.command("status")
+@_runs("status")
 def cmd_status(
     as_json: JsonFlag = None, server: ServerFlag = None, config_file: ConfigFile = None
 ) -> None:
@@ -951,6 +981,7 @@ def _wait_for_index(result: Any, execution: str, ctx: CommandContext) -> tuple[A
 
 
 @app.command("rescan")
+@_runs("rescan")
 def cmd_rescan(
     reindex: Annotated[
         bool, typer.Option("--reindex", help="Re-index every file, not only new and changed.")
@@ -978,6 +1009,7 @@ app.add_typer(roots_app, name="roots")
 
 
 @roots_app.command("list")
+@_runs("status")
 def cmd_roots_list(
     as_json: JsonFlag = None, server: ServerFlag = None, config_file: ConfigFile = None
 ) -> None:
@@ -993,6 +1025,7 @@ def _render_roots_result(res: RootsResult) -> None:
 
 
 @roots_app.command("add")
+@_runs("roots_add")
 def cmd_roots_add(
     path: Annotated[Path, typer.Argument(help="The folder to add.", show_default=False)],
     no_index: Annotated[bool, typer.Option("--no-index", help="Do not start indexing it.")] = False,
@@ -1012,6 +1045,7 @@ def cmd_roots_add(
 
 
 @roots_app.command("remove")
+@_runs("roots_remove")
 def cmd_roots_remove(
     path: Annotated[str, typer.Argument(help="A configured root.", show_default=False)],
     keep_files: Annotated[
@@ -1104,6 +1138,7 @@ def _index_outputs(targets: list[str], ctx: CommandContext) -> tuple[Any, str] |
 
 
 @fx_app.command("modules")
+@_runs("fx_modules")
 def cmd_fx_modules(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
     """Every effect module, its parameters (range, default, unit) and the chain file format."""
 
@@ -1130,6 +1165,7 @@ def cmd_fx_modules(as_json: JsonFlag = None, config_file: ConfigFile = None) -> 
 
 
 @fx_app.command("render")
+@_runs("fx_render", "index_files")
 def cmd_fx_render(
     chain: ChainArg,
     sound: Annotated[
@@ -1181,6 +1217,7 @@ def cmd_fx_render(
 
 
 @fx_app.command("apply")
+@_runs("fx_apply", "index_files")
 def cmd_fx_apply(
     chain: ChainArg,
     sounds: Annotated[
@@ -1240,6 +1277,71 @@ def cmd_fx_apply(
         render,
         then=index,
     )
+
+
+# --- Agent skill (CLI5) -------------------------------------------------------------------------
+
+skill_app = typer.Typer(
+    help="The agent skill: teaches an AI agent (Claude Code, Codex, Cursor, Gemini CLI) to use "
+    "this CLI. Install it for an agent, or print it.",
+    no_args_is_help=True,
+)
+app.add_typer(skill_app, name="skill")
+
+
+@skill_app.command("install")
+def cmd_skill_install(
+    agent: Annotated[
+        str | None,
+        typer.Argument(
+            help="claude (~/.claude/skills), or codex, cursor or gemini (~/.agents/skills).",
+            show_default=False,
+        ),
+    ] = None,
+    project: Annotated[
+        bool,
+        typer.Option("--project", help="Install into this folder's project, not your home."),
+    ] = False,
+    base: Annotated[
+        Path | None,
+        typer.Option("--dir", help="Install into DIR/featherfoley instead, for any other agent."),
+    ] = None,
+    as_json: JsonFlag = None,
+) -> None:
+    """Write SKILL.md and a command reference generated from this version. Installing again
+    updates both; run it after updating FeatherFoley."""
+    from .skill import AGENT_SKILL_DIRS, install
+
+    json_mode = _json_mode(as_json)
+    try:
+        if agent is not None and agent not in AGENT_SKILL_DIRS:
+            raise CommandError(
+                "usage", f"Unknown agent '{agent}': use {', '.join(AGENT_SKILL_DIRS)}, or --dir."
+            )
+        if agent is not None and base is not None:
+            raise CommandError("usage", "Give an agent or --dir, not both.")
+        res = install(agent, project, Path(os.path.abspath(base)) if base else None)
+    except CommandError as exc:
+        _emit_error(exc, json_mode)
+        raise typer.Exit(code=exc.exit_code) from exc
+    if json_mode:
+        _write_json(res.model_dump(mode="json"))
+    else:
+        verb = "Updated" if res.updated else "Installed"
+        console.print(f"[bold green]{verb}[/bold green] the skill in {escape(res.path)}")
+
+
+@skill_app.command("show")
+def cmd_skill_show(
+    reference: Annotated[
+        bool, typer.Option("--reference", help="Print the generated command reference instead.")
+    ] = False,
+) -> None:
+    """Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand."""
+    from .skill import build_reference, skill_text
+
+    sys.stdout.write(build_reference() if reference else skill_text())
+    sys.stdout.flush()
 
 
 _FILE_ID = re.compile(r"[0-9a-f]{24}")
