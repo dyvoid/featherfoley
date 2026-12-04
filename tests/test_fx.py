@@ -808,3 +808,20 @@ def test_eq_presets_keep_band_defaults() -> None:
     assert rumble["low"]["freq_hz"] == EqParams().low.freq_hz
     assert rumble["low"]["q"] == EqParams().low.q
     assert rumble["low"]["gain_db"] == -3.0
+
+
+def test_api_source_silence_is_found_and_unknown_source_is_404(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    sr = 48000
+    tone = 0.5 * np.sin(2 * np.pi * 440 * np.arange(sr) / sr)
+    body = np.concatenate([np.zeros(sr), tone, np.zeros(sr)]).astype("<f4").tobytes()
+    r = client.post(f"/api/fx/sources/upload?channels=1&sample_rate={sr}", content=body)
+    assert r.status_code == 200, r.text
+    sid = r.json()["source_id"]
+    found = client.post(f"/api/fx/sources/{sid}/silence")
+    assert found.status_code == 200
+    out = found.json()
+    assert out["frames"] == 3 * sr
+    assert out["start_frame"] == pytest.approx(sr - 288, abs=2)  # a 6 ms pad before the onset
+    assert out["end_frame"] == pytest.approx(2 * sr + 288, abs=2)
+    assert client.post("/api/fx/sources/nope/silence").status_code == 404

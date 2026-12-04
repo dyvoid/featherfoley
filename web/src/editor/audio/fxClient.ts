@@ -209,6 +209,28 @@ export class FxSession {
     }
   }
 
+  /** Where the silence at both ends of the source ends: [start, end) in source frames. The
+   * detection is backend/fx/region.py's, shared with `fx render --trim-silence`. */
+  async detectSilence(signal?: AbortSignal): Promise<{ start: number; end: number; frames: number }> {
+    for (let attempt = 0; ; attempt++) {
+      const src = await this.register(signal);
+      const res = await fetch(`/api/fx/sources/${encodeURIComponent(src.source_id)}/silence`, {
+        method: "POST",
+        signal,
+      });
+      if (res.status === 404 && attempt === 0) {
+        this.registering = null;
+        this.sourceId = null;
+        continue;
+      }
+      if (!res.ok) {
+        throw await failure(res);
+      }
+      const j = (await res.json()) as { start_frame: number; end_frame: number; frames: number };
+      return { start: j.start_frame, end: j.end_frame, frames: j.frames };
+    }
+  }
+
   /** Free the backend's copy. Safe to call more than once, and before registering ends. */
   close(): void {
     this.closed = true;

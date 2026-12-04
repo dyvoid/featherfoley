@@ -314,6 +314,9 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format). |
 | `SOUND` (required) | A file_id, an indexed path or any audio file. |
 | `--output` / `-o` PATH (required) | The file to write; must not exist. |
+| `--start` FLOAT | Render from this time (seconds). Default: the start. |
+| `--end` FLOAT | Render up to this time (seconds). Default: the end. |
+| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default 24. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
@@ -337,6 +340,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--to` PATH (required) | The folder to write into. |
 | `--recursive` / `-r` | Include subfolders of folders. |
 | `--suffix` STR | Added to each name before the extension. Default: `""`. |
+| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default 24. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |

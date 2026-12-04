@@ -999,6 +999,22 @@ NoIndexOpt = Annotated[
 ]
 
 
+StartOpt = Annotated[
+    float | None,
+    typer.Option("--start", help="Render from this time (seconds). Default: the start."),
+]
+EndOpt = Annotated[
+    float | None, typer.Option("--end", help="Render up to this time (seconds). Default: the end.")
+]
+TrimSilenceOpt = Annotated[
+    bool,
+    typer.Option(
+        "--trim-silence",
+        help="Cut the silence (below -50 dBFS) from the start and end of the sound.",
+    ),
+]
+
+
 @fx_app.command("modules")
 @_runs("fx_modules")
 def cmd_fx_modules(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
@@ -1065,6 +1081,9 @@ def cmd_fx_render(
     output: Annotated[
         Path, typer.Option("--output", "-o", help="The file to write; must not exist.")
     ],
+    start: StartOpt = None,
+    end: EndOpt = None,
+    trim_silence: TrimSilenceOpt = False,
     fmt: FormatOpt = None,
     bit_depth: BitDepthOpt = None,
     bitrate: BitrateOpt = None,
@@ -1088,6 +1107,9 @@ def cmd_fx_render(
             "chain": os.path.abspath(chain),
             "sound": _absolute_reference(sound),
             "output": os.path.abspath(output),
+            "start": start,
+            "end": end,
+            "trim_silence": trim_silence,
             "format": fmt,
             "bit_depth": bit_depth,
             "bitrate_kbps": bitrate,
@@ -1118,6 +1140,7 @@ def cmd_fx_apply(
     suffix: Annotated[
         str, typer.Option("--suffix", help="Added to each name before the extension.")
     ] = "",
+    trim_silence: TrimSilenceOpt = False,
     fmt: FormatOpt = None,
     bit_depth: BitDepthOpt = None,
     bitrate: BitrateOpt = None,
@@ -1145,6 +1168,7 @@ def cmd_fx_apply(
             "destination": os.path.abspath(to),
             "recursive": recursive,
             "suffix": suffix,
+            "trim_silence": trim_silence,
             "format": fmt,
             "bit_depth": bit_depth,
             "bitrate_kbps": bitrate,

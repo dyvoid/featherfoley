@@ -221,6 +221,19 @@ export class FxMock {
       await json({ removed: this.sources.delete(decodeURIComponent(del[1])) });
       return true;
     }
+    const silence = /^\/api\/fx\/sources\/([^/]+)\/silence$/.exec(p);
+    if (silence) {
+      // A stub: the real detection is backend/fx/region.py (tested there). Drops the first 100 ms.
+      const src = this.sources.get(decodeURIComponent(silence[1]));
+      if (!src) {
+        await json({ detail: "source not found" }, 404);
+        return true;
+      }
+      const frames = src.channels[0]?.length ?? 0;
+      const start = Math.min(Math.round(src.sampleRate * 0.1), Math.max(0, frames - 1));
+      await json({ start_frame: start, end_frame: frames, frames });
+      return true;
+    }
     if (p === "/api/fx/render") {
       const body = JSON.parse(req.postData() ?? "{}") as {
         source_id: string;
