@@ -152,7 +152,10 @@ reference generated from your installed version). Install again after updating F
 ```powershell
 uv run featherfoley skill install claude   # or codex, cursor, gemini; --project, or --dir DIR
 uv run featherfoley skill show             # print SKILL.md (--reference for the reference)
+uv run featherfoley skill uninstall claude # remove it again (files you added there stay)
 ```
+
+The full command reference is also in [docs/cli-reference.md](docs/cli-reference.md).
 
 ### Running the MCP Server
 
@@ -166,7 +169,10 @@ uv run featherfoley mcp --transport streamable-http --host 127.0.0.1 --port 8766
 
 Every CLI command is a tool of the same name (`search`, `similar`, `browse`, `favorite`,
 `fx_apply`, ...), with the same parameters, results and errors; `index` and `eval` stay CLI-only.
-Searches and library changes go through a running `featherfoley serve` when there is one. Clients
+Searches and library changes go through a running `featherfoley serve` when there is one.
+`rescan` takes `wait` to answer only when indexing has ended. Clients that show them also get two
+resources (the effect modules, the library status) and prompts (find sounds, find a loop, process
+sounds). Clients
 set up for `serve --mcp` and the old tool names (`search_sounds`, `get_sound`, ...) need updating:
 the command is now `featherfoley mcp`.
 

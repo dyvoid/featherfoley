@@ -236,6 +236,19 @@ web UI's saves). How the two are kept apart:
 - **Paths are on the machine running FeatherFoley.** An MCP client has no working directory there,
   so chains go inline as JSON objects and paths should be absolute.
 
+## Resolved after CLI6
+
+- **The reference has a repository copy**, `docs/cli-reference.md`, checked by a test against the
+  generator; the installed copy stays the one agents read, since it matches the installed version.
+  Generated defaults are written the same on every machine (paths with `/`), or the check would
+  depend on the OS.
+- **`skill uninstall`** removes the skill's own two files and the folder only when nothing else
+  is in it.
+- **MCP also offers resources** (the effect module reference, the library status) and prompts
+  for common requests; prompts that change things are left out where the tools are read-only.
+  `rescan` takes `wait`; the wait holds the process's command lock only per progress check, so
+  other tools answer meanwhile.
+
 ## Sources (2026-12-01)
 
 - Unity: [Unity CLI as the replacement for the in-Editor MCP server](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli.md),
