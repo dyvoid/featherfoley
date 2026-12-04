@@ -9,11 +9,10 @@ What to do next and why.
 
 ## Next task
 
-Agents CLI5, agent skill and docs ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
-[Roadmap](docs/ROADMAP.md)): `SKILL.md` with task-first recipes, `featherfoley skill install
-<agent>`, and a command reference generated from `COMMANDS` and `describe_registry()`. The CLI
-names do not all match the command names (`roots add` runs `roots_add`, `roots list` runs
-`status`), so the generator needs the mapping from the Typer app, not a guess. Then CLI6.
+Agents CLI6, MCP adapter ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md),
+[Roadmap](docs/ROADMAP.md)): `featherfoley mcp` generated from `COMMANDS`, replacing
+`mcp_server.py`. Get sign-off on the MCP SDK version first (a dependency change). Tool names and
+descriptions can come from the same `_runs` mapping and result models the skill reference uses.
 
 ## Open work
 

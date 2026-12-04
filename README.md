@@ -144,6 +144,16 @@ into it, favorites, tags, notes, "Reveal in Explorer") is done in the app on the
 and download the result, and those host-only controls are hidden there. There is no authentication, so use this on a trusted network only
 ([ADR 0008](docs/adr/0008-lan-access-from-other-machines.md), [ADR 0023](docs/adr/0023-lan-clients-are-read-only.md)).
 
+### Using it from an AI agent
+
+Install the agent skill, and the agent learns the CLI from it (task recipes plus a command
+reference generated from your installed version). Install again after updating FeatherFoley.
+
+```powershell
+uv run featherfoley skill install claude   # or codex, cursor, gemini; --project, or --dir DIR
+uv run featherfoley skill show             # print SKILL.md (--reference for the reference)
+```
+
 ### Running the MCP Server
 
 ```powershell
