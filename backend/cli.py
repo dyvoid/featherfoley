@@ -65,7 +65,9 @@ app = typer.Typer(
         "Local semantic and hybrid search engine for sound-effects libraries.\n\n"
         "Results go to stdout, logs to stderr. Output is JSON when stdout is not a terminal "
         "(or with --json). Exit codes: 0 ok, 1 failed, 2 usage or invalid argument, 3 not "
-        "found, 4 model or index mismatch, 5 backend unavailable."
+        "found, 4 model or index mismatch, 5 backend unavailable.\n\n"
+        "AI agents: `featherfoley skill show` prints how to use this tool (task recipes); "
+        "`featherfoley skill install <agent>` installs it as a skill."
     ),
     add_completion=False,
     pretty_exceptions_enable=False,
