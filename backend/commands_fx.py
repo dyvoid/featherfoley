@@ -216,12 +216,32 @@ def _encode_spec(p: OutputParams, default_format: str) -> EncodeSpec:
         raise CommandError("invalid_argument", str(exc)) from exc
 
 
+class RegionParams(BaseModel):
+    start: float | None = Field(
+        default=None, ge=0, description="Start of the part to render, in seconds. Default 0."
+    )
+    end: float | None = Field(
+        default=None, gt=0, description="End of the part to render, in seconds. Default: the end."
+    )
+    trim_silence: bool = Field(
+        default=False,
+        description="Cut the silence (below -50 dBFS) from the start and end of the part.",
+    )
+
+    @model_validator(mode="after")
+    def _ordered(self) -> RegionParams:
+        if self.start is not None and self.end is not None and self.end <= self.start:
+            raise ValueError("end must be after start")
+        return self
+
+
 def _render_to(
     ctx: CommandContext,
     chain: ChainSpec,
     source_path: str,
     target: str,
     spec: EncodeSpec,
+    region: RegionParams,
     depth_from_source: bool = False,
 ) -> tuple[float, int]:
     """Decode `source_path`, render `chain` over it and encode the result to `target`, which
@@ -233,6 +253,7 @@ def _render_to(
     from .decode import DecodeError, decode_audio_planar_probed
     from .export_metadata import SourceLink
     from .fx.chain import RenderError, clamp_region, render
+    from .fx.region import resolve_region
     from .fx.store import FxStore
     from .scan import to_os_path
     from .transcode import TranscodeError, source_bit_depth, transcode_file
@@ -246,6 +267,12 @@ def _render_to(
     depth = source_bit_depth(spec.format, probe.bit_depth, probe.float_samples)
     if depth_from_source and depth is not None:
         spec = replace(spec, bit_depth=depth)
+    try:
+        span = resolve_region(audio, sr, region.start, region.end, region.trim_silence)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", f"{Path(source_path).name}: {exc}") from exc
+    if span is not None:
+        chain = chain.model_copy(update={"region": span})
     store = FxStore(cfg.studio.fx_cache_mb * 1024 * 1024)
     try:
         result = render(store, store.add_source(audio, sr), chain)
@@ -351,7 +378,7 @@ class FxRenderResult(BaseModel):
 # --- fx_render ----------------------------------------------------------------------------------
 
 
-class FxRenderParams(OutputParams):
+class FxRenderParams(OutputParams, RegionParams):
     chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
     sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
     output: str = Field(min_length=1, description="The file to write; must not exist.")
@@ -377,7 +404,7 @@ def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
         raise CommandError("invalid_argument", f"Already exists, not overwritten: {target}")
     if not os.path.isdir(to_os_path(os.path.dirname(target))):
         raise CommandError("not_found", f"Folder not found: {os.path.dirname(target)}")
-    duration, rate = _render_to(ctx, chain, source, target, spec, p.bit_depth is None)
+    duration, rate = _render_to(ctx, chain, source, target, spec, p, p.bit_depth is None)
     return FxRenderResult(
         file=RenderedFile(
             source=source,
@@ -408,6 +435,10 @@ class FxApplyParams(OutputParams):
     )
     suffix: str = Field(
         default="", max_length=64, description="Added to each file's name before the extension."
+    )
+    trim_silence: bool = Field(
+        default=False,
+        description="Cut the silence (below -50 dBFS) from the start and end of each sound.",
     )
 
     @field_validator("suffix")
@@ -490,7 +521,15 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
             source, fid = _source_path(ctx, ref)
             name = _unique_name(Path(source).stem + p.suffix + spec.extension, taken)
             target = os.path.join(dest, name)
-            duration, rate = _render_to(ctx, chain, source, target, spec, p.bit_depth is None)
+            duration, rate = _render_to(
+                ctx,
+                chain,
+                source,
+                target,
+                spec,
+                RegionParams(trim_silence=p.trim_silence),
+                p.bit_depth is None,
+            )
             files.append(
                 RenderedFile(
                     source=source,

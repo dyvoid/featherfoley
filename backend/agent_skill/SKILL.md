@@ -105,6 +105,9 @@ unknown sound fails the whole command and changes nothing.
 4. Many: `featherfoley fx apply chain.json <sounds, files or folders> --to <folder> --suffix _proc --format flac --json`.
    Add `-r` for subfolders. One failing file does not stop the rest: check `.failed` and each
    entry's `error`.
+5. Part of a sound: `fx render ... --start 1.2 --end 3.5` (seconds; a search hit's
+   `best_offset_s` and `best_end_s` fit). `--trim-silence` (on `render` and `apply`) cuts the
+   silence from both ends, inside `--start`/`--end` when given.
 
 Output format follows the file extension or `--format` (wav, flac, mp3, ogg, opus), with
 `--bit-depth`, `--bitrate` and `--sample-rate`. Existing files are never overwritten: `render`

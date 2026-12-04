@@ -307,3 +307,77 @@ def test_a_target_that_appears_while_rendering_is_kept(
     assert res.exit_code == 2, res.output
     assert target.read_bytes() == b"theirs"
     assert not [p.name for p in tmp_path.iterdir() if p.name.startswith("out.wav.")]  # no temps
+
+
+def _padded_tone(path: Path) -> Path:
+    """1 s of silence, 1 s of 0.5-amplitude tone, 1 s of silence at 48 kHz."""
+    sr = 48000
+    tone = 0.5 * np.sin(2 * np.pi * 440 * np.arange(sr) / sr)
+    sf.write(str(path), np.concatenate([np.zeros(sr), tone, np.zeros(sr)]), sr, subtype="FLOAT")
+    return path
+
+
+def test_fx_render_takes_a_start_and_end(run: Any, tmp_path: Path) -> None:
+    src = _padded_tone(tmp_path / "padded.wav")
+    out = tmp_path / "part.wav"
+    res = _ok(
+        run(
+            "fx", "render", str(_chain(tmp_path, GAIN_DOWN)), str(src),
+            "-o", str(out), "--start", "0.5", "--end", "1.5",
+        )  # fmt: skip
+    )
+    assert res["file"]["duration_s"] == pytest.approx(1.0)
+    assert sf.info(str(out)).frames == 48000
+
+
+def test_fx_render_trim_silence_keeps_the_sound_and_a_short_pad(run: Any, tmp_path: Path) -> None:
+    src = _padded_tone(tmp_path / "padded.wav")
+    out = tmp_path / "trimmed.wav"
+    res = _ok(
+        run("fx", "render", str(_chain(tmp_path, [])), str(src), "-o", str(out), "--trim-silence")
+    )
+    assert res["file"]["duration_s"] == pytest.approx(1.012, abs=0.002)
+
+
+def test_fx_render_trim_silence_works_inside_a_start_end_window(run: Any, tmp_path: Path) -> None:
+    src = _padded_tone(tmp_path / "padded.wav")
+    out = tmp_path / "window.wav"
+    res = _ok(
+        run(
+            "fx", "render", str(_chain(tmp_path, [])), str(src),
+            "-o", str(out), "--start", "0.5", "--end", "1.5", "--trim-silence",
+        )  # fmt: skip
+    )
+    # 0.5 s of silence cut from the start, a 6 ms pad kept; the window ends inside the tone.
+    assert res["file"]["duration_s"] == pytest.approx(0.506, abs=0.002)
+
+
+def test_fx_render_refuses_an_empty_region(run: Any, tmp_path: Path) -> None:
+    src = _padded_tone(tmp_path / "padded.wav")
+    bad = run(
+        "fx", "render", str(_chain(tmp_path, [])), str(src),
+        "-o", str(tmp_path / "x.wav"), "--start", "5",
+    )  # fmt: skip
+    assert bad.exit_code == 2
+    swapped = run(
+        "fx", "render", str(_chain(tmp_path, [])), str(src),
+        "-o", str(tmp_path / "y.wav"), "--start", "2", "--end", "1",
+    )  # fmt: skip
+    assert swapped.exit_code == 2
+
+
+def test_fx_apply_trim_silence(run: Any, tmp_path: Path) -> None:
+    (tmp_path / "in").mkdir()
+    src = _padded_tone(tmp_path / "in" / "padded.wav")
+    dest = tmp_path / "out"
+    res = _ok(
+        run("fx", "apply", str(_chain(tmp_path, [])), str(src), "--to", str(dest), "--trim-silence")
+    )
+    assert res["files"][0]["duration_s"] == pytest.approx(1.012, abs=0.002)
+
+
+def test_detect_silence_leaves_silent_and_tiny_sounds_whole() -> None:
+    from featherfoley.fx.region import detect_silence
+
+    assert detect_silence(np.zeros((1, 48000), dtype=np.float32), 48000) == (0, 48000)
+    assert detect_silence(np.ones((1, 8), dtype=np.float32), 48000) == (0, 8)

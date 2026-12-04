@@ -5,6 +5,8 @@
                                                      (any format ffmpeg reads; decoded here)
 - POST /api/fx/sources/upload?channels=&sample_rate= register uploaded planar float32 audio
 - DELETE /api/fx/sources/{id}                        drop a source when its session ends
+- POST /api/fx/sources/{id}/silence                  the [start, end) frames that drop the silence
+                                                     at both ends (Trim silence)
 - POST /api/fx/render?format=f32|i16  {source_id, chain}  render; planar audio in the body
 - GET /api/fx/modules                                the module registry with param schemas
 
@@ -36,6 +38,7 @@ from . import ffmpeg_filter
 from .chain import ChainSpec, RenderError, Superseded, render
 from .dsp import Audio, peak_of
 from .modules import describe_registry
+from .region import detect_silence
 from .store import FxStore, Source
 
 MAX_CHANNELS = 32
@@ -186,6 +189,14 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
     @router.delete("/sources/{source_id}")
     def fx_source_delete(source_id: str) -> dict[str, bool]:
         return {"removed": fx_store.remove_source(source_id)}
+
+    @router.post("/sources/{source_id}/silence")
+    def fx_source_silence(source_id: str) -> dict[str, int]:
+        src = fx_store.get_source(source_id)
+        if src is None:
+            raise HTTPException(status_code=404, detail="source not found")
+        start, end = detect_silence(src.audio, src.sample_rate)
+        return {"start_frame": start, "end_frame": end, "frames": int(src.audio.shape[1])}
 
     @router.post("/render")
     def fx_render(body: RenderBody, format: Literal["f32", "i16"] = "f32") -> Response:

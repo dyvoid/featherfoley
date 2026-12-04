@@ -47,7 +47,7 @@ import {
   FxSourceRef,
   FxSuperseded,
 } from "./audio/fxClient";
-import { detectSilenceTrimMs, measureSignalStats, SignalStats } from "./audio/levels";
+import { measureSignalStats, SignalStats } from "./audio/levels";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
 import { CompressorCard } from "./chain/cards/CompressorCard";
 import type { DynamicsLive } from "./chain/cards/DynamicsParts";
@@ -1174,15 +1174,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, [matchTrim, matchBand, sampleRate, dispatchChain]);
 
   const handleAutoTrimSilence = useCallback(() => {
-    if (!sourceChannels || sourceChannels.length === 0) {
+    const session = fxRef.current;
+    if (!session || !sourceChannels || sourceChannels.length === 0) {
       return;
     }
-    const detected = detectSilenceTrimMs(sourceChannels, sampleRate, -50);
-    dispatchChain({ kind: "trim", startMs: detected.trimStartMs, endMs: detected.trimEndMs });
-    setStatusMsg(
-      `Auto-trimmed silence: ${detected.trimStartMs}ms from start, ${detected.trimEndMs}ms from end`
-    );
-  }, [sourceChannels, sampleRate, dispatchChain]);
+    session
+      .detectSilence()
+      .then((found) => {
+        const trimStartMs = Math.round((found.start / sampleRate) * 1000);
+        const trimEndMs = Math.round(((found.frames - found.end) / sampleRate) * 1000);
+        dispatchChain({ kind: "trim", startMs: trimStartMs, endMs: trimEndMs });
+        setStatusMsg(
+          `Auto-trimmed silence: ${trimStartMs}ms from start, ${trimEndMs}ms from end`
+        );
+      })
+      .catch((err) => {
+        reportError(`Could not trim silence: ${err instanceof Error ? err.message : String(err)}`);
+      });
+  }, [sourceChannels, sampleRate, dispatchChain, reportError]);
 
   // Bake the loop & update the transport whenever the edit or loop params change
   const performBake = useCallback(

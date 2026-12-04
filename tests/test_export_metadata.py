@@ -287,7 +287,7 @@ def test_trimmed_ixml_keeps_its_encoding_and_namespace(tmp_path: Path) -> None:
 
 def test_cli_render_of_a_reversed_chain_is_unplaced(tmp_path: Path) -> None:
     from featherfoley.commands import CommandContext
-    from featherfoley.commands_fx import _render_to
+    from featherfoley.commands_fx import RegionParams, _render_to
     from featherfoley.fx.chain import ChainSpec
 
     src = _source(tmp_path / "s.wav")
@@ -296,7 +296,7 @@ def test_cli_render_of_a_reversed_chain_is_unplaced(tmp_path: Path) -> None:
         {"region": [24000, 96000], "modules": [{"id": "r", "type": "reverse", "version": 1}]}
     )
     out = tmp_path / "rev.wav"
-    _render_to(CommandContext(config=cfg), chain, str(src), str(out), EncodeSpec())
+    _render_to(CommandContext(config=cfg), chain, str(src), str(out), EncodeSpec(), RegionParams())
     bext = read_chunks(out, (b"bext",))[b"bext"]
     assert _time_ref(bext) == 0 and bext[256:268] == b"Field Rec Co"
 
