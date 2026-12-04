@@ -186,9 +186,10 @@ def _render_to(
     try:
         sf.write(wav_tmp, result.audio.T, result.sample_rate, subtype="FLOAT", format="RF64")
         transcode_file(wav_tmp, out_tmp, spec, cfg.paths.ffmpeg)
-        # rename, not replace: it refuses an existing target atomically, even one that appeared
-        # while this file was rendering.
-        os.rename(out_tmp, os_target)
+        # A hard link, not a rename: os.rename replaces an existing target silently on POSIX.
+        # os.link refuses one atomically on every OS, even one that appeared while this file
+        # was rendering; the finally below removes the temporary name.
+        os.link(out_tmp, os_target)
     except FileExistsError as exc:
         raise CommandError(
             "invalid_argument", f"Already exists, not overwritten: {target}"
