@@ -117,8 +117,8 @@ const COLOR_VARS = {
   hover: "--border-strong",
   pillBg: "oklch(from var(--gray-950) l c h / 0.85)",
   cut: "--accent-3-400",
-  /** The search match: a machine proposal. */
-  match: "--accent-3-muted-bg",
+  /** The search match: a machine proposal, kept faint so it never competes with the edit. */
+  match: "oklch(from var(--accent-3-seed) l c h / 0.05)",
   matchEdge: "--accent-3-400",
   /** Cuts placed by hand: user intent. */
   userCut: "--primary",
@@ -145,7 +145,7 @@ const FALLBACKS: Palette = {
   hover: "rgba(255, 255, 255, 0.22)",
   pillBg: "rgba(12, 14, 20, 0.85)",
   cut: "#e27ab8",
-  match: "rgba(226, 122, 184, 0.14)",
+  match: "rgba(226, 122, 184, 0.05)",
   matchEdge: "#e27ab8",
   userCut: "#7b8cff",
 };
@@ -911,9 +911,9 @@ export const EditorWaveform = React.forwardRef<
         if (matchX1 > matchX0) {
           g.save();
           g.fillStyle = COLORS.matchEdge;
-          g.globalAlpha = 0.6;
-          g.fillRect(matchX0, wh - 2, matchX1 - matchX0, 2);
-          g.globalAlpha = 1;
+          g.globalAlpha = 0.35;
+          g.fillRect(matchX0, wh - 1, matchX1 - matchX0, 1);
+          g.globalAlpha = 0.7;
           g.font = '500 12px "Geist", ui-sans-serif, system-ui, sans-serif';
           const label = "Search match";
           const tw = g.measureText(label).width;
