@@ -76,6 +76,9 @@ interface EditorWaveformProps {
   /** A dynamics module's gain reduction (dB, <= 0) every `hop` samples from `offset`: drawn
    * as a line hanging from the top, 0 dB at the edge and `rangeDb` at mid-height. */
   reduction?: ReductionTrace | null;
+  /** The part of the file a search matched (samples, in the shown sound's frame): a band
+   * behind the waveform. */
+  match?: { start: number; end: number } | null;
 }
 
 export interface ReductionTrace {
@@ -114,6 +117,9 @@ const COLOR_VARS = {
   hover: "--border-strong",
   pillBg: "oklch(from var(--gray-950) l c h / 0.85)",
   cut: "--accent-3-400",
+  /** The search match: a machine proposal. */
+  match: "--accent-3-muted-bg",
+  matchEdge: "--accent-3-400",
   /** Cuts placed by hand: user intent. */
   userCut: "--primary",
 } as const;
@@ -139,6 +145,8 @@ const FALLBACKS: Palette = {
   hover: "rgba(255, 255, 255, 0.22)",
   pillBg: "rgba(12, 14, 20, 0.85)",
   cut: "#e27ab8",
+  match: "rgba(226, 122, 184, 0.14)",
+  matchEdge: "#e27ab8",
   userCut: "#7b8cff",
 };
 
@@ -383,6 +391,7 @@ export const EditorWaveform = React.forwardRef<
       clipLevel = null,
       ghost = null,
       reduction = null,
+      match = null,
     },
     ref
   ) => {
@@ -404,6 +413,7 @@ export const EditorWaveform = React.forwardRef<
       viewEnd: number;
       loop: LoopMarkers | null;
       split: SplitOverlay | null;
+      match: { start: number; end: number } | null;
       clipLevel: number | null;
       reduction: ReductionTrace | null;
       ghost: Float32Array[] | null;
@@ -429,6 +439,7 @@ export const EditorWaveform = React.forwardRef<
       viewEnd: 1,
       loop: null,
       split: null,
+      match: null,
       clipLevel: null,
       reduction: null,
       ghost: null,
@@ -711,6 +722,14 @@ export const EditorWaveform = React.forwardRef<
         const COLORS = resolvePalette();
         const wh = Math.max(10, h - RULER_H);
 
+        // The search match, behind the waveform so it stays readable
+        const matchX0 = st.match ? Math.max(0, sampleToPx(st.match.start)) : 0;
+        const matchX1 = st.match ? Math.min(w, sampleToPx(st.match.end)) : 0;
+        if (matchX1 > matchX0) {
+          g.fillStyle = COLORS.match;
+          g.fillRect(matchX0, 0, matchX1 - matchX0, wh);
+        }
+
         // Split page: the piece in focus, behind the waveform so it stays readable
         const act = st.split?.segments[st.split.activeSegment];
         if (act) {
@@ -885,6 +904,26 @@ export const EditorWaveform = React.forwardRef<
           g.fillRect(lx - 6, 8, tw + 12, 20);
           g.fillStyle = COLORS.fadeLabel;
           g.fillText(label, lx, 22);
+          g.restore();
+        }
+
+        // The match's edge along the bottom and its name, over the waveform.
+        if (matchX1 > matchX0) {
+          g.save();
+          g.fillStyle = COLORS.matchEdge;
+          g.globalAlpha = 0.6;
+          g.fillRect(matchX0, wh - 2, matchX1 - matchX0, 2);
+          g.globalAlpha = 1;
+          g.font = '500 12px "Geist", ui-sans-serif, system-ui, sans-serif';
+          const label = "Search match";
+          const tw = g.measureText(label).width;
+          if (matchX1 - matchX0 > tw + 16) {
+            const lx = matchX0 + 6;
+            g.fillStyle = COLORS.pillBg;
+            g.fillRect(lx - 4, wh - 26, tw + 8, 18);
+            g.fillStyle = COLORS.matchEdge;
+            g.fillText(label, lx, wh - 13);
+          }
           g.restore();
         }
 
@@ -1377,9 +1416,10 @@ export const EditorWaveform = React.forwardRef<
       const st = stateRef.current;
       st.loop = loop;
       st.split = split;
+      st.match = match;
       st.activeMarker = activeMarker;
       renderRef.current();
-    }, [loop, split, activeMarker]);
+    }, [loop, split, match, activeMarker]);
 
     useImperativeHandle(
       ref,

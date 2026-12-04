@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { fetchPeaks } from "../api";
+import { matchRegion } from "../matchRegion";
 
 interface MiniWaveformProps {
   fileId: string;
@@ -209,12 +210,14 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     } = colors;
 
     const safeDur = Math.max(0.01, durationS);
-    const windowLen = Math.max(0, bestEndS - bestOffsetS);
     // Browsing and keyword-only hits have no matched window: nothing to highlight.
     const hasSubWindow =
-      hasMatch &&
-      safeDur > 12.5 &&
-      (bestOffsetS > 0.5 || (windowLen > 0 && windowLen < safeDur * 0.85));
+      matchRegion({
+        duration_s: durationS,
+        best_offset_s: bestOffsetS,
+        best_end_s: bestEndS,
+        has_match: hasMatch,
+      }) !== null;
     const markerStartRatio = Math.min(
       1,
       Math.max(0, bestOffsetS / safeDur)

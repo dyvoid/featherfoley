@@ -33,6 +33,7 @@ import { useHostAccess } from "../hostAccess";
 import { ErrorToast } from "../components/ErrorToast";
 import { KeyHints } from "../components/KeyHints";
 import { SpectrumMeter } from "../components/SpectrumMeter";
+import { matchRegion } from "../matchRegion";
 import { FolderEntry, SearchHit } from "../types";
 import {
   editorAudioContext,
@@ -836,6 +837,29 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [doc.trim, sampleRate, rawTotalSamples]
   );
 
+  // The part of a library file its search matched (the Library row's highlight), shown on the
+  // edit page's waveform; the trim leaves it alone until "Trim to match".
+  const matchTrim = useMemo(() => {
+    const m = libHit ? matchRegion(libHit) : null;
+    if (!m || rawTotalSamples <= 0) {
+      return null;
+    }
+    const fileMs = (rawTotalSamples / sampleRate) * 1000;
+    const startMs = Math.round(m.startS * 1000);
+    const endMs = Math.max(0, Math.round(fileMs - m.endS * 1000));
+    if (startMs + endMs >= fileMs) {
+      return null;
+    }
+    return { startMs, endMs };
+  }, [libHit, rawTotalSamples, sampleRate]);
+  const matchBand = useMemo(() => {
+    if (!matchTrim) {
+      return null;
+    }
+    const [start, end] = trimRegion(matchTrim, sampleRate, rawTotalSamples);
+    return { start, end };
+  }, [matchTrim, sampleRate, rawTotalSamples]);
+
   // In Trim & Gain the waveform shows the whole source so the IN/OUT handles can be dragged:
   // the edited sound between them and the source, dimmed, outside. Kept while Loop or
   // Variations covers the edit page, which stays visible behind them.
@@ -1047,6 +1071,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
     },
     [rawTotalSamples, sampleRate, dispatchChain]
   );
+
+  const trimToMatch = useCallback(() => {
+    if (!matchTrim || !matchBand) {
+      return;
+    }
+    dispatchChain({ kind: "trim", startMs: matchTrim.startMs, endMs: matchTrim.endMs });
+    setStatusMsg(
+      `Trimmed to the search match: ${(matchBand.start / sampleRate).toFixed(1)}s to ${(
+        matchBand.end / sampleRate
+      ).toFixed(1)}s`
+    );
+  }, [matchTrim, matchBand, sampleRate, dispatchChain]);
 
   const handleAutoTrimSilence = useCallback(() => {
     if (!sourceChannels || sourceChannels.length === 0) {
@@ -3011,6 +3047,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <Wand2 size={12} />
                   Trim silence
                 </button>
+                {matchTrim &&
+                  (doc.trim.startMs !== matchTrim.startMs || doc.trim.endMs !== matchTrim.endMs) && (
+                    <button
+                      type="button"
+                      onClick={trimToMatch}
+                      className="sfx-hud-btn"
+                      title="Trim to the part of the file the search matched"
+                    >
+                      Trim to match
+                    </button>
+                  )}
                 {cropEndSamples - cropStartSamples < rawTotalSamples && (
                   <button
                     type="button"
@@ -3186,6 +3233,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               ghost={crop ? viewGhost : null}
               clipLevel={crop ? viewClipLevel : null}
               reduction={crop ? viewReduction : null}
+              match={crop ? matchBand : null}
               sampleRate={sampleRate}
               loop={crop ? cropMarkers : loopStage ? loopRegionMarkers : null}
               activeMarker={activeMarker}
