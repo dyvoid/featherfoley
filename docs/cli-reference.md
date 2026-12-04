@@ -1,0 +1,895 @@
+# FeatherFoley command reference
+
+Generated from the code: `featherfoley skill install` writes it next to SKILL.md for the installed version (reinstall after updating), and `docs/cli-reference.md` is the repository's copy (`python -m featherfoley.skill docs/cli-reference.md` regenerates it). SKILL.md has the workflows; this file has every command, option, result field and effect module.
+
+## Output contract
+
+- Results go to stdout, progress and logs to stderr.
+- Output is JSON when stdout is not a terminal, or with `--json`; `--no-json` forces the table view. Every JSON result has an `execution` field: `server` (a running `featherfoley serve` answered) or `in-process`.
+- On failure stdout holds `{"error": {"code", "message"}}` and the exit code is:
+
+| Exit | Error codes |
+|---|---|
+| 1 | `failed`, `internal` |
+| 2 | `usage`, `invalid_argument` |
+| 3 | `not_found` |
+| 4 | `model_mismatch` |
+| 5 | `backend_unavailable` |
+
+Options most commands take, described here once:
+
+- `--json` / `--no-json`: JSON or table output (default: JSON when piped).
+- `--server` / `--in-process`: where to run. Default: a `featherfoley serve` on this machine for the same library, if one runs (faster: the model is already loaded); else in this process. Library changes always go through that server when it runs.
+- `--config` / `-c` PATH: the config.toml to use.
+
+## Commands
+
+### `search`
+
+`featherfoley search [WORDS...] [OPTIONS]`
+
+Search the library by description, keywords and filters.
+
+Runs `search` (a running server answers when there is one, else it runs here). JSON result: `SearchResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `WORDS` | The query; unquoted words form one query. Inline filters work too (dur:<2, fmt:wav, loop:true, fav:true, tag:x, -exclude, "phrase"). |
+| `--query` / `-q` STR (repeatable) | Another query, run with the same filters (repeatable). |
+| `-k` / `--top-k` INT | Results per query (default: config default_k). |
+| `--mode` / `-m` hybrid\|audio_only\|keyword_only | hybrid, audio_only or keyword_only. Default: `hybrid`. |
+| `--min-dur` FLOAT | Minimum seconds. |
+| `--max-dur` FLOAT | Maximum seconds. |
+| `--min-lufs` FLOAT | Minimum LUFS. |
+| `--max-lufs` FLOAT | Maximum LUFS. |
+| `--sample-rate` INT | Only this sample rate (Hz). |
+| `--channels` INT | Only this channel count. |
+| `--format` STR | Only this format (wav, flac, ...). |
+| `--root` STR | Only files under this library root. |
+| `--favorites` | Only favorites. |
+| `--user-tag` STR | Only sounds with this user tag. |
+| `--min-loop` FLOAT | Minimum loop score (0 to 1). |
+| `--detail` | Every stored field and the full tag set per result. |
+
+### `similar`
+
+`featherfoley similar REFERENCE [OPTIONS]`
+
+Find sounds that sound like a reference file.
+
+Runs `similar` (a running server answers when there is one, else it runs here). JSON result: `SimilarResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `REFERENCE` (required) | A file_id, an indexed path, or any audio file. |
+| `-k` / `--top-k` INT | Results per query (default: config default_k). |
+| `--detail` | Every stored field and the full tag set per result. |
+
+### `detail`
+
+`featherfoley detail SOUND [OPTIONS]`
+
+Everything stored about one sound: metadata, tags, analysis windows, user data.
+
+Runs `detail` (a running server answers when there is one, else it runs here). JSON result: `SoundDetail`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id or an indexed file path. |
+
+### `stats`
+
+`featherfoley stats [OPTIONS]`
+
+Library counts, total duration, the embedding model and the values filters can take.
+
+Runs `stats` (a running server answers when there is one, else it runs here). JSON result: `StatsResult`.
+
+### `index`
+
+`featherfoley index [ROOTS...] [OPTIONS]`
+
+Scan library folders and index new or changed sounds.
+
+Runs `index` (changes the library; runs here, and is refused while a server serves it). JSON result: `IndexResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `ROOTS` | Library folders to scan. Default: the configured roots. |
+| `--limit` INT | Scan at most N files. |
+| `--reindex` | Re-index every file, and rebuild if the model changed. |
+| `--model` STR | Embedding model ID (overrides config). |
+| `--fp16` / `--fp32` | GPU precision. |
+
+### `eval`
+
+`featherfoley eval QUERIES_FILE [OPTIONS]`
+
+Measure search quality on a YAML query set and save a report.
+
+Runs `eval` (always runs here). JSON result: `EvalResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `QUERIES_FILE` (required) | The YAML query set to evaluate. |
+| `--config-variant` / `-v` STR (repeatable) | Search modes or config [variants] to compare (default: all three modes). |
+| `--show-misses` | List top results of low-recall queries. |
+| `--recall-threshold` FLOAT | Recall@10 threshold for misses. Default: `0.5`. |
+| `--output-dir` PATH | Where the reports are saved. Default: `eval/runs`. |
+
+### `serve`
+
+`featherfoley serve [OPTIONS]`
+
+Start the web server and UI (`featherfoley mcp` is the MCP server).
+
+| Argument or option | What it does |
+|---|---|
+| `--host` STR | Bind host. |
+| `--port` INT | Bind port. |
+| `--open` / `--no-open` | Open the web UI in the default browser once the server answers. |
+
+### `mcp`
+
+`featherfoley mcp [OPTIONS]`
+
+Serve the commands as MCP tools, for agents that cannot run shell commands. Searches and library changes go through a running `featherfoley serve` when there is one.
+
+| Argument or option | What it does |
+|---|---|
+| `--transport` / `-t` stdio\|streamable-http | stdio for a local client; streamable-http to serve. Default: `stdio`. |
+| `--host` STR | HTTP bind host. Beyond this machine (e.g. 0.0.0.0) only tools that change nothing are served. Default: `127.0.0.1`. |
+| `--port` INT | HTTP port. Default: `8766`. |
+
+### `favorite`
+
+`featherfoley favorite SOUNDS... [OPTIONS]`
+
+Mark sounds as favorites (or unmark them with --off).
+
+Runs `favorite` (changes the library; goes through the server serving it when one runs, else runs here). JSON result: `UserDataResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUNDS` (required) | Sounds by file_id or indexed path; '-' reads them from stdin, one per line. |
+| `--off` | Unmark them instead. |
+
+### `tag`
+
+`featherfoley tag SOUNDS... [OPTIONS]`
+
+Add or remove user tags on sounds.
+
+Runs `tag` (changes the library; goes through the server serving it when one runs, else runs here). JSON result: `UserDataResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUNDS` (required) | Sounds by file_id or indexed path; '-' reads them from stdin, one per line. |
+| `--add` / `-a` STR (repeatable) | A user tag to add (repeatable). |
+| `--remove` / `-r` STR (repeatable) | A user tag to remove (repeatable). |
+
+### `note`
+
+`featherfoley note SOUND TEXT [OPTIONS]`
+
+Set or clear the note on a sound.
+
+Runs `note` (changes the library; goes through the server serving it when one runs, else runs here). JSON result: `UserDataResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id or an indexed file path. |
+| `TEXT` (required) | The note; an empty string clears it. |
+
+### `browse`
+
+`featherfoley browse [OPTIONS]`
+
+List sounds by filters alone, without a query (favorites, a user tag, a root...).
+
+Runs `browse` (a running server answers when there is one, else it runs here). JSON result: `BrowseResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `--favorites` | Only favorites. |
+| `--user-tag` STR | Only sounds with this user tag. |
+| `--root` STR | Only files under this library root. |
+| `--format` STR | Only this format (wav, flac, ...). |
+| `--min-dur` FLOAT | Minimum seconds. |
+| `--max-dur` FLOAT | Maximum seconds. |
+| `--min-loop` FLOAT | Minimum loop score (0 to 1). |
+| `--sort` STR | name_asc, name_desc, duration_asc, duration_desc, lufs_asc or lufs_desc. Default: `name_asc`. |
+| `--offset` INT | Skip this many (paging). Default: `0`. |
+| `--limit` / `-n` INT | At most this many. Default: `50`. |
+
+### `paths`
+
+`featherfoley paths SOUNDS... [OPTIONS]`
+
+The files on disk behind sounds (one native path per line on a terminal).
+
+Runs `paths` (a running server answers when there is one, else it runs here). JSON result: `PathsResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUNDS` (required) | Sounds by file_id or indexed path; '-' reads them from stdin, one per line. |
+
+### `export`
+
+`featherfoley export SOUNDS... [OPTIONS]`
+
+Copy the original files of sounds into a folder or a zip; existing files are kept.
+
+Runs `export` (always runs here). JSON result: `ExportResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUNDS` (required) | Sounds by file_id or indexed path; '-' reads them from stdin, one per line. |
+| `--to` PATH | Copy the original files into this folder (created if needed). |
+| `--zip` PATH | Write them into this new .zip file instead. |
+
+### `status`
+
+`featherfoley status [OPTIONS]`
+
+Library roots, the background indexer's progress and file counts.
+
+Runs `status` (a running server answers when there is one, else it runs here). JSON result: `StatusResult`.
+
+### `rescan`
+
+`featherfoley rescan [OPTIONS]`
+
+Index every root in the background on the running server (`index` runs in this shell).
+
+Runs `rescan` (changes the library; goes through the server serving it when one runs, else runs here). JSON result: `StatusResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `--reindex` | Re-index every file, not only new and changed. |
+| `--wait` | Wait for the run to end, progress on stderr. |
+
+### `roots list`
+
+`featherfoley roots list [OPTIONS]`
+
+The library roots and whether each is reachable.
+
+Runs `status` (a running server answers when there is one, else it runs here). JSON result: `StatusResult`.
+
+### `roots add`
+
+`featherfoley roots add PATH [OPTIONS]`
+
+Add a folder to the library and index it (on the running server).
+
+Runs `roots_add` (changes the library; goes through the server serving it when one runs, else runs here). JSON result: `RootsResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `PATH` (required) | The folder to add. |
+| `--no-index` | Do not start indexing it. |
+
+### `roots remove`
+
+`featherfoley roots remove PATH [OPTIONS]`
+
+Remove a folder from the library and drop its sounds from the index.
+
+Runs `roots_remove` (changes the library; goes through the server serving it when one runs, else runs here). JSON result: `RootsResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `PATH` (required) | A configured root. |
+| `--keep-files` | Keep its sounds in the index. |
+
+### `fx modules`
+
+`featherfoley fx modules [OPTIONS]`
+
+Every effect module, its parameters (range, default, unit) and the chain file format.
+
+Runs `fx_modules` (always runs here). JSON result: `FxModulesResult`.
+
+### `fx render`
+
+`featherfoley fx render CHAIN SOUND [OPTIONS]`
+
+Run an effects chain over one sound and write the result.
+
+Runs `fx_render` (always runs here). JSON result: `FxRenderResult`.
+
+Then runs `index_files` (changes the library; goes through the server serving it when one runs, else runs here).
+
+| Argument or option | What it does |
+|---|---|
+| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format). |
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--output` / `-o` PATH (required) | The file to write; must not exist. |
+| `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
+| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default 24. |
+| `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
+| `--sample-rate` INT | Resample the output (Hz). |
+| `--no-index` | Do not index outputs written inside a library folder (they are by default). |
+
+### `fx apply`
+
+`featherfoley fx apply CHAIN SOUNDS... [OPTIONS]`
+
+Run an effects chain over many sounds or folders, one file each; existing files are kept. One failing file does not stop the rest: it is listed with its error.
+
+Runs `fx_apply` (always runs here). JSON result: `FxApplyResult`.
+
+Then runs `index_files` (changes the library; goes through the server serving it when one runs, else runs here).
+
+| Argument or option | What it does |
+|---|---|
+| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format). |
+| `SOUNDS` (required) | Sounds (file_id or path), audio files or folders; '-' reads them from stdin. |
+| `--to` PATH (required) | The folder to write into. |
+| `--recursive` / `-r` | Include subfolders of folders. |
+| `--suffix` STR | Added to each name before the extension. Default: `""`. |
+| `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
+| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default 24. |
+| `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
+| `--sample-rate` INT | Resample the output (Hz). |
+| `--no-index` | Do not index outputs written inside a library folder (they are by default). |
+
+### `skill install`
+
+`featherfoley skill install [AGENT] [OPTIONS]`
+
+Write SKILL.md and a command reference generated from this version. Installing again updates both; run it after updating FeatherFoley.
+
+| Argument or option | What it does |
+|---|---|
+| `AGENT` | claude (~/.claude/skills), or codex, cursor or gemini (~/.agents/skills). |
+| `--project` | Install into this folder's project, not your home. |
+| `--dir` PATH | Install into DIR/featherfoley instead, for any other agent. |
+
+### `skill uninstall`
+
+`featherfoley skill uninstall [AGENT] [OPTIONS]`
+
+Remove the skill (its two files; anything else you put in its folder stays).
+
+| Argument or option | What it does |
+|---|---|
+| `AGENT` | The agent it was installed for. |
+| `--project` | Remove it from this folder's project. |
+| `--dir` PATH | Remove DIR/featherfoley instead. |
+
+### `skill show`
+
+`featherfoley skill show [OPTIONS]`
+
+Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand.
+
+| Argument or option | What it does |
+|---|---|
+| `--reference` | Print the generated command reference instead. |
+
+## Result shapes
+
+`AvailableFilters`
+
+- `formats` (list of string)
+- `roots` (list of string)
+- `sample_rates` (list of integer)
+- `channels` (list of integer)
+- `min_duration_s` (number)
+- `max_duration_s` (number)
+- `min_lufs` (number)
+- `max_lufs` (number)
+- `user_tags` (list of string)
+
+`BrowseItem`
+
+- `file_id` (string)
+- `path` (string)
+- `filename` (string)
+- `duration_s` (number)
+- `format` (string)
+- `sample_rate` (integer)
+- `channels` (integer)
+- `lufs_integrated` (number or null)
+- `loop_score` (number or null)
+- `tags_summary` (string): The most descriptive embedded tags on one line.
+- `favorite` (boolean)
+- `user_tags` (list of string)
+- `note` (string)
+
+`BrowseResult`
+
+- `total` (integer): How many sounds match the filters, before paging.
+- `offset` (integer)
+- `count` (integer)
+- `sounds` (list of BrowseItem)
+
+`ChunkInfo`
+
+- `chunk_idx` (integer)
+- `start_s` (number)
+- `end_s` (number)
+
+`CompactHit`: One search result, trimmed to what picking a sound needs.
+
+- `file_id` (string)
+- `path` (string)
+- `filename` (string)
+- `duration_s` (number)
+- `format` (string)
+- `sample_rate` (integer)
+- `channels` (integer)
+- `lufs_integrated` (number or null)
+- `loop_score` (number or null)
+- `tags_summary` (string): The most descriptive embedded tags on one line.
+- `best_offset_s` (number): Start of the best-matching window, in seconds.
+- `best_end_s` (number)
+- `scores` (HitScores)
+- `favorite` (boolean)
+- `user_tags` (list of string)
+
+`EvalQueryResult`
+
+- `query_id` (string)
+- `query` (string)
+- `relevant_total_in_db` (integer)
+- `recall_at_10` (number)
+- `recall_at_50` (number)
+- `mrr` (number)
+- `ndcg_at_20` (number)
+- `first_relevant_rank` (integer or null)
+- `top_misses` (list of object)
+
+`EvalResult`
+
+- `variants` (list of EvalVariant)
+- `report_markdown` (string): Path of the saved Markdown report.
+- `report_json` (string): Path of the saved JSON report.
+- `warnings` (list of string): Problems with the query set, e.g. no relevant files.
+
+`EvalVariant`
+
+- `variant_name` (string)
+- `mean_recall_at_10` (number)
+- `mean_recall_at_50` (number)
+- `mean_mrr` (number)
+- `mean_ndcg_at_20` (number)
+- `query_results` (list of EvalQueryResult)
+
+`ExportResult`
+
+- `destination` (string)
+- `zip` (boolean)
+- `count` (integer)
+- `total_bytes` (integer)
+- `files` (list of ExportedFile)
+
+`ExportedFile`
+
+- `file_id` (string)
+- `source` (string): The original file.
+- `target` (string): The copy: a file path, or the name inside the zip.
+
+`FullHit`: A search result with every stored field, including the full embedded tag set.
+
+- `file_id` (string)
+- `path` (string)
+- `filename` (string)
+- `duration_s` (number)
+- `format` (string)
+- `sample_rate` (integer)
+- `channels` (integer)
+- `lufs_integrated` (number or null)
+- `loop_score` (number or null)
+- `tags_summary` (string): The most descriptive embedded tags on one line.
+- `best_offset_s` (number): Start of the best-matching window, in seconds.
+- `best_end_s` (number)
+- `scores` (HitScores)
+- `favorite` (boolean)
+- `user_tags` (list of string)
+- `root` (string)
+- `folder` (string)
+- `peak_dbfs` (number)
+- `tags` (object)
+- `search_text` (string)
+- `best_chunk_idx` (integer)
+- `has_match` (boolean)
+- `note` (string)
+
+`FxApplyResult`
+
+- `destination` (string)
+- `count` (integer): Files written.
+- `failed` (integer): Files that failed; each has its error in `files`.
+- `files` (list of RenderedFile)
+- `in_library` (boolean): The destination is inside a library root, so `index_files` can index it.
+- `indexed` (IndexFilesResult or null): Set when the CLI indexed the outputs right away.
+- `warnings` (list of string)
+
+`FxModule`
+
+- `type` (string)
+- `version` (integer): Put this in a chain file; older versions are migrated.
+- `label` (string)
+- `description` (string)
+- `category` (string)
+- `changes_length` (boolean)
+- `params` (object): JSON Schema of the module's parameters.
+- `presets` (list of object)
+
+`FxModulesResult`
+
+- `categories` (list of string)
+- `modules` (list of FxModule)
+- `chain_schema` (object): JSON Schema of a chain file.
+
+`FxRenderResult`
+
+- `file` (RenderedFile)
+- `in_library` (boolean): The output is inside a library root, so `index_files` can index it.
+- `indexed` (IndexFilesResult or null): Set when the CLI indexed the output right away.
+
+`HitScores`
+
+- `rrf_score` (number): Fused rank score; higher is better.
+- `clap_score` (number or null): Audio-text similarity, when the query used it.
+- `bm25_score` (number or null): Keyword score, when the query used it.
+
+`IndexFilesResult`
+
+- `count` (integer)
+- `files` (list of IndexedFile)
+
+`IndexResult`
+
+- `scanned` (integer)
+- `unchanged` (integer)
+- `indexed_ok` (integer)
+- `errors` (integer)
+- `marked_missing` (integer)
+- `chunks` (integer)
+- `audio_seconds` (number)
+- `elapsed_seconds` (number)
+- `files_per_min` (number)
+- `audio_hours_per_hour` (number)
+- `gpu_memory_mb` (number)
+- `offline_roots` (list of string): Roots that could not be read; their files were not marked missing.
+
+`IndexStatus`
+
+- `state` ("idle" \| "running" \| "error" \| "no_server"): The server's background indexer. no_server: no `featherfoley serve` runs for this library, so nothing indexes in the background (an index run started from another shell does not show here).
+- `error` (string or null): Why the last background run failed.
+- `scanned` (integer)
+- `unchanged` (integer)
+- `to_index` (integer)
+- `indexed_ok` (integer)
+- `errors` (integer)
+- `marked_missing` (integer)
+- `chunks` (integer)
+- `elapsed_seconds` (number)
+- `files_per_min` (number)
+- `eta_seconds` (number)
+
+`IndexedFile`
+
+- `file_id` (string)
+- `path` (string)
+- `status` (string): ok, or error with the reason in `error`.
+- `error` (string or null)
+
+`LibraryCounts`
+
+- `total_files` (integer)
+- `ok_files` (integer)
+- `error_files` (integer)
+- `missing_files` (integer)
+
+`LibraryStats`
+
+- `total_files` (integer)
+- `ok_files` (integer)
+- `error_files` (integer)
+- `missing_files` (integer)
+- `total_chunks` (integer)
+- `total_duration_s` (number)
+- `total_duration_hours` (number)
+- `total_size_bytes` (integer)
+- `embedding_model` (string or null)
+- `embedding_dim` (integer or null)
+- `roots` (list of string)
+- `formats` (map of integer)
+- `favorites_count` (integer)
+
+`PathEntry`
+
+- `file_id` (string)
+- `path` (string): The path as indexed (forward slashes).
+- `native_path` (string): The same path in this system's form, for a shell.
+- `exists` (boolean): Whether the file is on disk now.
+
+`PathsResult`
+
+- `count` (integer)
+- `paths` (list of PathEntry)
+
+`QueryResults`
+
+- `query` (string)
+- `count` (integer)
+- `results` (list of FullHit or CompactHit): Compact hits, or full hits when detail is set.
+
+`RenderedFile`
+
+- `source` (string)
+- `source_file_id` (string or null): Set when the source is in the library.
+- `target` (string or null): The file written; null when this one failed.
+- `duration_s` (number or null)
+- `sample_rate` (integer or null)
+- `error` (string or null): Why this file failed.
+
+`RootEntry`
+
+- `path` (string)
+- `available` (boolean): Whether the folder can be read now (a drive may be off).
+
+`RootsResult`
+
+- `roots` (list of RootEntry): The library roots after the change.
+- `changed` (boolean): False when the root was already there (add).
+- `removed_files` (integer): Indexed sounds dropped with the root (remove).
+- `indexing` (IndexStatus)
+- `warnings` (list of string)
+
+`SearchResult`
+
+- `mode` ("hybrid" \| "audio_only" \| "keyword_only")
+- `searches` (list of QueryResults): One entry per query, in the order given.
+
+`SimilarResult`
+
+- `reference` (string)
+- `count` (integer)
+- `results` (list of FullHit or CompactHit): Compact hits, or full hits when detail is set.
+
+`SoundDetail`: Everything stored about one sound.
+
+- `file_id` (string)
+- `path` (string)
+- `filename` (string)
+- `root` (string)
+- `size_bytes` (integer)
+- `format` (string)
+- `duration_s` (number)
+- `sample_rate` (integer)
+- `channels` (integer)
+- `lufs_integrated` (number or null)
+- `peak_dbfs` (number)
+- `loop_score` (number or null)
+- `tags` (object)
+- `tags_summary` (string)
+- `search_text` (string)
+- `embedding_model` (string)
+- `status` (string): ok, error or missing.
+- `favorite` (boolean)
+- `user_tags` (list of string)
+- `note` (string)
+- `chunks` (list of ChunkInfo): The embedded analysis windows.
+
+`StatsResult`
+
+- `database_path` (string)
+- `stats` (LibraryStats)
+- `available_filters` (AvailableFilters): Values the filters can take.
+
+`StatusResult`
+
+- `roots` (list of RootEntry)
+- `indexing` (IndexStatus)
+- `files` (LibraryCounts)
+
+`UserDataEntry`
+
+- `file_id` (string)
+- `path` (string)
+- `favorite` (boolean)
+- `user_tags` (list of string)
+- `note` (string)
+
+`UserDataResult`
+
+- `count` (integer)
+- `sounds` (list of UserDataEntry): The sounds' user data after the change.
+
+## Effect modules
+
+A chain file is JSON: `{"version": 1, "modules": [...], "output_gain_db": 0}`. Each module is `{"id": <any unique name>, "type": <type>, "version": <version>, "params": {...}}`, plus `"enabled": false` to bypass it. Modules run in list order. Leave out a parameter to use its default.
+
+Chain file fields:
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `version` | 1 |  | 1 |  |  |
+| `modules` | list of ModuleSpec |  |  |  |  |
+| `output_gain_db` | number | -90.0 to 6.0 | 0.0 |  |  |
+
+Module entry fields:
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `id` | string |  |  |  |  |
+| `type` | string |  |  |  |  |
+| `version` | integer | 1 to  |  |  |  |
+| `enabled` | boolean |  | true |  |  |
+| `params` | object |  |  |  |  |
+
+### `gain` (version 1, Level): Gain
+
+Raise or lower the level.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers the level by this many dB. Past 0 dBFS the result clips when it is saved; the Output meter shows it. |
+
+### `normalize` (version 1, Level): Normalize
+
+Scale so the highest peak lands on a target level.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `peak_dbfs` | number | -24.0 to 0.0 | -1.0 | dBFS | Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room for MP3 and Ogg encoding, which can push peaks up a little. |
+
+### `clipper` (version 1, Dynamics): Clipper
+
+Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `reduction_db` | number | 0.0 to 12.0 | 3.0 | dB | Shaves this much off the loudest peaks of the sound reaching the Clipper, so a few stray peaks no longer hold a Normalize after it down. More than a few dB on sustained sound starts to distort. |
+| `knee` | number | 0.0 to 1.0 | 0.5 |  | 0 is a hard clip at the threshold; higher values start bending earlier (up to 8 dB below it) for a rounder, less audible clip. |
+| `oversample` | boolean |  | true |  | Clips at four times the sample rate so its harmonics don't fold back as aliasing (audible on hard clips of bright sounds). Off is a fast draft for long files; the save dialog says so while it is off. |
+
+### `fades` (version 1, Shape): Fades
+
+Fade in at the start, out at the end.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `fade_in_ms` | number | 0.0 to 60000.0 | 0.0 | ms | Ramps the level up from silence over this long at the start of the sound reaching this module. |
+| `fade_out_ms` | number | 0.0 to 60000.0 | 0.0 | ms | Ramps the level down to silence over this long at the end of the sound reaching this module. |
+| `curve` | "cosine" \| "equal-power" \| "linear" | "cosine", "equal-power", "linear" | "cosine" |  | S-curve starts and ends gently; Fast attack rises quickly and holds the level up (equal power); Linear is a straight ramp. |
+
+### `reverse` (version 1, Shape): Reverse
+
+Play the sound backwards.
+
+No parameters.
+
+### `utility` (version 1, Shape): Utility
+
+DC offset, polarity, channel swap and stereo width (0% is mono).
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `dc_remove` | boolean |  | false |  | Centers the waveform on zero by removing a constant offset: avoids clicks at cuts and loop seams, and frees headroom. |
+| `invert_left` | boolean |  | false |  | Flips the left channel's polarity (on a mono file: the channel). Inverting one side of a stereo pair cancels what both sides share when summed to mono. |
+| `invert_right` | boolean |  | false |  | Flips the right channel's polarity. Both inverted sounds the same as none. |
+| `swap` | boolean |  | false |  | Mirrors the stereo image. |
+| `width_pct` | number | 0.0 to 200.0 | 100.0 | % | Stereo width: 100% leaves it as is, 0% folds it to mono, 200% doubles the difference between left and right. Stereo files only. |
+
+### `eq` (version 1, Tone): EQ
+
+Five-band equalizer: cuts, shelves and bells.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `hp` | CutBand |  | {"on": false, "freq_hz": 80.0, "slope": 24} |  |  |
+| `low` | ToneBand |  | {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"} |  |  |
+| `mid` | BellBand |  | {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0} |  |  |
+| `high` | ToneBand |  | {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"} |  |  |
+| `lp` | CutBand |  | {"on": false, "freq_hz": 16000.0, "slope": 24} |  |  |
+
+`BellBand` fields:
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `on` | boolean |  | true |  |  |
+| `freq_hz` | number | 20.0 to 20000.0 | 1200.0 | Hz |  |
+| `gain_db` | number | -18.0 to 18.0 | 0.0 | dB |  |
+| `q` | number | 0.3 to 10.0 | 1.0 |  |  |
+
+`CutBand` fields:
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `on` | boolean |  | false |  |  |
+| `freq_hz` | number | 20.0 to 20000.0 | 80.0 | Hz |  |
+| `slope` | 12 \| 24 \| 36 \| 48 | 12, 24, 36, 48 | 24 |  |  |
+
+`ToneBand` fields:
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `on` | boolean |  | false |  |  |
+| `freq_hz` | number | 20.0 to 20000.0 | 1200.0 | Hz |  |
+| `gain_db` | number | -18.0 to 18.0 | 0.0 | dB |  |
+| `q` | number | 0.3 to 10.0 | 1.0 |  |  |
+| `type` | "shelf" \| "bell" | "shelf", "bell" | "shelf" |  |  |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- De-Rumble: `{"hp": {"on": true, "freq_hz": 110.0, "slope": 24}, "low": {"on": true, "freq_hz": 120.0, "gain_db": -3.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": false, "freq_hz": 16000.0, "slope": 24}}`
+- Warm Ambience: `{"hp": {"on": true, "freq_hz": 60.0, "slope": 12}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": true, "freq_hz": 4500.0, "gain_db": -6.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 2400.0, "slope": 12}}`
+- Radio Comms: `{"hp": {"on": true, "freq_hz": 420.0, "slope": 24}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1400.0, "gain_db": 6.0, "q": 1.8}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 3400.0, "slope": 24}}`
+
+### `pitch` (version 1, Creative): Pitch
+
+Shift the pitch without changing the length.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `semitones` | number | -24.0 to 24.0 | 0.0 | st | Shifts the pitch by this many semitones (12 is an octave) without changing the length. |
+| `cents` | number | -100.0 to 100.0 | 0.0 | ct | Fine pitch in cents (100 cents is a semitone), added to the semitones. |
+
+### `compressor` (version 1, Dynamics): Compressor
+
+Turn loud parts down to even out the dynamics; makeup gain brings the level back up.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `threshold_db` | number | -60.0 to 0.0 | -18.0 | dB | The level above which the sound is turned down. Lower values compress more of the sound. |
+| `ratio` | number | 1.0 to 20.0 | 4.0 | :1 | How strongly levels above the threshold are reduced: at 4:1, a level 8 dB over the threshold comes out 2 dB over it. 1:1 does nothing; 20:1 is close to limiting. |
+| `attack_ms` | number | 0.1 to 300.0 | 10.0 | ms | How quickly the gain comes down once the level goes over the threshold. Short attacks catch transients; longer ones let the start of each hit through. |
+| `release_ms` | number | 5.0 to 3000.0 | 100.0 | ms | How quickly the gain recovers once the level drops back under the threshold. Short releases can pump on sustained sound; long ones smooth it out. |
+| `knee_db` | number | 0.0 to 18.0 | 6.0 | dB | How gradually compression sets in around the threshold: 0 dB starts it abruptly at the threshold, wider knees ease into it over this many dB. |
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | Blend of the compressed and the original sound. 100% is fully compressed; lower values keep part of the original's dynamics (parallel compression). |
+| `makeup_db` | number | 0.0 to 36.0 | 0.0 | dB | Raises the compressed sound by this much to win back the level the compression took away. |
+| `auto_makeup` | boolean |  | true |  | Raises the compressed sound by an amount worked out from the threshold, ratio and knee, so it stays about as loud as before. Turn it off to set Makeup by hand. |
+| `detection` | "rms" \| "peak" | "rms", "peak" | "rms" |  | How the level is measured. RMS follows the average loudness for smooth, even compression; Peak reacts to every peak for tighter control. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Vocal smooth: `{"threshold_db": -24.0, "ratio": 3.0, "attack_ms": 25.0, "release_ms": 300.0, "knee_db": 9.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "rms"}`
+- Vocal fast: `{"threshold_db": -18.0, "ratio": 4.0, "attack_ms": 1.0, "release_ms": 60.0, "knee_db": 3.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Punch: `{"threshold_db": -24.0, "ratio": 4.0, "attack_ms": 30.0, "release_ms": 120.0, "knee_db": 3.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Sustain: `{"threshold_db": -40.0, "ratio": 6.0, "attack_ms": 0.5, "release_ms": 80.0, "knee_db": 6.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Pumping: `{"threshold_db": -30.0, "ratio": 10.0, "attack_ms": 5.0, "release_ms": 180.0, "knee_db": 0.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Parallel: `{"threshold_db": -36.0, "ratio": 10.0, "attack_ms": 1.0, "release_ms": 100.0, "knee_db": 0.0, "mix_pct": 40.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+
+### `de_esser` (version 1, Cleanup): De-esser
+
+Tame harsh, hissing high frequencies (sibilance) when they get loud.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `intensity_pct` | number | 0.0 to 100.0 | 50.0 | % | How readily harsh high frequencies are turned down. Raise it until the sharp sounds are tamed; 0% does nothing. |
+| `max_reduction_db` | number | 0.0 to 48.0 | 12.0 | dB | The most the high frequencies can be turned down. Lower values keep more of the sharpness on the loudest moments. |
+| `frequency_hz` | number | 500.0 to 8000.0 | 3000.0 | Hz | Where the reduced range starts: sound above this frequency is turned down, sound below it is left alone. At low sample rates the highest settings are out of reach and the highest one possible is used. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Gentle: `{"intensity_pct": 30.0, "max_reduction_db": 6.0, "frequency_hz": 5000.0}`
+- Lower voice: `{"intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 4000.0}`
+- Higher voice: `{"intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 5500.0}`
+- Strong: `{"intensity_pct": 75.0, "max_reduction_db": 18.0, "frequency_hz": 4500.0}`
+
+### `gate` (version 1, Dynamics): Gate
+
+Turn quiet parts down or off: noise between sounds, tails, room spill.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `threshold_db` | number | -80.0 to 0.0 | -40.0 | dB | The level below which the sound is turned down. Raise it to cut more of the quiet parts. |
+| `ratio` | number | 1.0 to 20.0 | 10.0 | :1 | How steeply levels below the threshold are turned down: at 2:1, a level 5 dB under the threshold comes out 10 dB under it. Low ratios soften quiet parts (expansion), high ratios shut them off (gating). 1:1 does nothing. |
+| `range_db` | number | 0.0 to 80.0 | 40.0 | dB | The most the sound is turned down while the gate is closed. Small values only lower the quiet parts; large values silence them. |
+| `attack_ms` | number | 0.1 to 300.0 | 1.0 | ms | How quickly the gate opens once the level rises over the threshold. Short attacks keep the start of each hit; longer ones fade it in. |
+| `release_ms` | number | 5.0 to 3000.0 | 100.0 | ms | How quickly the gate closes once the level falls under the threshold. Short releases cut tails off; long ones let them ring out. |
+| `knee_db` | number | 0.0 to 18.0 | 6.0 | dB | How gradually the gate closes around the threshold: 0 dB switches abruptly at the threshold, wider knees ease in over this many dB. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Gentle expander: `{"threshold_db": -50.0, "ratio": 2.0, "range_db": 12.0, "attack_ms": 2.0, "release_ms": 200.0, "knee_db": 6.0}`
+- Dialogue: `{"threshold_db": -45.0, "ratio": 4.0, "range_db": 20.0, "attack_ms": 1.0, "release_ms": 150.0, "knee_db": 6.0}`
+- Tight hits: `{"threshold_db": -30.0, "ratio": 20.0, "range_db": 60.0, "attack_ms": 0.1, "release_ms": 50.0, "knee_db": 0.0}`
+- Hard gate: `{"threshold_db": -40.0, "ratio": 20.0, "range_db": 80.0, "attack_ms": 0.5, "release_ms": 120.0, "knee_db": 0.0}`

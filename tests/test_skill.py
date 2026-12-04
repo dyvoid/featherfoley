@@ -14,7 +14,7 @@ from featherfoley.fx.modules import describe_registry
 from typer.testing import CliRunner
 
 #: CLI commands that run nothing from the command layer.
-CLI_ONLY = {"serve", "mcp", "skill install", "skill show"}
+CLI_ONLY = {"serve", "mcp", "skill install", "skill uninstall", "skill show"}
 
 
 def _invoke(*args: str) -> Any:
@@ -125,3 +125,29 @@ def test_install_usage_errors(args: list[str]) -> None:
 def test_show_prints_markdown_even_when_piped() -> None:
     assert _invoke("skill", "show").stdout == skill.skill_text()
     assert _invoke("skill", "show", "--reference").stdout.startswith("# FeatherFoley command")
+
+
+def test_uninstall_removes_only_the_skill_files(tmp_path: Path) -> None:
+    assert _invoke("skill", "install", "--dir", str(tmp_path), "--json").exit_code == 0
+    target = tmp_path / "featherfoley"
+    (target / "notes.md").write_text("mine", encoding="utf-8")
+    out = json.loads(_invoke("skill", "uninstall", "--dir", str(tmp_path), "--json").stdout)
+    assert len(out["removed"]) == 2 and out["kept"] == [str(target / "notes.md")]
+    assert sorted(p.name for p in target.iterdir()) == ["notes.md"]
+
+    (target / "notes.md").unlink()
+    _invoke("skill", "install", "--dir", str(tmp_path))
+    assert _invoke("skill", "uninstall", "--dir", str(tmp_path)).exit_code == 0
+    assert not target.exists()  # nothing else was in it
+
+    gone = _invoke("skill", "uninstall", "--dir", str(tmp_path), "--json")
+    assert gone.exit_code == 3, gone.output
+    assert json.loads(gone.stdout)["error"]["code"] == "not_found"
+
+
+def test_the_docs_copy_of_the_reference_is_current() -> None:
+    copy = Path(__file__).parents[1] / skill.DOCS_COPY
+    current = copy.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert (
+        current == skill.build_reference()
+    ), f"{skill.DOCS_COPY} is stale: run `uv run python -m featherfoley.skill {skill.DOCS_COPY}`"

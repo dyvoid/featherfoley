@@ -21,12 +21,13 @@ from importlib.metadata import version
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from .commands import COMMANDS, Command, CommandContext, CommandError
 from .config import Config, load_config
-from .dispatch import library_server, with_indexed_outputs
+from .dispatch import library_server, wait_for_index, with_indexed_outputs
 from .dispatch import run as dispatch_run
 from .embed_common import EmbedderProtocol
 
@@ -42,6 +43,26 @@ WRITES_FILES = frozenset({"fx_render", "fx_apply", "export"})
 INDEXES_OUTPUTS = frozenset({"fx_render", "fx_apply"})
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+#: Tool options that are not command parameters: what the CLI does around a command (`rescan
+#: --wait`) as an argument of its tool.
+TOOL_OPTIONS: dict[str, list[inspect.Parameter]] = {
+    "rescan": [
+        inspect.Parameter(
+            "wait",
+            inspect.Parameter.KEYWORD_ONLY,
+            default=False,
+            annotation=Annotated[
+                bool,
+                Field(
+                    description="Answer only when the index run has ended, with its final "
+                    "status. A large library can take many minutes: without it, check "
+                    "progress with `status`."
+                ),
+            ],
+        )
+    ]
+}
 
 INSTRUCTIONS = """FeatherFoley searches, organizes and processes the user's local sound-effects
 library. Find sounds with `search` (a description plus filters such as max_duration or
@@ -96,22 +117,27 @@ def _signature(cmd: Command[Any, Any]) -> inspect.Signature:
                 name, inspect.Parameter.KEYWORD_ONLY, default=default, annotation=annotation
             )
         )
+    params += TOOL_OPTIONS.get(cmd.name, [])
     return inspect.Signature(params, return_annotation=cmd.result)
 
 
 def _tool(cmd: Command[Any, Any], ctx: CommandContext, lock: threading.Lock) -> Callable[..., Any]:
     def call(**kwargs: Any) -> BaseModel | CallToolResult:
-        # One command at a time: they share this process's store and model.
-        with lock:
-            try:
+        wait = bool(kwargs.pop("wait", False))
+        try:
+            # One command at a time: they share this process's store and model.
+            with lock:
                 result, execution = dispatch_run(cmd.name, kwargs, ctx, None)
                 if cmd.name in INDEXES_OUTPUTS:
                     result, execution = with_indexed_outputs(result, execution, ctx)
-            except CommandError as exc:
-                # Returned, not raised: a raised ToolError reaches the client prefixed with
-                # "Error executing tool", and the error object should be the whole text.
-                text = json.dumps(exc.to_dict(), ensure_ascii=False)
-                return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+            if wait:
+                # Holds the lock per progress check only, so other tools answer meanwhile.
+                result, execution = wait_for_index(result, execution, ctx, lock)
+        except CommandError as exc:
+            # Returned, not raised: a raised ToolError reaches the client prefixed with
+            # "Error executing tool", and the error object should be the whole text.
+            text = json.dumps(exc.to_dict(), ensure_ascii=False)
+            return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
         log.info("%s: %s", cmd.name, execution)
         return result
 
@@ -155,7 +181,90 @@ def create_mcp_server(
             ),
             structured_output=True,
         )
+    _add_resources(server, ctx, lock)
+    _add_prompts(server, read_only)
     return server
+
+
+def _add_resources(server: MCPServer, ctx: CommandContext, lock: threading.Lock) -> None:
+    """Read-only documents a client can attach to a chat without a tool call."""
+
+    @server.resource(
+        "featherfoley://effects",
+        name="effects",
+        title="Effect modules",
+        description="Every effect module with its parameters (ranges, defaults, units) and "
+        "presets, and the chain format fx_render and fx_apply take.",
+        mime_type="text/markdown",
+    )
+    def effects() -> str:
+        from .skill import effects_reference
+
+        return effects_reference()
+
+    @server.resource(
+        "featherfoley://library/status",
+        name="library-status",
+        title="Library status",
+        description="The library folders and whether each is reachable, indexing progress and "
+        "file counts (the status tool's result).",
+        mime_type="application/json",
+    )
+    def library_status() -> str:
+        try:
+            with lock:
+                result, _ = dispatch_run("status", {}, ctx, None)
+        except CommandError as exc:
+            raise ResourceError(exc.message) from exc
+        return result.model_dump_json()
+
+
+def _add_prompts(server: MCPServer, read_only: bool) -> None:
+    """Ready-made requests a user can pick in a chat client; each names the tools to use."""
+
+    @server.prompt(
+        name="find_sounds",
+        title="Find sounds",
+        description="Find sounds for a description and pick a short list.",
+    )
+    def find_sounds(description: str, constraints: str = "") -> str:
+        extra = f" Constraints: {constraints}." if constraints else ""
+        return (
+            f"Find sounds in my FeatherFoley library for: {description}.{extra} Use `search` "
+            "with a few phrasings (more than one query in one call), and turn the constraints "
+            "into filters (max_duration, min_lufs, format, ...), not words in the query. I will "
+            "listen myself: give me a short list of the best 5 with filename, duration, loudness "
+            "and why each fits, and the file_ids."
+        )
+
+    @server.prompt(
+        name="find_loop",
+        title="Find a loop",
+        description="Find a sound that loops cleanly, of at least a given length.",
+    )
+    def find_loop(description: str, min_seconds: float = 5.0) -> str:
+        return (
+            f"Find a loopable sound in my FeatherFoley library for: {description}. Use `search` "
+            f"with min_loop_score 0.6 and min_duration {min_seconds}; if that finds too little, "
+            "lower min_loop_score step by step and say so. List the best 5 by loop_score with "
+            "filename, duration and file_id."
+        )
+
+    if read_only:
+        return
+
+    @server.prompt(
+        name="process_sounds",
+        title="Process sounds",
+        description="Apply effects to sounds and save the results as new files.",
+    )
+    def process_sounds(sounds: str, goal: str, destination: str) -> str:
+        return (
+            f"In FeatherFoley, process these sounds: {sounds}. Goal: {goal}. Read `fx_modules` "
+            "(or the featherfoley://effects resource) to choose modules and values, show me "
+            "the chain you plan before running it, then run `fx_apply` with the chain inline and "
+            f"destination {destination}. Report which files were written and any that failed."
+        )
 
 
 def run_mcp_server(

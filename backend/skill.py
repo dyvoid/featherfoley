@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 import typer.main
@@ -44,6 +45,9 @@ AGENT_SKILL_DIRS: dict[str, str] = {
 }
 
 #: Options every command takes the same way; the reference describes them once.
+#: The repository's copy of the reference; a test fails when it no longer matches the code.
+DOCS_COPY = "docs/cli-reference.md"
+
 COMMON_OPTIONS = frozenset({"as_json", "server", "config_file"})
 
 
@@ -101,6 +105,32 @@ def install(
         files=[str(target / n) for n in files],
         updated=updated,
     )
+
+
+class SkillUninstallResult(BaseModel):
+    path: str
+    removed: list[str]
+    kept: list[str]
+
+
+def uninstall(
+    agent: str | None, project: bool = False, base: Path | None = None
+) -> SkillUninstallResult:
+    """Remove the skill's two files, and its folder when nothing else is left in it. Files the
+    user put there are kept, and so is the folder holding them."""
+    target = skill_dir(agent, project, base)
+    ours = [target / n for n in (SKILL_FILE, REFERENCE_FILE) if (target / n).is_file()]
+    if not ours:
+        raise CommandError("not_found", f"No FeatherFoley skill in {target}.")
+    try:
+        for f in ours:
+            f.unlink()
+        kept = sorted(str(p) for p in target.iterdir())
+        if not kept:
+            target.rmdir()
+    except OSError as exc:
+        raise CommandError("failed", f"Could not remove the skill from {target}: {exc}") from exc
+    return SkillUninstallResult(path=str(target), removed=[str(f) for f in ours], kept=kept)
 
 
 # --- Reference ----------------------------------------------------------------------------------
@@ -234,6 +264,11 @@ def _fx_param_rows(props: dict[str, Any]) -> Iterator[str]:
         )
 
 
+def effects_reference() -> str:
+    """The effect modules part of the reference, on its own (an MCP resource)."""
+    return "\n".join(_fx_section()).rstrip() + "\n"
+
+
 def _fx_section() -> Iterator[str]:
     from .commands_fx import _chain_file_schema
     from .fx.modules import describe_registry
@@ -279,9 +314,11 @@ def build_reference() -> str:
     lines: list[str] = [
         "# FeatherFoley command reference",
         "",
-        "Generated from the installed FeatherFoley by `featherfoley skill install`; reinstall "
-        "the skill after updating FeatherFoley. SKILL.md has the workflows; this file has every "
-        "command, option, result field and effect module.",
+        "Generated from the code: `featherfoley skill install` writes it next to SKILL.md for "
+        "the installed version (reinstall after updating), and `docs/cli-reference.md` is the "
+        f"repository's copy (`python -m featherfoley.skill {DOCS_COPY}` regenerates it). "
+        "SKILL.md has the workflows; this file has every command, option, result field and "
+        "effect module.",
         "",
         "## Output contract",
         "",
@@ -332,7 +369,16 @@ def build_reference() -> str:
             for p in rows:
                 default = ""
                 if isinstance(p, TyperOption) and not p.is_flag and p.default not in (None, ()):
-                    shown = json.dumps(p.default) if p.default == "" else str(p.default)
+                    shown = (
+                        json.dumps(p.default)
+                        if p.default == ""
+                        # The same on every machine: the docs copy is compared with it.
+                        else (
+                            PurePath(p.default).as_posix()
+                            if isinstance(p.default, PurePath)
+                            else str(p.default)
+                        )
+                    )
                     default = f" Default: `{shown}`."
                 lines.append(
                     f"| {_option_label(p)} | {_help_line(getattr(p, 'help', None))}{default} |"
@@ -342,3 +388,17 @@ def build_reference() -> str:
     lines += list(_model_tables(results))
     lines += list(_fx_section())
     return "\n".join(lines).rstrip() + "\n"
+
+
+def main(argv: list[str]) -> int:
+    """`python -m featherfoley.skill PATH`: write the reference to PATH (UTF-8, LF), the way
+    the repository's copy is regenerated."""
+    if len(argv) != 1:
+        print(f"usage: python -m featherfoley.skill {DOCS_COPY}", file=sys.stderr)
+        return 2
+    Path(argv[0]).write_text(build_reference(), encoding="utf-8", newline="\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

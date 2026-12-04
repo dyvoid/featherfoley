@@ -56,7 +56,7 @@ from .commands import (
 from .commands_fx import FxApplyResult, FxModulesResult, FxRenderResult
 from .config import Config, load_config
 from .dispatch import run as _run
-from .dispatch import with_indexed_outputs
+from .dispatch import wait_for_index, with_indexed_outputs
 from .search_types import SearchMode
 
 app = typer.Typer(
@@ -874,28 +874,6 @@ def cmd_status(
     _execute("status", {}, as_json, config_file, _render_status, server=server)
 
 
-#: How often `rescan --wait` asks the server for progress.
-RESCAN_POLL_S = 2.0
-
-
-def _wait_for_index(result: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
-    """Follow a background index run on the server until it ends, progress to stderr."""
-    import time
-
-    last = ""
-    while result.indexing.state == "running":
-        ix = result.indexing
-        line = f"[{ix.indexed_ok + ix.errors}/{ix.to_index}] {ix.files_per_min:.1f} files/min"
-        if line != last:
-            _log(line)
-            last = line
-        time.sleep(RESCAN_POLL_S)
-        result, execution = _run("status", {}, ctx, True)
-    if result.indexing.state == "error":
-        raise CommandError("failed", f"The index run failed: {result.indexing.error}")
-    return result, execution
-
-
 @app.command("rescan")
 @_runs("rescan")
 def cmd_rescan(
@@ -916,7 +894,7 @@ def cmd_rescan(
         config_file,
         _render_status,
         server=None,
-        then=_wait_for_index if wait else None,
+        then=wait_for_index if wait else None,
     )
 
 
@@ -1180,16 +1158,11 @@ def cmd_skill_install(
 ) -> None:
     """Write SKILL.md and a command reference generated from this version. Installing again
     updates both; run it after updating FeatherFoley."""
-    from .skill import AGENT_SKILL_DIRS, install
+    from .skill import install
 
     json_mode = _json_mode(as_json)
     try:
-        if agent is not None and agent not in AGENT_SKILL_DIRS:
-            raise CommandError(
-                "usage", f"Unknown agent '{agent}': use {', '.join(AGENT_SKILL_DIRS)}, or --dir."
-            )
-        if agent is not None and base is not None:
-            raise CommandError("usage", "Give an agent or --dir, not both.")
+        _check_skill_target(agent, base)
         res = install(agent, project, Path(os.path.abspath(base)) if base else None)
     except CommandError as exc:
         _emit_error(exc, json_mode)
@@ -1199,6 +1172,49 @@ def cmd_skill_install(
     else:
         verb = "Updated" if res.updated else "Installed"
         console.print(f"[bold green]{verb}[/bold green] the skill in {escape(res.path)}")
+
+
+@skill_app.command("uninstall")
+def cmd_skill_uninstall(
+    agent: Annotated[
+        str | None,
+        typer.Argument(help="The agent it was installed for.", show_default=False),
+    ] = None,
+    project: Annotated[
+        bool, typer.Option("--project", help="Remove it from this folder's project.")
+    ] = False,
+    base: Annotated[
+        Path | None, typer.Option("--dir", help="Remove DIR/featherfoley instead.")
+    ] = None,
+    as_json: JsonFlag = None,
+) -> None:
+    """Remove the skill (its two files; anything else you put in its folder stays)."""
+    from .skill import uninstall
+
+    json_mode = _json_mode(as_json)
+    try:
+        _check_skill_target(agent, base)
+        res = uninstall(agent, project, Path(os.path.abspath(base)) if base else None)
+    except CommandError as exc:
+        _emit_error(exc, json_mode)
+        raise typer.Exit(code=exc.exit_code) from exc
+    if json_mode:
+        _write_json(res.model_dump(mode="json"))
+    else:
+        console.print(f"[bold green]Removed[/bold green] the skill from {escape(res.path)}")
+        for k in res.kept:
+            console.print(f"  Kept {escape(k)}", highlight=False)
+
+
+def _check_skill_target(agent: str | None, base: Path | None) -> None:
+    from .skill import AGENT_SKILL_DIRS
+
+    if agent is not None and agent not in AGENT_SKILL_DIRS:
+        raise CommandError(
+            "usage", f"Unknown agent '{agent}': use {', '.join(AGENT_SKILL_DIRS)}, or --dir."
+        )
+    if agent is not None and base is not None:
+        raise CommandError("usage", "Give an agent or --dir, not both.")
 
 
 @skill_app.command("show")

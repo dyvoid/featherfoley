@@ -134,3 +134,39 @@ async def test_reads_and_writes_go_through_the_running_server(
     # The server made the change: a fresh in-process read sees it.
     async with Client(_mcp(library)) as client:
         assert (await _call(client, "detail", {"sound": wind}))["note"] == "via mcp"
+
+
+async def test_resources_and_prompts(library: dict[str, Any]) -> None:
+    async with Client(_mcp(library)) as client:
+        uris = {str(r.uri) for r in (await client.list_resources()).resources}
+        assert uris == {"featherfoley://effects", "featherfoley://library/status"}
+        effects = (await client.read_resource("featherfoley://effects")).contents[0].text
+        assert "### `normalize`" in effects and "peak_dbfs" in effects
+        status = json.loads(
+            (await client.read_resource("featherfoley://library/status")).contents[0].text
+        )
+        assert status["files"]["ok_files"] == 2
+
+        prompts = {p.name for p in (await client.list_prompts()).prompts}
+        assert prompts == {"find_sounds", "find_loop", "process_sounds"}
+        got = await client.get_prompt("find_sounds", {"description": "rain", "constraints": "1 s"})
+        text = got.messages[0].content.text
+        assert "rain" in text and "`search`" in text
+
+    async with Client(_mcp(library, read_only=True)) as client:
+        prompts = {p.name for p in (await client.list_prompts()).prompts}
+        assert "process_sounds" not in prompts
+
+
+async def test_rescan_can_wait_for_the_run(
+    library: dict[str, Any], server: FakeEmbedder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from featherfoley import dispatch
+
+    monkeypatch.setattr(dispatch, "RESCAN_POLL_S", 0.05)
+    async with Client(_mcp(library)) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert "wait" in tools["rescan"].input_schema["properties"]
+        done = await _call(client, "rescan", {"reindex": True, "wait": True})
+    assert done["indexing"]["state"] == "idle"
+    assert done["files"]["ok_files"] == 2

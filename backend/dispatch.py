@@ -6,6 +6,9 @@ adapter. Progress and the reason for a fallback go to `ctx.log`, never into a re
 
 from __future__ import annotations
 
+import threading
+import time
+from contextlib import nullcontext
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -18,6 +21,8 @@ from .server_client import ServerUnavailable, call_server, probe_server, server_
 #: Files per `index_files` request when fx outputs are indexed (CPU CLAP: about 1 s each), so
 #: each request to a server answers well within its timeout.
 INDEX_CHUNK = 25
+#: How often a wait for a background index run asks the server for progress.
+RESCAN_POLL_S = 2.0
 
 
 def run(
@@ -154,3 +159,23 @@ def with_indexed_outputs(result: Any, execution: str, ctx: CommandContext) -> tu
     files = [result.file] if hasattr(result, "file") else result.files
     done = index_outputs([f.target for f in files if f.target], ctx)
     return result.model_copy(update={"indexed": done[0] if done else None}), execution
+
+
+def wait_for_index(
+    result: Any, execution: str, ctx: CommandContext, lock: threading.Lock | None = None
+) -> tuple[Any, str]:
+    """Follow a background index run on the server until it ends, progress to `ctx.log`.
+    `lock`, when given, is held only for each progress request, not for the whole wait."""
+    last = ""
+    while result.indexing.state == "running":
+        ix = result.indexing
+        line = f"[{ix.indexed_ok + ix.errors}/{ix.to_index}] {ix.files_per_min:.1f} files/min"
+        if line != last:
+            ctx.log(line)
+            last = line
+        time.sleep(RESCAN_POLL_S)
+        with lock or nullcontext():
+            result, execution = run("status", {}, ctx, True)
+    if result.indexing.state == "error":
+        raise CommandError("failed", f"The index run failed: {result.indexing.error}")
+    return result, execution
