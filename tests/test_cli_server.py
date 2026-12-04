@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-from featherfoley import cli
+from featherfoley import cli, dispatch
 from featherfoley.api import create_app
 from featherfoley.commands import COMMANDS, CommandContext, CommandError
 from featherfoley.config import load_config
@@ -219,13 +219,13 @@ def test_command_endpoint_refuses_lan_clients_and_unknown_commands(
 def sent(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """The params the CLI sends to the server."""
     calls: list[dict[str, Any]] = []
-    real = cli.call_server
+    real = dispatch.call_server
 
     def spy(url: str, name: str, params: dict[str, Any]) -> dict[str, Any]:
         calls.append(params)
         return real(url, name, params)
 
-    monkeypatch.setattr(cli, "call_server", spy)
+    monkeypatch.setattr(dispatch, "call_server", spy)
     return calls
 
 
@@ -256,7 +256,7 @@ def test_relative_paths_reach_the_server_absolute(
 def test_an_answer_of_another_version_falls_back(
     run: Any, server: FakeEmbedder, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cli, "call_server", lambda url, name, params: {"renamed": 1})
+    monkeypatch.setattr(dispatch, "call_server", lambda url, name, params: {"renamed": 1})
     res = run("stats")
     assert res.exit_code == 0, res.output
     assert json.loads(res.stdout)["execution"] == "in-process"

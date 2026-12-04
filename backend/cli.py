@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, TypeVar
 
 import typer
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
@@ -36,7 +36,6 @@ from .commands import (
     COMMANDS,
     EXIT_CODES,
     BrowseResult,
-    Command,
     CommandContext,
     CommandError,
     CompactHit,
@@ -53,12 +52,12 @@ from .commands import (
     StatsResult,
     StatusResult,
     UserDataResult,
-    run_command,
 )
-from .commands_fx import FxApplyResult, FxModulesResult, FxRenderResult, IndexFilesResult
+from .commands_fx import FxApplyResult, FxModulesResult, FxRenderResult
 from .config import Config, load_config
+from .dispatch import run as _run
+from .dispatch import with_indexed_outputs
 from .search_types import SearchMode
-from .server_client import ServerUnavailable, call_server, probe_server, server_url
 
 app = typer.Typer(
     name="featherfoley",
@@ -130,107 +129,6 @@ def _context(config_file: Path | None) -> CommandContext:
     except Exception as exc:  # noqa: BLE001 - TOML and validation errors alike
         raise CommandError("invalid_argument", f"Could not load the config: {exc}") from exc
     return CommandContext(config=cfg, log=_log)
-
-
-#: Commands that may need the search model (a text query, or an audio file to compare).
-MODEL_COMMANDS = frozenset({"search", "similar"})
-
-
-def _run(name: str, params: dict[str, Any], ctx: CommandContext, server: bool | None) -> Any:
-    """Run on a running local server when the command allows it, else in this process.
-    `server`: None tries the server first, True requires it, False never uses it.
-    Library writes follow their own rule (`_run_write`)."""
-    cmd = COMMANDS[name]
-    if cmd.writes:
-        return _run_write(cmd, params, ctx, server)
-    if cmd.server and server is not False:
-        try:
-            url, model_state = probe_server(ctx.config, check_model=cmd.uses_model)
-            if cmd.uses_model and model_state not in (None, "ready"):
-                _log("The server's search model is not loaded yet; it loads now if needed.")
-            payload = call_server(url, name, params)
-        except ServerUnavailable as exc:
-            if server:
-                raise CommandError("backend_unavailable", f"Server required, but {exc}.") from exc
-            if exc.kind != "none":
-                _log(f"Running in-process: {exc}.")
-        else:
-            _log(f"Answered by the server at {url}.")
-            try:
-                return cmd.result.model_validate(payload), "server"
-            except ValidationError as exc:
-                # A server from another version of the app, with a different result shape.
-                reason = "the server's answer does not match this version of the CLI"
-                if server:
-                    raise CommandError(
-                        "backend_unavailable", f"Server required, but {reason}."
-                    ) from exc
-                _log(f"Running in-process: {reason}.")
-    elif server:
-        raise CommandError("usage", f"'{name}' always runs in-process.")
-    return run_command(name, ctx, params), "in-process"
-
-
-def _library_server(config: Config) -> str | None:
-    """The URL of the server that serves this library (whatever its model), or None when none
-    does. A server that answers but cannot take commands may serve it: that is an error, since
-    writing next to it could conflict with its own writes."""
-    try:
-        return probe_server(config, check_model=False).url
-    except ServerUnavailable as exc:
-        if exc.kind != "unusable":
-            return None
-        raise CommandError(
-            "backend_unavailable",
-            f"Cannot change the library: {exc}. Library changes go through the server serving "
-            "it, so they cannot conflict with its own writes; restart the server, or stop it.",
-        ) from exc
-
-
-def _run_write(
-    cmd: Command[Any, Any], params: dict[str, Any], ctx: CommandContext, server: bool | None
-) -> Any:
-    """A library has one writer: the server serving it when one runs (its store lock orders the
-    CLI's writes with its background indexer and the web UI), else this process."""
-    if server and not cmd.server:
-        raise CommandError("usage", f"'{cmd.name}' always runs in-process.")
-    url = _library_server(ctx.config)
-    if url is None:
-        if server:
-            raise CommandError(
-                "backend_unavailable",
-                f"Server required, but none serves this library at {server_url(ctx.config)}.",
-            )
-        return run_command(cmd.name, ctx, params), "in-process"
-    if not cmd.server:
-        raise CommandError(
-            "failed",
-            f"The server at {url} serves this library, and '{cmd.name}' here would write the "
-            "index next to it. Index on the server with `featherfoley rescan`, or stop it first.",
-        )
-    if server is False:
-        raise CommandError(
-            "usage",
-            f"The server at {url} serves this library, so changes to it go through the server. "
-            "Leave out --in-process, or stop the server.",
-        )
-    try:
-        payload = call_server(url, cmd.name, params)
-    except ServerUnavailable as exc:
-        raise CommandError(
-            "backend_unavailable",
-            f"The server did not confirm the change: {exc}. It may have been made; check with "
-            "`featherfoley status` or `featherfoley detail`.",
-        ) from exc
-    _log(f"Done by the server at {url}.")
-    try:
-        return cmd.result.model_validate(payload), "server"
-    except ValidationError as exc:
-        raise CommandError(
-            "backend_unavailable",
-            "The server made the change, but its answer does not match this version of the "
-            "CLI; restart the server.",
-        ) from exc
 
 
 def _execute(
@@ -1103,40 +1001,6 @@ NoIndexOpt = Annotated[
 ]
 
 
-#: Files per `index_files` request when the CLI indexes fx outputs (CPU CLAP: about 1 s each).
-INDEX_CHUNK = 25
-
-
-def _index_outputs(targets: list[str], ctx: CommandContext) -> tuple[Any, str] | None:
-    """Index files written into the library, through the server serving it when one runs."""
-    if not targets:
-        return None
-    files: list[Any] = []
-    execution = "in-process"
-    # In chunks, so each request to a server answers well within its timeout.
-    for i in range(0, len(targets), INDEX_CHUNK):
-        try:
-            part, execution = _run(
-                "index_files", {"paths": targets[i : i + INDEX_CHUNK]}, ctx, None
-            )
-        except CommandError as exc:
-            # The files are written; only indexing is missing, so this is not the command's error.
-            _log(
-                f"Written, but {len(targets) - i} file(s) not indexed: {exc.message} "
-                "`featherfoley rescan` indexes them later."
-            )
-            break
-        files += part.files
-        _log(f"Indexed {len(files)}/{len(targets)} ({execution}).")
-    if not files:
-        return None
-    result = IndexFilesResult(count=len(files), files=files)
-    bad = [f for f in result.files if f.status != "ok"]
-    for f in bad:
-        _log(f"Not indexed: {f.path}: {f.error}")
-    return result, execution
-
-
 @fx_app.command("modules")
 @_runs("fx_modules")
 def cmd_fx_modules(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
@@ -1192,12 +1056,6 @@ def cmd_fx_render(
             f"({f.duration_s:.2f} s, {f.sample_rate} Hz)"
         )
 
-    def index(result: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
-        if no_index or not result.in_library:
-            return result, execution
-        done = _index_outputs([result.file.target], ctx)
-        return result.model_copy(update={"indexed": done[0] if done else None}), execution
-
     _execute(
         "fx_render",
         {
@@ -1212,7 +1070,7 @@ def cmd_fx_render(
         as_json,
         config_file,
         render,
-        then=index,
+        then=None if no_index else with_indexed_outputs,
     )
 
 
@@ -1253,12 +1111,6 @@ def cmd_fx_apply(
             if f.error:
                 err_console.print(f"[red]Failed:[/red] {escape(f.source)}: {escape(f.error)}")
 
-    def index(result: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
-        if no_index or not result.in_library:
-            return result, execution
-        done = _index_outputs([f.target for f in result.files if f.target], ctx)
-        return result.model_copy(update={"indexed": done[0] if done else None}), execution
-
     _execute(
         "fx_apply",
         lambda: {
@@ -1275,7 +1127,7 @@ def cmd_fx_apply(
         as_json,
         config_file,
         render,
-        then=index,
+        then=None if no_index else with_indexed_outputs,
     )
 
 
