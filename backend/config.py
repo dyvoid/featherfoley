@@ -160,18 +160,41 @@ def _deep_merge(base: dict[str, Any], updates: dict[str, Any]) -> None:
             base[key] = val
 
 
-def load_config(config_path: str | Path | None = None) -> Config:
+#: The folder FeatherFoley runs from when it is a checkout (the parent of the package folder,
+#: `backend/`): its config.toml is the one the app started from there uses.
+INSTALL_DIR = Path(__file__).resolve().parent.parent
+
+
+class ConfigNotFoundError(FileNotFoundError):
+    """No config anywhere FeatherFoley looks: using defaults would open an empty library in
+    whatever folder the caller is in and answer every search with nothing."""
+
+
+def find_config() -> Path | None:
+    """The config to use when none is given (ADR 0025): FEATHERFOLEY_CONFIG, then config.toml
+    (or config.example.toml) in the working folder, then the config.toml of the install this
+    runs from, so a command run from any folder opens the library the app there serves."""
     env_path = os.environ.get("FEATHERFOLEY_CONFIG")
-    resolved: Path | None = None
-    if config_path is not None:
-        resolved = Path(config_path)
-    elif env_path:
-        resolved = Path(env_path)
-    else:
-        for candidate in (Path("config.toml"), Path("config.example.toml")):
-            if candidate.is_file():
-                resolved = candidate
-                break
+    if env_path:
+        return Path(env_path)
+    for candidate in (Path("config.toml"), Path("config.example.toml")):
+        if candidate.is_file():
+            return candidate
+    installed = INSTALL_DIR / "config.toml"
+    return installed if installed.is_file() else None
+
+
+def load_config(config_path: str | Path | None = None, *, required: bool = False) -> Config:
+    """The config at `config_path`, or the one `find_config` finds. Without one: defaults, or
+    with `required`, `ConfigNotFoundError` (what front ends that open the user's library use)."""
+    resolved = Path(config_path) if config_path is not None else find_config()
+    if required and (resolved is None or not resolved.is_file()):
+        raise ConfigNotFoundError(
+            "No FeatherFoley config found. Start FeatherFoley once with start.bat (it creates "
+            "config.toml), pass --config PATH, or set FEATHERFOLEY_CONFIG."
+            if resolved is None
+            else f"Config file not found: {resolved}"
+        )
 
     if resolved is not None and resolved.is_file():
         with resolved.open("rb") as f:

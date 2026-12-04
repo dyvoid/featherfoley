@@ -146,6 +146,12 @@ and download the result, and those host-only controls are hidden there. There is
 
 ### Using it from an AI agent
 
+On Windows, `start.bat` puts `featherfoley` on your user PATH (and moves the entry along when the
+folder moves), so an agent can run it from any folder; open a new terminal or agent after the first
+start. With no `--config`, the command uses this folder's `config.toml`, so it reaches the same
+library and the running server ([ADR 0025](docs/adr/0025-cli-finds-the-app-it-belongs-to.md)).
+`featherfoley --help` points an agent at the skill.
+
 Install the agent skill, and the agent learns the CLI from it (task recipes plus a command
 reference generated from your installed version). Install again after updating FeatherFoley.
 

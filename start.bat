@@ -33,6 +33,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ensure-path.ps1" -Dir "%~dp0.venv\Scripts"
+
 echo [FeatherFoley] Installing and building Web UI...
 pushd web
 call npm install --no-audit --no-fund

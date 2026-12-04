@@ -54,7 +54,7 @@ from .commands import (
     UserDataResult,
 )
 from .commands_fx import FxApplyResult, FxModulesResult, FxRenderResult
-from .config import Config, load_config
+from .config import Config, ConfigNotFoundError, load_config
 from .dispatch import run as _run
 from .dispatch import wait_for_index, with_indexed_outputs
 from .search_types import SearchMode
@@ -123,11 +123,11 @@ def _log(message: str) -> None:
 
 
 def _context(config_file: Path | None) -> CommandContext:
-    # load_config falls back to defaults for a missing file; an explicit path must exist.
-    if config_file is not None and not config_file.is_file():
-        raise CommandError("not_found", f"Config file not found: {config_file}")
+    # Never defaults: they would open an empty library in whatever folder this runs in.
     try:
-        cfg: Config = load_config(config_file)
+        cfg: Config = load_config(config_file, required=True)
+    except ConfigNotFoundError as exc:
+        raise CommandError("not_found", str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - TOML and validation errors alike
         raise CommandError("invalid_argument", f"Could not load the config: {exc}") from exc
     return CommandContext(config=cfg, log=_log)
