@@ -1,0 +1,136 @@
+"""CLI6: the MCP adapter, generated from the command layer, through a real MCP client."""
+
+# ruff: noqa: F811  (test arguments named after the imported fixtures)
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from featherfoley import mcp_server
+from featherfoley.commands import COMMANDS
+from featherfoley.mcp_server import create_mcp_server, tool_names
+from featherfoley.scan import compute_file_id
+from featherfoley.search_types import MAX_K
+from mcp import Client
+
+from .conftest import FakeEmbedder
+
+# The server tests' library and server fixtures, shared: pytest finds them by name here.
+from .test_cli_server import library, server  # noqa: F401
+
+pytestmark = pytest.mark.asyncio
+
+NORMALIZE = {
+    "version": 1,
+    "modules": [{"id": "n", "type": "normalize", "version": 1, "params": {"peak_dbfs": -3}}],
+}
+
+
+def _mcp(library: dict[str, Any], **kw: Any) -> Any:
+    return create_mcp_server(config=library["cfg"], embedder=FakeEmbedder(), **kw)
+
+
+async def _call(client: Any, name: str, args: dict[str, Any]) -> Any:
+    res = await client.call_tool(name, args)
+    assert not res.is_error, res.content
+    return res.structured_content
+
+
+async def test_tools_are_the_commands(library: dict[str, Any]) -> None:
+    async with Client(_mcp(library)) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+    assert set(tools) == set(COMMANDS) - mcp_server.NOT_TOOLS
+    search = tools["search"]
+    props = search.input_schema["properties"]
+    assert props["queries"]["description"].startswith("One or more queries")
+    assert f'"maximum": {MAX_K}' in json.dumps(props["k"])  # constraints come through
+    assert search.input_schema["required"] == ["queries"]
+    assert "searches" in search.output_schema["properties"]
+    assert tools["search"].annotations.read_only_hint is True
+    assert tools["favorite"].annotations.read_only_hint is False
+    assert "Changes the user's library" in (tools["tag"].description or "")
+
+
+async def test_read_only_serves_only_tools_that_change_nothing() -> None:
+    names = set(tool_names(read_only=True))
+    assert {"search", "similar", "detail", "browse", "status", "fx_modules"} <= names
+    assert not names & {"favorite", "tag", "note", "roots_add", "rescan", "fx_apply", "export"}
+
+
+async def test_search_detail_and_user_data(library: dict[str, Any]) -> None:
+    wind = compute_file_id(library["wind"])
+    async with Client(_mcp(library)) as client:
+        found = await _call(client, "search", {"queries": ["forest wind"], "k": 5})
+        assert found["searches"][0]["results"][0]["file_id"] == wind
+        assert found["searches"][0]["results"][0]["filename"] == "forest_wind.wav"
+
+        await _call(client, "tag", {"sounds": [wind], "add": ["mcp"]})
+        await _call(client, "favorite", {"sounds": [wind]})
+        detail = await _call(client, "detail", {"sound": wind})
+        assert detail["favorite"] is True and detail["user_tags"] == ["mcp"]
+        browsed = await _call(client, "browse", {"user_tag": "mcp"})
+        assert [s["file_id"] for s in browsed["sounds"]] == [wind]
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "code"),
+    [
+        ("detail", {"sound": "0" * 24}, "not_found"),
+        ("similar", {"reference": "nope.wav"}, "not_found"),
+        ("search", {"queries": [f"q{i}" for i in range(21)]}, None),  # schema: max 20
+        ("browse", {"min_duration": 5, "max_duration": 1}, "invalid_argument"),
+    ],
+)
+async def test_errors_carry_the_real_message(
+    library: dict[str, Any], name: str, args: dict[str, Any], code: str | None
+) -> None:
+    async with Client(_mcp(library)) as client:
+        res = await client.call_tool(name, args)
+    assert res.is_error
+    text = res.content[0].text
+    if code is None:  # the SDK checks the input schema first, with its own wording
+        assert "at most 20 items" in text
+    else:
+        assert json.loads(text)["error"]["code"] == code
+
+
+async def test_fx_with_an_inline_chain_indexes_outputs_in_the_library(
+    library: dict[str, Any], tmp_path: Path
+) -> None:
+    out = library["root"] / "Processed" / "wind_norm.flac"
+    out.parent.mkdir()
+    async with Client(_mcp(library)) as client:
+        res = await _call(
+            client,
+            "fx_render",
+            {"chain": NORMALIZE, "sound": compute_file_id(library["wind"]), "output": str(out)},
+        )
+        assert out.is_file()
+        assert res["in_library"] is True and res["indexed"]["files"][0]["status"] == "ok"
+        new_id = res["indexed"]["files"][0]["file_id"]
+        assert (await _call(client, "detail", {"sound": new_id}))["filename"] == out.name
+
+        outside = await _call(
+            client,
+            "fx_apply",
+            {"chain": NORMALIZE, "sounds": [str(library["wind"])], "destination": str(tmp_path)},
+        )
+        assert outside["count"] == 1 and outside["indexed"] is None
+
+
+async def test_reads_and_writes_go_through_the_running_server(
+    library: dict[str, Any], server: FakeEmbedder
+) -> None:
+    wind = compute_file_id(library["wind"])
+    local = FakeEmbedder()
+    mcp = create_mcp_server(config=library["cfg"], embedder=local)
+    async with Client(mcp) as client:
+        await _call(client, "search", {"queries": ["forest"]})
+        await _call(client, "note", {"sound": wind, "note": "via mcp"})
+    assert server.text_calls and not local.text_calls
+    # The server made the change: a fresh in-process read sees it.
+    async with Client(_mcp(library)) as client:
+        assert (await _call(client, "detail", {"sound": wind}))["note"] == "via mcp"

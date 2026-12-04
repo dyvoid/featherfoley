@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,6 @@ from featherfoley.config import Config, LibraryConfig, PathsConfig
 from featherfoley.embed import ClapEmbedder
 from featherfoley.ffmpeg import bundled_ffmpeg
 from featherfoley.indexer import run_indexer
-from featherfoley.mcp_server import create_mcp_server
 from featherfoley.scan import compute_file_id
 from featherfoley.store import SfxStore
 
@@ -469,59 +467,6 @@ def test_library_save_without_library_source(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
     assert _post_library_save(client, tmp_path, folder=str(outside), name="x").status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_mcp_server_tools(tmp_path: Path) -> None:
-    lib_root = tmp_path / "sfx"
-    data_dir = tmp_path / "data"
-    wav1 = write_sine_wav(
-        lib_root / "Ambience" / "forest_wind_trees.wav", freq_hz=300.0, duration_s=2.0
-    )
-
-    cfg = Config(
-        library=LibraryConfig(roots=[str(lib_root)]),
-        paths=PathsConfig(data_dir=str(data_dir)),
-    )
-    store = SfxStore(cfg.db_dir)
-    embedder = FakeEmbedder(embedding_dim=16)
-    run_indexer(config=cfg, store=store, embedder=embedder)
-
-    mcp = create_mcp_server(config=cfg, store=store, embedder=embedder)
-    tools = await mcp.list_tools()
-    tool_names = {t.name for t in tools}
-    assert {
-        "search_sounds",
-        "batch_search",
-        "find_similar",
-        "get_sound",
-        "library_stats",
-    } <= tool_names
-
-    res_stats = await mcp.call_tool("library_stats", {})
-    stats_content = getattr(res_stats, "content", res_stats)
-    stats_txt = stats_content[0].text
-    assert "ok_files" in stats_txt
-
-    res_search = await mcp.call_tool("search_sounds", {"query": "forest wind", "k": 5})
-    search_content = getattr(res_search, "content", res_search)
-    search_txt = search_content[0].text
-    parsed = json.loads(search_txt)
-    assert parsed["count"] == 1
-    assert parsed["results"][0]["file_id"] == compute_file_id(wav1)
-
-    res_batch = await mcp.call_tool("batch_search", {"queries": ["forest", "wind"], "k": 3})
-    batch_content = getattr(res_batch, "content", res_batch)
-    batch_parsed = json.loads(batch_content[0].text)
-    assert len(batch_parsed["batches"]) == 2
-
-    with pytest.raises(Exception, match="Error executing tool batch_search"):
-        await mcp.call_tool("batch_search", {"queries": [f"q{i}" for i in range(21)]})
-
-    res_get = await mcp.call_tool("get_sound", {"file_id": compute_file_id(wav1)})
-    get_content = getattr(res_get, "content", res_get)
-    get_parsed = json.loads(get_content[0].text)
-    assert get_parsed["filename"] == "forest_wind_trees.wav"
 
 
 @pytest.mark.skipif(

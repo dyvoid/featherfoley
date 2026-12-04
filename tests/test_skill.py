@@ -14,7 +14,7 @@ from featherfoley.fx.modules import describe_registry
 from typer.testing import CliRunner
 
 #: CLI commands that run nothing from the command layer.
-CLI_ONLY = {"serve", "skill install", "skill show"}
+CLI_ONLY = {"serve", "mcp", "skill install", "skill show"}
 
 
 def _invoke(*args: str) -> Any:

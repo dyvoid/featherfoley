@@ -519,14 +519,6 @@ def cmd_eval(
 def cmd_serve(
     host: Annotated[str | None, typer.Option("--host", help="Bind host.")] = None,
     port: Annotated[int | None, typer.Option("--port", help="Bind port.")] = None,
-    mcp_only: Annotated[
-        bool,
-        typer.Option("--mcp", help="Run the MCP server instead of the HTTP API."),
-    ] = False,
-    mcp_transport: Annotated[
-        Literal["stdio", "sse", "streamable-http"],
-        typer.Option("--mcp-transport", help="MCP transport when --mcp is set."),
-    ] = "stdio",
     config_file: ConfigFile = None,
     open_browser: Annotated[
         bool,
@@ -536,11 +528,10 @@ def cmd_serve(
         ),
     ] = False,
 ) -> None:
-    """Start the web server and UI (or the MCP server with --mcp)."""
+    """Start the web server and UI (`featherfoley mcp` is the MCP server)."""
     import uvicorn
 
     from .api import create_app
-    from .mcp_server import run_mcp_server
 
     try:
         cfg = _context(config_file).config
@@ -556,10 +547,6 @@ def cmd_serve(
             "changes from the CLI will be written next to it instead of through it."
         )
 
-    if mcp_only:
-        run_mcp_server(transport=mcp_transport, host=bind_host, port=bind_port, config=cfg)
-        return
-
     if open_browser:
         _open_browser_when_ready(bind_host, bind_port)
 
@@ -571,6 +558,37 @@ def cmd_serve(
         f"[bold green]Starting FeatherFoley server on http://{bind_host}:{bind_port}[/bold green]"
     )
     uvicorn.run(fastapi_app, host=bind_host, port=bind_port, log_level="info")
+
+
+@app.command("mcp")
+def cmd_mcp(
+    transport: Annotated[
+        Literal["stdio", "streamable-http"],
+        typer.Option(
+            "--transport", "-t", help="stdio for a local client; streamable-http to serve."
+        ),
+    ] = "stdio",
+    host: Annotated[
+        str,
+        typer.Option(
+            "--host",
+            help="HTTP bind host. Beyond this machine (e.g. 0.0.0.0) only tools that change "
+            "nothing are served.",
+        ),
+    ] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port", help="HTTP port.")] = 8766,
+    config_file: ConfigFile = None,
+) -> None:
+    """Serve the commands as MCP tools, for agents that cannot run shell commands. Searches and
+    library changes go through a running `featherfoley serve` when there is one."""
+    from .mcp_server import run_mcp_server
+
+    try:
+        cfg = _context(config_file).config
+    except CommandError as exc:
+        _emit_error(exc, json_mode=False)
+        raise typer.Exit(code=exc.exit_code) from exc
+    run_mcp_server(transport=transport, host=host, port=port, config=cfg)
 
 
 # --- Library commands (CLI3) --------------------------------------------------------------------
