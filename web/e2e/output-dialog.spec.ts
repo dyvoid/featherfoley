@@ -119,6 +119,18 @@ test("the chosen format is remembered for the next dialog", async ({ app }) => {
   await expect(saveDialog(app).getByLabel("Filename")).toHaveValue(/\.ogg$/);
 });
 
+test.describe("format list not loaded", () => {
+  test.use({ apiOptions: { formatsFailures: 1 } });
+
+  test("a failed load is reported, and Download loads it again and opens", async ({ app, api }) => {
+    await openStudio(app);
+    await expect(app.getByRole("alert")).toContainText("Could not load the output formats");
+    await downloadButton(app).click();
+    await expect(downloadDialog(app)).toBeVisible();
+    expect(api.callsTo("GET /api/output-formats")).toHaveLength(2);
+  });
+});
+
 test.describe("slow encode", () => {
   test.use({ apiOptions: { saveDelayMs: 1200 } });
 
