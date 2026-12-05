@@ -213,10 +213,23 @@ def _resample_loop(src: str | Path, dst: str, rate: int, ffmpeg_bin: str, timeou
         start = pad * rate // in_rate
         length = round(frames * rate / in_rate)
         sf.write(dst, resampled[start : start + length], rate, subtype="FLOAT", format="RF64")
+    except TranscodeError:
+        raise
+    except Exception as exc:
+        raise TranscodeError(f"Loop resample failed: {exc}") from exc
     finally:
         for leftover in (tmp_in, tmp_out):
             with suppress(OSError):
                 os.unlink(leftover)
+
+
+def _supported_rate(fmt: str, rate: int) -> int:
+    """`rate` if the format takes it, else the format's nearest rate at or above it (else its
+    highest), so a loop's forced rate change is made here, circularly, not by the encoder."""
+    rates = FORMAT_SAMPLE_RATES.get(fmt)
+    if rates is None or rate in rates:
+        return rate
+    return min((r for r in rates if r >= rate), default=max(rates))
 
 
 def transcode_file(
@@ -235,13 +248,17 @@ def transcode_file(
     circularly, so its seam stays clean."""
     if markers and spec.format != "wav":
         raise ValueError("Markers can only be written into WAV")
-    if source is not None and source.loop and spec.sample_rate:
-        in_rate = int(sf.info(to_os_path(src)).samplerate)
-        if in_rate != spec.sample_rate:
+    if source is not None and source.loop:
+        try:
+            in_rate = int(sf.info(to_os_path(src)).samplerate)
+        except Exception as exc:
+            raise TranscodeError(f"Could not read the audio to encode: {exc}") from exc
+        out_rate = spec.sample_rate or _supported_rate(spec.format, in_rate)
+        if in_rate != out_rate:
             tmp = f"{to_os_path(dst)}.{os.getpid()}.loop.tmp"
             try:
-                _resample_loop(src, tmp, spec.sample_rate, ffmpeg_bin, timeout_s)
-                ratio = spec.sample_rate / in_rate
+                _resample_loop(src, tmp, out_rate, ffmpeg_bin, timeout_s)
+                ratio = out_rate / in_rate
                 scaled = [Marker(round(m.at * ratio), m.label) for m in markers or []]
                 transcode_file(
                     tmp,
