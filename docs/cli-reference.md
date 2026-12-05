@@ -291,6 +291,14 @@ Every effect module, its parameters (range, default, unit) and the chain file fo
 
 Runs `fx_modules` (always runs here). JSON result: `FxModulesResult`.
 
+### `fx formats`
+
+`featherfoley fx formats [OPTIONS]`
+
+Output formats with their bit depths, bitrates and sample rates (`render`, `apply`).
+
+Runs `output_formats` (always runs here). JSON result: `OutputFormatsResult`.
+
 ### `fx render`
 
 `featherfoley fx render CHAIN SOUND [OPTIONS]`
@@ -601,6 +609,22 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `roots` (list of string)
 - `formats` (map of integer)
 - `favorites_count` (integer)
+
+`OutputFormat`
+
+- `format` (string): The value for `format`.
+- `label` (string)
+- `extension` (string)
+- `lossless` (boolean): Takes a bit depth; otherwise a bitrate.
+- `bit_depths` (list of integer): Allowed `bit_depth` values; 32 is float.
+- `bitrates_kbps` (list of integer): Allowed `bitrate_kbps` values.
+- `sample_rates` (list of integer): Allowed `sample_rate` values in Hz.
+
+`OutputFormatsResult`
+
+- `formats` (list of OutputFormat)
+- `default_bit_depth` (integer)
+- `default_bitrate_kbps` (integer)
 
 `PathEntry`
 

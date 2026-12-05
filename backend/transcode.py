@@ -8,11 +8,15 @@ here (ADR 0026), so the Studio, the CLI and MCP all get the same output.
 from __future__ import annotations
 
 import logging
+import math
+import os
 import subprocess
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 import soundfile as sf
 
 from .export_metadata import Carried, Marker, SourceLink, marker_chunks, plan, smpl_chunk
@@ -37,6 +41,18 @@ MEDIA_TYPES: dict[str, str] = {
     "ogg": "audio/ogg",
     "opus": "audio/ogg",
 }
+
+#: How each format is named to users.
+LABELS: dict[str, str] = {
+    "wav": "WAV",
+    "flac": "FLAC",
+    "mp3": "MP3",
+    "ogg": "OGG",
+    "opus": "Opus",
+}
+
+DEFAULT_BIT_DEPTH = 24
+DEFAULT_BITRATE_KBPS = 192
 
 BIT_DEPTHS: dict[str, tuple[int, ...]] = {
     "wav": (16, 24, 32),
@@ -118,11 +134,11 @@ def parse_spec(
         if sample_rate not in rates:
             raise ValueError(f"{f.upper()} supports sample rates {rates} Hz, got {sample_rate}")
     if f in BIT_DEPTHS:
-        depth = bit_depth if bit_depth is not None else 24
+        depth = bit_depth if bit_depth is not None else DEFAULT_BIT_DEPTH
         if depth not in BIT_DEPTHS[f]:
             raise ValueError(f"{f.upper()} supports bit depth {BIT_DEPTHS[f]}, got {depth}")
         return EncodeSpec(format=f, bit_depth=depth, sample_rate=sample_rate)  # type: ignore[arg-type]
-    rate = bitrate_kbps if bitrate_kbps is not None else 192
+    rate = bitrate_kbps if bitrate_kbps is not None else DEFAULT_BITRATE_KBPS
     if rate not in BITRATES[f]:
         raise ValueError(f"{f.upper()} supports bitrates {BITRATES[f]} kbps, got {rate}")
     return EncodeSpec(format=f, bitrate_kbps=rate, sample_rate=sample_rate)  # type: ignore[arg-type]
@@ -165,6 +181,44 @@ def _resample_args(spec: EncodeSpec, dither: DitherMode) -> list[str]:
     return ["-af", "aresample=" + ":".join(opts)] if opts else []
 
 
+#: Wrapped audio added on both sides of a loop before resampling: far longer than the
+#: resampler's filter, so neither end of the loop sees an edge.
+_LOOP_PAD_FRAMES = 8192
+
+
+def _resample_loop(src: str | Path, dst: str, rate: int, ffmpeg_bin: str, timeout_s: float) -> None:
+    """Resample the loop at `src` to `rate` as a circular signal: padded on both sides with its
+    own other end, resampled, then cut back to the nearest whole number of frames. Writes 32-bit
+    float to `dst`."""
+    audio, in_rate = sf.read(to_os_path(src), dtype="float32", always_2d=True)
+    frames = audio.shape[0]
+    # A pad that maps to whole output frames, so the cut lands exactly on the loop's start.
+    step = in_rate // math.gcd(in_rate, rate)
+    pad = step * math.ceil(_LOOP_PAD_FRAMES / step)
+    padded = np.pad(audio, ((pad, pad), (0, 0)), mode="wrap")
+    tmp_in = f"{dst}.in"
+    tmp_out = f"{dst}.out"
+    try:
+        sf.write(tmp_in, padded, in_rate, subtype="FLOAT", format="RF64")
+        cmd = [
+            resolve_ffmpeg(ffmpeg_bin),
+            *("-nostdin", "-v", "error", "-y", "-i", tmp_in),
+            *("-af", f"aresample=osr={rate}", "-c:a", "pcm_f32le", "-f", "wav", tmp_out),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout_s, check=False)
+        if proc.returncode != 0:
+            err = proc.stderr.decode("utf-8", errors="replace").strip()
+            raise TranscodeError(f"ffmpeg exited with {proc.returncode}: {err}")
+        resampled, _ = sf.read(tmp_out, dtype="float32", always_2d=True)
+        start = pad * rate // in_rate
+        length = round(frames * rate / in_rate)
+        sf.write(dst, resampled[start : start + length], rate, subtype="FLOAT", format="RF64")
+    finally:
+        for leftover in (tmp_in, tmp_out):
+            with suppress(OSError):
+                os.unlink(leftover)
+
+
 def transcode_file(
     src: str | Path,
     dst: str | Path,
@@ -177,9 +231,32 @@ def transcode_file(
 ) -> None:
     """Encode the WAV at `src` into `dst` (overwritten) per `spec`; a 16-bit target is dithered.
     With `source`, the source's metadata is carried over and a loop gets its loop points
-    (ADR 0027). `markers` (WAV only) become cue points."""
+    (ADR 0027). `markers` (WAV only) become cue points. A loop changing rate is resampled
+    circularly, so its seam stays clean."""
     if markers and spec.format != "wav":
         raise ValueError("Markers can only be written into WAV")
+    if source is not None and source.loop and spec.sample_rate:
+        in_rate = int(sf.info(to_os_path(src)).samplerate)
+        if in_rate != spec.sample_rate:
+            tmp = f"{to_os_path(dst)}.{os.getpid()}.loop.tmp"
+            try:
+                _resample_loop(src, tmp, spec.sample_rate, ffmpeg_bin, timeout_s)
+                ratio = spec.sample_rate / in_rate
+                scaled = [Marker(round(m.at * ratio), m.label) for m in markers or []]
+                transcode_file(
+                    tmp,
+                    dst,
+                    replace(spec, sample_rate=None),
+                    ffmpeg_bin,
+                    timeout_s,
+                    dither,
+                    source,
+                    scaled or None,
+                )
+            finally:
+                with suppress(OSError):
+                    os.unlink(tmp)
+            return
     try:
         carried = plan(source, src, spec.sample_rate)
     except Exception:

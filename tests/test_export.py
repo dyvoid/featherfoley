@@ -83,3 +83,45 @@ def test_24_bit_and_float_are_not_dithered(tmp_path: Path, spec: EncodeSpec) -> 
     out = tmp_path / "out.wav"
     transcode_file(tmp_path / "in.wav", out, spec)
     assert not np.any(sf.read(out, dtype="float64")[0])
+
+
+def _loop_error(tmp_path: Path, loop: bool) -> tuple[int, float]:
+    """A 1 s loop of a 441 Hz sine at 44.1 kHz (whole cycles: seamless) resampled to 48 kHz;
+    the frame count and the worst error against the ideal sine, near the ends included."""
+    from featherfoley.export_metadata import SourceLink
+
+    n = 44100
+    x = 0.5 * np.sin(2 * np.pi * 441 * np.arange(n) / n)
+    sf.write(tmp_path / "loop.wav", x, n, subtype="FLOAT")
+    out = tmp_path / f"out{loop}.wav"
+    link = SourceLink(path=None, start_s=None, loop=loop)
+    transcode_file(
+        tmp_path / "loop.wav", out, EncodeSpec(bit_depth=32, sample_rate=48000), source=link
+    )
+    y = sf.read(out, dtype="float64")[0]
+    ideal = 0.5 * np.sin(2 * np.pi * 441 * np.arange(len(y)) / 48000)
+    return len(y), float(np.abs(y - ideal).max())
+
+
+def test_a_loop_is_resampled_circularly(tmp_path: Path) -> None:
+    frames, err = _loop_error(tmp_path, loop=True)
+    assert frames == 48000
+    assert err < 1e-4  # clean to the last frame: the seam has no edge
+    _, plain_err = _loop_error(tmp_path, loop=False)
+    assert plain_err > 10 * err  # what a plain resample does at the ends
+
+
+def test_output_formats_are_served_from_the_backend_tables(tmp_path: Path) -> None:
+    from featherfoley.commands import CommandContext, run_command
+    from featherfoley.config import Config, PathsConfig
+    from featherfoley.transcode import BIT_DEPTHS, BITRATES, FORMAT_SAMPLE_RATES, SAMPLE_RATES
+
+    ctx = CommandContext(config=Config(paths=PathsConfig(data_dir=str(tmp_path))))
+    res = run_command("output_formats", ctx, {}).model_dump()
+    by_fmt = {f["format"]: f for f in res["formats"]}
+    assert list(by_fmt) == ["wav", "flac", "mp3", "ogg", "opus"]
+    assert by_fmt["wav"]["bit_depths"] == list(BIT_DEPTHS["wav"]) and by_fmt["wav"]["lossless"]
+    assert by_fmt["mp3"]["bitrates_kbps"] == list(BITRATES["mp3"])
+    assert by_fmt["opus"]["sample_rates"] == list(FORMAT_SAMPLE_RATES["opus"])
+    assert by_fmt["flac"]["sample_rates"] == list(SAMPLE_RATES)
+    assert (res["default_bit_depth"], res["default_bitrate_kbps"]) == (24, 192)
