@@ -30,6 +30,7 @@ from .commands import COMMANDS, HTTP_STATUS, CommandContext, CommandError, run_c
 from .config import Config, load_config
 from .decode import decode_audio_pcm
 from .embed_common import EmbedderProtocol
+from .export_metadata import SourceLink
 from .features import compute_waveform_peaks
 from .ffmpeg import AUTO, resolve_ffmpeg
 from .fx.routes import FX_HEADERS, build_fx_router
@@ -1026,19 +1027,31 @@ def create_app(
         format: str = Query("wav"),
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
+        source_file_id: str | None = Query(None),
+        source_start_s: float | None = Query(None, ge=0),
+        loop: bool = Query(False),
     ) -> Response:
-        """Encode Studio output for Download; nothing is kept on disk."""
+        """Encode Studio output for Download; nothing is kept on disk. With a library source,
+        its metadata is carried over (ADR 0027)."""
         try:
             spec = parse_spec(format, bit_depth, bitrate)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        src_row = st.get_file_by_id_or_path(source_file_id) if source_file_id else None
+        link = _source_link(src_row, source_start_s, loop)
         with tempfile.TemporaryDirectory(prefix="sfx-transcode-") as tmp:
             src = os.path.join(tmp, "in.wav")
             dst = os.path.join(tmp, f"out{spec.extension}")
             await _receive_wav(file, src, _MAX_UPLOAD_BYTES)
             try:
                 await run_in_threadpool(
-                    transcode_file, src, dst, spec, cfg.paths.ffmpeg, dither=cfg.output.dither
+                    transcode_file,
+                    src,
+                    dst,
+                    spec,
+                    cfg.paths.ffmpeg,
+                    dither=cfg.output.dither,
+                    source=link,
                 )
             except TranscodeError as exc:
                 raise HTTPException(status_code=500, detail=f"Encoding failed: {exc}") from exc
@@ -1059,6 +1072,15 @@ def create_app(
                 return Path(target), root
         raise HTTPException(status_code=400, detail="Folder is not inside a library folder")
 
+    def _source_link(
+        row: dict[str, Any] | None, start_s: float | None, loop: bool
+    ) -> SourceLink | None:
+        """The source an export comes from, for carrying its metadata; without a library
+        source, only a loop has anything to write."""
+        if row is None:
+            return SourceLink(path=None, start_s=None, loop=True) if loop else None
+        return SourceLink(path=str(row["path"]), start_s=start_s, loop=loop)
+
     async def _store_in_library(
         file: UploadFile,
         *,
@@ -1069,6 +1091,7 @@ def create_app(
         source_fid: str | None,
         copy_user_data: bool,
         add_loop_tag: bool,
+        source: SourceLink | None,
     ) -> dict[str, Any]:
         """Encode the uploaded WAV to `target`, index it and return its search hit."""
         target_norm = normalize_path(target)
@@ -1082,7 +1105,13 @@ def create_app(
         try:
             await _receive_wav(file, os_tmp, _MAX_UPLOAD_BYTES)
             await run_in_threadpool(
-                transcode_file, os_tmp, os_tmp_out, spec, cfg.paths.ffmpeg, dither=cfg.output.dither
+                transcode_file,
+                os_tmp,
+                os_tmp_out,
+                spec,
+                cfg.paths.ffmpeg,
+                dither=cfg.output.dither,
+                source=source,
             )
             target_existed = os.path.exists(os_target)
             os.replace(os_tmp_out, os_target)
@@ -1189,11 +1218,12 @@ def create_app(
         name: str | None = Query(None),
         overwrite: bool = Query(False),
         copy_user_data: bool = Query(True),
-        loop: bool = Query(True),
+        loop: bool | None = Query(None),
         folder: str | None = Query(None),
         format: str = Query("wav"),
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
+        source_start_s: float | None = Query(None, ge=0),
     ) -> dict[str, Any]:
         _require_local(request)
         f_row = st.get_file_by_id_or_path(file_id)
@@ -1256,8 +1286,10 @@ def create_app(
             overwrite=overwrite,
             source_fid=source_fid,
             copy_user_data=copy_user_data,
-            # The "loop" tag has always come with the copied user data on this route.
-            add_loop_tag=loop and copy_user_data,
+            # The "loop" tag has always come with the copied user data on this route, also when
+            # `loop` is left out; loop points need an explicit loop=true.
+            add_loop_tag=(loop is not False) and copy_user_data,
+            source=_source_link(f_row, source_start_s, loop is True),
         )
 
     @app.post("/api/library/save")
@@ -1272,6 +1304,7 @@ def create_app(
         format: str = Query("wav"),
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
+        source_start_s: float | None = Query(None, ge=0),
     ) -> dict[str, Any]:
         """Save Studio output into a library folder; the source need not be in the library."""
         _require_local(request)
@@ -1285,9 +1318,9 @@ def create_app(
             raise HTTPException(status_code=400, detail="Invalid filename")
         target = _free_target(parent_dir, _safe_stem(custom_name), spec.extension, overwrite)
         source_fid: str | None = None
-        if source_file_id:
-            f_row = st.get_file_by_id_or_path(source_file_id)
-            source_fid = str(f_row["file_id"]) if f_row is not None else None
+        f_row = st.get_file_by_id_or_path(source_file_id) if source_file_id else None
+        if f_row is not None:
+            source_fid = str(f_row["file_id"])
         return await _store_in_library(
             file,
             target=target,
@@ -1297,6 +1330,7 @@ def create_app(
             source_fid=source_fid,
             copy_user_data=source_fid is not None,
             add_loop_tag=loop,
+            source=_source_link(f_row, source_start_s, loop),
         )
 
     @app.get("/api/stats")

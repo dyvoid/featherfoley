@@ -160,7 +160,8 @@ def _render_to(
     import soundfile as sf
 
     from .decode import DecodeError, decode_audio_planar
-    from .fx.chain import RenderError, render
+    from .export_metadata import SourceLink
+    from .fx.chain import RenderError, clamp_region, render
     from .fx.store import FxStore
     from .scan import to_os_path
     from .transcode import TranscodeError, transcode_file
@@ -175,6 +176,7 @@ def _render_to(
         result = render(store, store.add_source(audio, sr), chain)
     except RenderError as exc:
         raise CommandError("failed", f"{Path(source_path).name}: {exc}") from exc
+    audio_frames = int(audio.shape[-1])
     del audio, store
 
     os_target = to_os_path(target)
@@ -185,7 +187,17 @@ def _render_to(
     out_tmp = f"{os_target}.{os.getpid()}.partial"
     try:
         sf.write(wav_tmp, result.audio.T, result.sample_rate, subtype="FLOAT", format="RF64")
-        transcode_file(wav_tmp, out_tmp, spec, cfg.paths.ffmpeg, dither=cfg.output.dither)
+        # A reversed output is not a stretch of the source: its place in it is unknown.
+        reversed_ = sum(m.enabled and m.type == "reverse" for m in chain.modules) % 2 == 1
+        start = clamp_region(chain.region, audio_frames)[0]
+        transcode_file(
+            wav_tmp,
+            out_tmp,
+            spec,
+            cfg.paths.ffmpeg,
+            dither=cfg.output.dither,
+            source=SourceLink(path=source_path, start_s=None if reversed_ else start / sr),
+        )
         # A hard link, not a rename: os.rename replaces an existing target silently on POSIX.
         # os.link refuses one atomically on every OS, even one that appeared while this file
         # was rendering; the finally below removes the temporary name.
