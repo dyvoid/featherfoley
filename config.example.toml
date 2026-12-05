@@ -36,6 +36,15 @@ port = 8765
 # memory comes on top (a few times the audio's size while it runs).
 fx_cache_mb = 1024
 
+[output]
+# Dither added whenever a WAV or FLAC export is reduced to 16-bit (Studio save and download, CLI
+# and MCP render). 24-bit, 32-bit float and lossy exports are not dithered.
+#   "tpdf"          plain triangular dither: flat, low-level noise (the safe default)
+#   "noise_shaped"  the same noise moved toward high frequencies, where hearing is least
+#                   sensitive; quieter to the ear, more total noise. Shaped at rates up to
+#                   48 kHz; above that it falls back to plain (high-passed) dither.
+dither = "tpdf"
+
 [model]
 # The search model (text search, find similar) takes memory: VRAM on a GPU, RAM otherwise.
 # These decide when it is loaded. Restart the server after changing them.
