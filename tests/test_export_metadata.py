@@ -299,3 +299,15 @@ def test_cli_render_of_a_reversed_chain_is_unplaced(tmp_path: Path) -> None:
     _render_to(CommandContext(config=cfg), chain, str(src), str(out), EncodeSpec())
     bext = read_chunks(out, (b"bext",))[b"bext"]
     assert _time_ref(bext) == 0 and bext[256:268] == b"Field Rec Co"
+
+
+def test_ixml_in_a_multibyte_encoding_does_not_fail_the_export(tmp_path: Path) -> None:
+    src = write_sine_wav(tmp_path / "s.wav", duration_s=2.0)
+    ixml = (
+        '<?xml version="1.0" encoding="Shift_JIS"?>'
+        "<BWFXML><PROJECT>池</PROJECT><NOTE>蛙</NOTE></BWFXML>"
+    ).encode("shift_jis")
+    add_chunks(src, [(b"iXML", ixml)])
+    out = _export(tmp_path, SourceLink(str(src), 0.5), 1.0, EncodeSpec())
+    text = read_chunks(out, (b"iXML",))[b"iXML"].rstrip(b"\x00").decode("utf-8")
+    assert "池" in text and "蛙" not in text
