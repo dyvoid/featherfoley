@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from .export_metadata import Carried, SourceLink, plan, smpl_chunk
+import soundfile as sf
+
+from .export_metadata import Carried, Marker, SourceLink, marker_chunks, plan, smpl_chunk
 from .ffmpeg import AUTO, resolve_ffmpeg
 from .riff import RiffError, add_chunks
 from .scan import to_os_path
@@ -171,10 +173,13 @@ def transcode_file(
     timeout_s: float = 300.0,
     dither: DitherMode = "tpdf",
     source: SourceLink | None = None,
+    markers: list[Marker] | None = None,
 ) -> None:
     """Encode the WAV at `src` into `dst` (overwritten) per `spec`; a 16-bit target is dithered.
     With `source`, the source's metadata is carried over and a loop gets its loop points
-    (ADR 0027)."""
+    (ADR 0027). `markers` (WAV only) become cue points."""
+    if markers and spec.format != "wav":
+        raise ValueError("Markers can only be written into WAV")
     try:
         carried = plan(source, src, spec.sample_rate)
     except Exception:
@@ -218,6 +223,11 @@ def transcode_file(
     try:
         if carried.loop:
             chunks.append((b"smpl", smpl_chunk(dst)))
+        if markers:
+            src_rate = sf.info(to_os_path(src)).samplerate
+            frames = sf.info(to_os_path(dst)).frames
+            rate = spec.sample_rate or src_rate
+            chunks += marker_chunks(markers, rate / src_rate, frames)
         add_chunks(dst, chunks)
-    except (OSError, RiffError) as exc:
+    except (OSError, RuntimeError, RiffError) as exc:
         raise TranscodeError(f"Writing metadata failed: {exc}") from exc

@@ -132,13 +132,19 @@ def _copy(src: BinaryIO, dst: BinaryIO, start: int, length: int) -> None:
         left -= len(block)
 
 
-def add_chunks(path: str | Path, chunks: list[tuple[bytes, bytes]]) -> None:
+def add_chunks(
+    path: str | Path,
+    chunks: list[tuple[bytes, bytes]],
+    keep: Iterable[bytes] = (b"LIST",),
+) -> None:
     """Insert `chunks` (id, payload) into the WAVE file at `path`, just before its data chunk.
-    Chunks already there with the same ids are replaced. The file is rewritten through a
+    Chunks already there with the same ids are replaced, except ids in `keep` (a LIST chunk
+    is a container: an added one goes beside the file's own). The file is rewritten through a
     temporary file next to it, so a failure leaves it as it was."""
     if not chunks:
         return
-    replace = {cid.lower() for cid, _ in chunks}
+    kept = {k.lower() for k in keep}
+    replace = {cid.lower() for cid, _ in chunks} - kept
     new_bytes = b"".join(_chunk_bytes(cid, payload) for cid, payload in chunks)
     os_path = to_os_path(path)
     tmp = f"{os_path}.{os.getpid()}.chunks.tmp"

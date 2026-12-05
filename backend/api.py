@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import soundfile as sf
-from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -30,7 +30,7 @@ from .commands import COMMANDS, HTTP_STATUS, CommandContext, CommandError, run_c
 from .config import Config, load_config
 from .decode import decode_audio_pcm
 from .embed_common import EmbedderProtocol
-from .export_metadata import SourceLink
+from .export_metadata import Marker, SourceLink
 from .features import compute_waveform_peaks
 from .ffmpeg import AUTO, resolve_ffmpeg
 from .fx.routes import FX_HEADERS, build_fx_router
@@ -1030,6 +1030,7 @@ def create_app(
         source_file_id: str | None = Query(None),
         source_start_s: float | None = Query(None, ge=0),
         loop: bool = Query(False),
+        markers: str | None = Form(None),
     ) -> Response:
         """Encode Studio output for Download; nothing is kept on disk. With a library source,
         its metadata is carried over (ADR 0027)."""
@@ -1039,6 +1040,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         src_row = st.get_file_by_id_or_path(source_file_id) if source_file_id else None
         link = _source_link(src_row, source_start_s, loop)
+        marks = _parse_markers(markers, spec)
         with tempfile.TemporaryDirectory(prefix="sfx-transcode-") as tmp:
             src = os.path.join(tmp, "in.wav")
             dst = os.path.join(tmp, f"out{spec.extension}")
@@ -1052,6 +1054,7 @@ def create_app(
                     cfg.paths.ffmpeg,
                     dither=cfg.output.dither,
                     source=link,
+                    markers=marks,
                 )
             except TranscodeError as exc:
                 raise HTTPException(status_code=500, detail=f"Encoding failed: {exc}") from exc
@@ -1071,6 +1074,22 @@ def create_app(
                     raise HTTPException(status_code=404, detail=f"Folder not found: {target}")
                 return Path(target), root
         raise HTTPException(status_code=400, detail="Folder is not inside a library folder")
+
+    def _parse_markers(raw: str | None, spec: EncodeSpec) -> list[Marker] | None:
+        """The `markers` form field: a JSON list of {"at": frame, "label": text}; 400 if
+        malformed or the format cannot hold markers."""
+        if not raw:
+            return None
+        try:
+            items = json.loads(raw)
+            marks = [Marker(at=int(m["at"]), label=str(m["label"])[:255]) for m in items]
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid markers") from exc
+        if any(m.at < 0 for m in marks) or len(marks) > 10_000:
+            raise HTTPException(status_code=400, detail="Invalid markers")
+        if marks and spec.format != "wav":
+            raise HTTPException(status_code=400, detail="Markers can only be written into WAV")
+        return marks or None
 
     def _source_link(
         row: dict[str, Any] | None, start_s: float | None, loop: bool
@@ -1092,6 +1111,7 @@ def create_app(
         copy_user_data: bool,
         add_loop_tag: bool,
         source: SourceLink | None,
+        markers: list[Marker] | None = None,
     ) -> dict[str, Any]:
         """Encode the uploaded WAV to `target`, index it and return its search hit."""
         target_norm = normalize_path(target)
@@ -1112,6 +1132,7 @@ def create_app(
                 cfg.paths.ffmpeg,
                 dither=cfg.output.dither,
                 source=source,
+                markers=markers,
             )
             target_existed = os.path.exists(os_target)
             os.replace(os_tmp_out, os_target)
@@ -1305,6 +1326,7 @@ def create_app(
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
         source_start_s: float | None = Query(None, ge=0),
+        markers: str | None = Form(None),
     ) -> dict[str, Any]:
         """Save Studio output into a library folder; the source need not be in the library."""
         _require_local(request)
@@ -1312,6 +1334,7 @@ def create_app(
             spec = parse_spec(format, bit_depth, bitrate)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        marks = _parse_markers(markers, spec)
         parent_dir, root = _library_folder(folder)
         custom_name = _strip_known_extension(name)
         if not custom_name:
@@ -1331,6 +1354,7 @@ def create_app(
             copy_user_data=source_fid is not None,
             add_loop_tag=loop,
             source=_source_link(f_row, source_start_s, loop),
+            markers=marks,
         )
 
     @app.get("/api/stats")

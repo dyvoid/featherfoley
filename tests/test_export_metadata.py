@@ -311,3 +311,70 @@ def test_ixml_in_a_multibyte_encoding_does_not_fail_the_export(tmp_path: Path) -
     out = _export(tmp_path, SourceLink(str(src), 0.5), 1.0, EncodeSpec())
     text = read_chunks(out, (b"iXML",))[b"iXML"].rstrip(b"\x00").decode("utf-8")
     assert "池" in text and "蛙" not in text
+
+
+def _cues(path: Path) -> list[tuple[int, str]]:
+    chunks = read_chunks(path, (b"cue ",))
+    raw = chunks[b"cue "]
+    count = struct.unpack_from("<I", raw, 0)[0]
+    points = {}
+    for i in range(count):
+        cid, _pos, data, _cs, _bs, offset = struct.unpack_from("<II4sIII", raw, 4 + 24 * i)
+        assert data == b"data"
+        points[cid] = offset
+    with path.open("rb") as f:
+        lists = [c for c in walk(f).chunks if c.id == b"LIST"]
+        labels: dict[int, str] = {}
+        for c in lists:
+            f.seek(c.offset)
+            body = f.read(c.size)
+            if body[:4] != b"adtl":
+                continue
+            o = 4
+            while o + 8 <= len(body):
+                sub, size = struct.unpack_from("<4sI", body, o)
+                if sub == b"labl":
+                    cid = struct.unpack_from("<I", body, o + 8)[0]
+                    labels[cid] = body[o + 12 : o + 8 + size].rstrip(b"\x00").decode()
+                o += 8 + size + (size & 1)
+    return [(points[k], labels[k]) for k in sorted(points)]
+
+
+def test_markers_become_cue_points_scaled_to_the_output_rate(tmp_path: Path) -> None:
+    from featherfoley.export_metadata import Marker
+
+    up = _upload(tmp_path / "up.wav", 2.0)
+    out = tmp_path / "m.wav"
+    marks = [Marker(48000, "snd_02"), Marker(0, "snd_01"), Marker(90000, "snd_003")]
+    transcode_file(up, out, EncodeSpec(sample_rate=96000), markers=marks)
+    assert _cues(out) == [(0, "snd_01"), (96000, "snd_02"), (180000, "snd_003")]
+    # The encoder's own LIST chunk stays beside the added one, and the audio still reads.
+    assert sf.info(out).frames == 192000
+
+
+def test_markers_through_the_endpoints(tmp_path: Path) -> None:
+    import json
+
+    client, fid = _client(tmp_path)
+    up = _upload(tmp_path / "up.wav", 2.0)
+    marks = json.dumps([{"at": 0, "label": "a_01"}, {"at": 24000, "label": "a_02"}])
+    with up.open("rb") as f:
+        r = client.post(
+            "/api/transcode",
+            params={"format": "wav", "source_file_id": fid, "source_start_s": "0"},
+            files={"file": ("x.wav", f, "audio/wav")},
+            data={"markers": marks},
+        )
+    assert r.status_code == 200
+    out = tmp_path / "dl.wav"
+    out.write_bytes(r.content)
+    assert _cues(out) == [(0, "a_01"), (24000, "a_02")]
+    for bad, fmt in ((marks, "flac"), ('[{"at": -1, "label": "x"}]', "wav"), ("nope", "wav")):
+        with up.open("rb") as f:
+            r = client.post(
+                "/api/transcode",
+                params={"format": fmt},
+                files={"file": ("x.wav", f, "audio/wav")},
+                data={"markers": bad},
+            )
+        assert r.status_code == 400, (bad, fmt)
