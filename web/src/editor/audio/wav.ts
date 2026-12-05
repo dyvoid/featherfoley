@@ -1,9 +1,12 @@
-/** Minimal PCM WAV encoder (RIFF/WAVE). Supports 16/24-bit PCM and 32-bit float. */
+/**
+ * Minimal lossless WAV encoder (RIFF/WAVE): 24-bit PCM or 32-bit float. It only
+ * writes uploads for the backend; any reduction below 24-bit (with dither)
+ * happens there (ADR 0026).
+ */
 
-export type WavFormat = "int16" | "int24" | "float32";
+export type WavFormat = "int24" | "float32";
 
 const BYTES_PER_SAMPLE: Record<WavFormat, number> = {
-  int16: 2,
   int24: 3,
   float32: 4,
 };
@@ -17,7 +20,7 @@ function writeAscii(view: DataView, offset: number, text: string): void {
 export function encodeWav(
   channels: readonly Float32Array[],
   sampleRate: number,
-  format: WavFormat = "int16"
+  format: WavFormat
 ): ArrayBuffer {
   if (channels.length === 0) {
     throw new RangeError("no channels");
@@ -51,9 +54,6 @@ export function encodeWav(
       if (format === "float32") {
         v.setFloat32(o, s, true);
         o += 4;
-      } else if (format === "int16") {
-        v.setInt16(o, Math.round(s * 32767), true);
-        o += 2;
       } else {
         const x = Math.round(s * 8388607);
         v.setUint8(o, x & 0xff);

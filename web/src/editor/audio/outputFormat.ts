@@ -1,7 +1,7 @@
 /**
- * Output format chosen in the Save / Download dialog. WAV is encoded in the
- * browser; everything else is sent to the backend as lossless WAV and
- * encoded there with ffmpeg (POST /api/transcode, or save-edited directly).
+ * Output format chosen in the Save / Download dialog. Every output is sent to
+ * the backend as lossless WAV and encoded there (POST /api/transcode, or
+ * save-edited directly), which also dithers 16-bit targets (ADR 0026).
  */
 import { encodeWav, WavFormat } from "./wav";
 
@@ -106,19 +106,12 @@ export function specParams(spec: OutputSpec): Record<string, string> {
     : { format: spec.format, bitrate: String(spec.bitrate) };
 }
 
-/** Encode for download: WAV locally, everything else via the backend. */
+/** Encode for download, in the backend like every other output. */
 export async function encodeForDownload(
   channels: readonly Float32Array[],
   sampleRate: number,
   spec: OutputSpec
 ): Promise<Blob> {
-  if (spec.format === "wav") {
-    const fmt: WavFormat =
-      spec.bitDepth === 16 ? "int16" : spec.bitDepth === 32 ? "float32" : "int24";
-    return new Blob([encodeWav(channels, sampleRate, fmt)], {
-      type: "audio/wav",
-    });
-  }
   const form = new FormData();
   form.append(
     "file",
