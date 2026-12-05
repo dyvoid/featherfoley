@@ -111,6 +111,32 @@ def test_a_loop_is_resampled_circularly(tmp_path: Path) -> None:
     assert plain_err > 10 * err  # what a plain resample does at the ends
 
 
+def test_a_loop_the_format_cannot_hold_at_its_rate_is_resampled_circularly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import featherfoley.transcode as transcode
+    from featherfoley.export_metadata import SourceLink
+
+    calls: list[int] = []
+    real = transcode._resample_loop
+
+    def spy(src: str | Path, dst: str, rate: int, *args: object) -> None:
+        calls.append(rate)
+        real(src, dst, rate, *args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(transcode, "_resample_loop", spy)
+    sf.write(tmp_path / "loop.wav", np.zeros((4410, 1), dtype="float32"), 44100)
+    link = SourceLink(path=None, start_s=None, loop=True)
+    transcode_file(
+        tmp_path / "loop.wav", tmp_path / "o.opus", EncodeSpec("opus", bitrate_kbps=96), source=link
+    )
+    assert calls == [48000]  # Opus has no 44.1 kHz: the loop moves to 48 kHz, circularly
+    transcode_file(
+        tmp_path / "loop.wav", tmp_path / "o.ogg", EncodeSpec("ogg", bitrate_kbps=128), source=link
+    )
+    assert calls == [48000]  # Ogg keeps 44.1 kHz: nothing to resample
+
+
 def test_output_formats_are_served_from_the_backend_tables(tmp_path: Path) -> None:
     from featherfoley.commands import CommandContext, run_command
     from featherfoley.config import Config, PathsConfig
