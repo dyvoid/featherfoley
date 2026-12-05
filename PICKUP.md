@@ -16,6 +16,10 @@ presets on its `ModuleDef` where they save real work ([ADR 0022](docs/adr/0022-m
 
 ## Open work
 
+- Save / Download dialog: it outgrows short windows; a redesign is being proposed. The export
+  sample rate is served per format by `output_formats` and taken by every export endpoint, but the
+  dialog has no picker for it yet; it belongs in the redesign ([ADR
+  0028](docs/adr/0028-backend-owns-the-output-format-list.md)).
 - Dynamics cards on long files: their gain-reduction trace runs on the main thread once the
   settings settle (about 1 s per 10 min of stereo); move it to a Web Worker.
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
@@ -23,8 +27,8 @@ presets on its `ModuleDef` where they save real work ([ADR 0022](docs/adr/0022-m
 - Browser memory: superseded renders are released, but the trim-view composites and the loop bake
   are still full copies.
 - The 4x-oversampled clipper overshoots its threshold by up to ~2 dB on full-band material.
-- e2e in the cloud container: L1 and S5 fail on `main` too; S15, L4, D4, the P7 pills and the
-  loop-candidate test are flaky under full-suite load.
+- e2e in the cloud container: L1 and S5 fail on `main` too; S15, L4, D4, P19, the P7 pills and
+  the loop-candidate test are flaky under full-suite load.
 
 ## Open questions
 
