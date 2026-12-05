@@ -41,9 +41,11 @@ when and for which project stay true.
    encoded file, read after encoding, so a rate change is covered.
 7. **FLAC, MP3, Ogg and Opus** get `description` (by the same full-length rule) and `originator`
    as text tags, from the source's bext. Only a WAV source carries anything.
-8. **Split points as markers.** The Split page can output one WAV of the whole edited sound
-   instead of the pieces, with a cue point (`cue ` plus a `LIST`/`adtl` label named like the
-   piece) at the start of each included piece. Markers travel as a `markers` form field on
+8. **Split points as markers.** The Split page can output its pieces as one WAV instead of
+   separate files, with a cue point (`cue ` plus a `LIST`/`adtl` label named like the piece) at
+   the start of each. Each piece runs to the next piece's start, so a left-out piece is cut out
+   together with the pause after it (`joinPieces` in `web/src/editor/audio/split.ts`); such a
+   file is not one stretch of the source, so its time reference is 0 and content is dropped. Markers travel as a `markers` form field on
    `/api/transcode` and `/api/library/save`, in frames of the upload, and are scaled with a rate
    change; they need WAV, so choosing one file switches the format to WAV.
 9. **User data** (favorite, tags, note) is copied from the source as before; this ADR does not

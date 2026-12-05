@@ -293,3 +293,45 @@ export function segmentStems(stem: string, count: number): string[] {
   const width = count > 99 ? String(count).length : 2;
   return Array.from({ length: count }, (_, i) => `${stem}_${String(i + 1).padStart(width, "0")}`);
 }
+
+/** The pieces as one sound: each piece runs from its start to the next piece's start (the pause
+ * after it included), so a left-out piece is cut out with its pause and the rest keep their
+ * rhythm. Audio before the first piece stays. Returns the joined audio and where each kept
+ * piece starts in it. */
+export function joinPieces(
+  channels: readonly Float32Array[],
+  segments: readonly SplitSegment[],
+  included: readonly boolean[]
+): { channels: Float32Array[]; starts: number[]; cut: boolean } {
+  const len = channels[0]?.length ?? 0;
+  const spans: [number, number][] = [];
+  const lead = segments.length > 0 ? segments[0].start : len;
+  if (lead > 0) {
+    spans.push([0, lead]);
+  }
+  const starts: number[] = [];
+  let outLen = lead;
+  segments.forEach((seg, i) => {
+    if (!included[i]) {
+      return;
+    }
+    const end = i + 1 < segments.length ? segments[i + 1].start : len;
+    starts.push(outLen);
+    spans.push([seg.start, end]);
+    outLen += end - seg.start;
+  });
+  const cut = outLen !== len;
+  if (!cut) {
+    return { channels: [...channels], starts, cut };
+  }
+  const out = channels.map((ch) => {
+    const joined = new Float32Array(outLen);
+    let o = 0;
+    for (const [a, b] of spans) {
+      joined.set(ch.subarray(a, b), o);
+      o += b - a;
+    }
+    return joined;
+  });
+  return { channels: out, starts, cut };
+}

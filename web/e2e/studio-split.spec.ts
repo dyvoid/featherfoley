@@ -273,6 +273,40 @@ test.describe("split page as one file", () => {
     await expect(dlg.getByRole("list", { name: "Files" })).toContainText("snd0_01.flac");
   });
 
+  test("P10 One file with markers cuts a left-out piece out of the sound", async ({ app }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    /** Download as one file; the upload's RIFF size and its marker labels and positions. */
+    const downloadOne = async (opener: string) => {
+      await app.getByRole("button", { name: opener, exact: true }).click();
+      const dlg = app.getByRole("dialog", { name: "Download pieces" });
+      const output = dlg.getByRole("group", { name: "Output" });
+      await output.getByRole("button", { name: "One file with markers" }).click();
+      const request = app.waitForRequest((r) => r.url().includes("/api/transcode"));
+      const download = app.waitForEvent("download");
+      await dlg.getByRole("button", { name: "Download", exact: true }).click();
+      await download;
+      const body = (await request).postDataBuffer() ?? Buffer.alloc(0);
+      const riff = body.indexOf("RIFF");
+      const json = /name="markers"\r\n\r\n(.*?)\r\n/s.exec(body.toString("latin1"))?.[1] ?? "[]";
+      return {
+        size: body.readUInt32LE(riff + 4),
+        markers: JSON.parse(json) as { at: number; label: string }[],
+      };
+    };
+    const all = await downloadOne("Download 4 files");
+    expect(all.markers.map((m) => m.label)).toEqual(["snd0_01", "snd0_02", "snd0_03", "snd0_04"]);
+
+    await app.getByRole("switch", { name: "Include piece 2" }).click();
+    const cut = await downloadOne("Download");
+    expect(cut.markers.map((m) => m.label)).toEqual(["snd0_01", "snd0_03", "snd0_04"]);
+    // Piece 2 and the pause after it are gone: the later pieces move up by that much.
+    const removed = all.markers[2].at - all.markers[1].at;
+    expect(cut.markers[1].at).toBe(all.markers[2].at - removed);
+    expect(cut.markers[2].at).toBe(all.markers[3].at - removed);
+    expect(cut.size).toBeLessThan(all.size);
+  });
+
   test("P10 One file with markers saves one file to the library", async ({ app, api }) => {
     await openSplit(app);
     await expect(pieces(app)).toHaveCount(4);
