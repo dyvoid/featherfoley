@@ -102,7 +102,9 @@ import {
   loadOutputSpec,
   loadZipMulti,
   normalizeSpec,
+  OutputSource,
   OutputSpec,
+  sourceParams,
   specParams,
   storeOutputSpec,
   storeZipMulti,
@@ -148,6 +150,8 @@ interface MultiOutput {
   name: string;
   channels: Float32Array[];
   sampleRate: number;
+  /** First frame within the edited sound, or null when it is not a stretch of it. */
+  start: number | null;
 }
 
 const DEFAULT_LOOP_FADE_MS = 350;
@@ -1674,7 +1678,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, [processedChannels]);
 
   /** The loop as it would be saved now, without waiting for the debounced bake. */
-  const bakeLoopNow = useCallback((): Float32Array[] | null => {
+  /** The baked loop and the frame of the edited sound it starts at. */
+  const bakeLoopWithStart = useCallback((): {
+    channels: Float32Array[];
+    start: number;
+  } | null => {
     if (!processedChannels) {
       return null;
     }
@@ -1684,14 +1692,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     const s = Math.max(0, Math.min(Math.floor(loopStart), len - 2));
     const e = Math.max(s + 2, Math.min(Math.floor(loopEnd), len));
-    return bakeLoop(processedChannels, {
+    const baked = bakeLoop(processedChannels, {
       start: s,
       end: e,
       fadeLength: fadeSamples,
       curve: fadeCurve,
       mode: bakeMode,
-    }).buffers;
+    });
+    return { channels: baked.buffers, start: s + baked.headSkip };
   }, [processedChannels, loopStart, loopEnd, fadeSamples, fadeCurve, bakeMode]);
+  const bakeLoopNow = useCallback(
+    (): Float32Array[] | null => bakeLoopWithStart()?.channels ?? null,
+    [bakeLoopWithStart]
+  );
 
   // ----- Split -----
   const onSplitPage = page === "split";
@@ -1923,6 +1936,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
         name: v.name,
         channels: v.channels,
         sampleRate: v.sampleRate,
+        // Takes made before the edit changed no longer match its place in the source.
+        start: takesBasis === processedChannels ? 0 : null,
       }));
     }
     if (page === "split") {
@@ -1936,6 +1951,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 name: splitStems[i],
                 channels: chs.map((ch) => ch.subarray(seg.start, seg.end)),
                 sampleRate,
+                start: seg.start,
               },
             ]
           : []
@@ -1945,6 +1961,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, [
     page,
     selectedTakes,
+    takesBasis,
     processedChannels,
     splitPlan.segments,
     splitIncluded,
@@ -1963,22 +1980,47 @@ export const StudioView: React.FC<StudioViewProps> = ({
     );
   }, [processedChannels, sampleRate, exportFormat, baseName, onFindSimilarFromAudio]);
 
-  /** This page's single-file output, rendered now (the debounced bake may lag the markers). */
-  const currentOutput = useCallback(
-    (): Float32Array[] | null => (onLoopPage ? bakeLoopNow() : processedChannels),
-    [onLoopPage, bakeLoopNow, processedChannels]
+  /** Where an output starting at `frame` of the edited sound comes from (ADR 0027). Its
+   * place in the library file is known only when the session edits that file itself and
+   * the edit plays forwards. */
+  const outputSource = useCallback(
+    (frame: number | null, loop: boolean): OutputSource => {
+      const placed =
+        frame !== null &&
+        source.kind === "library" &&
+        processedRegion !== null &&
+        !(prevProcRef.current?.reversed ?? false);
+      return {
+        fileId: origin?.file_id ?? null,
+        startS: placed ? (processedRegion[0] + frame) / sampleRate : null,
+        loop,
+      };
+    },
+    [source.kind, processedRegion, origin, sampleRate]
   );
+
+  /** This page's single-file output, rendered now (the debounced bake may lag the markers). */
+  const currentOutput = useCallback((): {
+    channels: Float32Array[];
+    source: OutputSource;
+  } | null => {
+    if (onLoopPage) {
+      const baked = bakeLoopWithStart();
+      return baked && { channels: baked.channels, source: outputSource(baked.start, true) };
+    }
+    return processedChannels && { channels: processedChannels, source: outputSource(0, false) };
+  }, [onLoopPage, bakeLoopWithStart, processedChannels, outputSource]);
 
   const downloadOutput = useCallback(
     async (filename: string): Promise<boolean> => {
-      const chs = currentOutput();
-      if (!chs || chs.length === 0) {
+      const out = currentOutput();
+      if (!out || out.channels.length === 0) {
         return false;
       }
       setStatusMsg(`Encoding ${filename}…`);
       setDownloading(true);
       try {
-        const blob = await encodeForDownload(chs, sampleRate, outputSpec);
+        const blob = await encodeForDownload(out.channels, sampleRate, outputSpec, out.source);
         downloadBlob(blob, filename);
         setStatusMsg(
           `Downloaded ${filename} (${(blob.size / 1024 / 1024).toFixed(2)} MB)`
@@ -1998,8 +2040,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const saveOutputToLibrary = useCallback(
     async (name: string, overwrite: boolean): Promise<boolean> => {
-      const chs = currentOutput();
-      if (!saveFolder || !chs || chs.length === 0) {
+      const out = currentOutput();
+      if (!saveFolder || !out || out.channels.length === 0) {
         return false;
       }
       const targetLabel = `${name}${extensionOf(outputSpec)}`;
@@ -2012,14 +2054,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
       );
       try {
         const savedHit = await saveToLibraryFolder(
-          uploadWav(chs, sampleRate, outputSpec),
+          uploadWav(out.channels, sampleRate, outputSpec),
           {
             folder: saveFolder,
             name,
             overwrite,
-            sourceFileId: origin?.file_id ?? null,
-            loop: onLoopPage,
             encode: specParams(outputSpec),
+            source: sourceParams(out.source),
           }
         );
         onSavedToLibrary(savedHit);
@@ -2043,8 +2084,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
       currentOutput,
       sampleRate,
       outputSpec,
-      origin,
-      onLoopPage,
       onSavedToLibrary,
       reportError,
     ]
@@ -2080,9 +2119,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
             folder: saveFolder,
             name: v.name,
             overwrite: false,
-            sourceFileId: origin?.file_id ?? null,
-            loop: false,
             encode: specParams(outputSpec),
+            source: sourceParams(outputSource(v.start, false)),
           }
         );
         onSavedToLibrary(savedHit);
@@ -2103,7 +2141,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     } finally {
       setSavingBatch(false);
     }
-  }, [saveFolder, multiOutputs, outputSpec, origin, onSavedToLibrary, reportError]);
+  }, [saveFolder, multiOutputs, outputSpec, outputSource, onSavedToLibrary, reportError]);
 
   /** Download every file, one by one or (zipName given) as one zip. */
   const downloadTakes = useCallback(async (zipFile: string | null): Promise<boolean> => {
@@ -2117,7 +2155,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const entries: { name: string; data: Blob }[] = [];
       for (const v of multiOutputs) {
         setStatusMsg(`${zipFile ? "Encoding" : "Downloading"} file ${done + 1}/${n}…`);
-        const blob = await encodeForDownload(v.channels, v.sampleRate, outputSpec);
+        const blob = await encodeForDownload(
+          v.channels,
+          v.sampleRate,
+          outputSpec,
+          outputSource(v.start, false)
+        );
         const name = `${v.name}${extensionOf(outputSpec)}`;
         if (zipFile) {
           entries.push({ name, data: blob });
@@ -2151,7 +2194,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     } finally {
       setSavingBatch(false);
     }
-  }, [multiOutputs, outputSpec, reportError]);
+  }, [multiOutputs, outputSpec, outputSource, reportError]);
 
   const openOutputDialog = useCallback(
     (mode: "save" | "download") => {

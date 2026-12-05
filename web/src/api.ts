@@ -239,22 +239,18 @@ export async function saveToLibraryFolder(
     /** Filename stem; a known audio extension is stripped by the backend. */
     name: string;
     overwrite: boolean;
-    /** Library file whose favorite, tags and note the new file inherits. */
-    sourceFileId: string | null;
-    /** Tag the saved file "loop". */
-    loop: boolean;
     /** Output format query params (format, bit_depth / bitrate); default 24-bit WAV. */
     encode: Record<string, string>;
+    /** Source query params (`sourceParams`): the library file whose favorite, tags, note and
+     * metadata the new file inherits, where the output starts in it, and whether it is a
+     * loop (tagged "loop"). */
+    source: Record<string, string>;
   }
 ): Promise<SearchHit> {
-  const params = new URLSearchParams(options.encode);
+  const params = new URLSearchParams({ ...options.encode, ...options.source });
   params.set("folder", options.folder);
   params.set("name", options.name);
   params.set("overwrite", String(options.overwrite));
-  params.set("loop", String(options.loop));
-  if (options.sourceFileId) {
-    params.set("source_file_id", options.sourceFileId);
-  }
 
   const form = new FormData();
   const blob = new Blob([wavBuffer], { type: "audio/wav" });

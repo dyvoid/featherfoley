@@ -6,6 +6,7 @@ import {
   expect,
   openFromCreate,
   openStudio,
+  renderSettled,
   saveCalls,
   saveDialog,
   test,
@@ -72,6 +73,37 @@ test("a 16-bit WAV download is encoded by the backend, not the browser", async (
   expect(calls).toHaveLength(1);
   expect(calls[0]).toContain("format=wav");
   expect(calls[0]).toContain("bit_depth=16");
+});
+
+test("a download names its library source and where it starts in it", async ({ app, api }) => {
+  await clearStoredFormat(app);
+  await openStudio(app);
+  const start = app.getByLabel("Trim start", { exact: true });
+  await start.click();
+  await app.keyboard.press("Control+a");
+  await app.keyboard.type("1.25");
+  await app.keyboard.press("Enter");
+  await expect(start).toHaveValue("1.250s");
+  await renderSettled(app);
+
+  await downloadButton(app).click();
+  let download = app.waitForEvent("download");
+  await downloadDialog(app).getByRole("button", { name: "Download", exact: true }).click();
+  await download;
+  const edit = new URLSearchParams(api.callsTo("POST /api/transcode")[0].split("?")[1]);
+  expect(edit.get("source_file_id")).toBe("f0");
+  expect(Number(edit.get("source_start_s"))).toBeCloseTo(1.25, 3);
+  expect(edit.get("loop")).toBe("false");
+
+  // A loop starts later in the source and says it is a loop.
+  await openFromCreate(app, "Create loop");
+  await downloadButton(app).click();
+  download = app.waitForEvent("download");
+  await downloadDialog(app).getByRole("button", { name: "Download", exact: true }).click();
+  await download;
+  const loop = new URLSearchParams(api.callsTo("POST /api/transcode")[1].split("?")[1]);
+  expect(loop.get("loop")).toBe("true");
+  expect(Number(loop.get("source_start_s"))).toBeGreaterThanOrEqual(1.25);
 });
 
 test("the chosen format is remembered for the next dialog", async ({ app }) => {
