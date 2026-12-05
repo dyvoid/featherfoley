@@ -1021,12 +1021,19 @@ def create_app(
         subprocess.Popen(["explorer.exe", "/select,", win_path])
         return {"revealed": True, "path": raw_path}
 
+    @app.get("/api/output-formats")
+    def api_output_formats() -> dict[str, Any]:
+        """What the Save / Download dialog offers; open to LAN clients, which download too."""
+        ctx = CommandContext(config=cfg, store=st, engine=engine, indexer=index_mgr)
+        return run_command("output_formats", ctx, {}).model_dump(mode="json")
+
     @app.post("/api/transcode")
     async def api_transcode(
         file: UploadFile = File(...),
         format: str = Query("wav"),
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
+        sample_rate: int | None = Query(None),
         source_file_id: str | None = Query(None),
         source_start_s: float | None = Query(None, ge=0),
         loop: bool = Query(False),
@@ -1035,7 +1042,7 @@ def create_app(
         """Encode Studio output for Download; nothing is kept on disk. With a library source,
         its metadata is carried over (ADR 0027)."""
         try:
-            spec = parse_spec(format, bit_depth, bitrate)
+            spec = parse_spec(format, bit_depth, bitrate, sample_rate)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         src_row = st.get_file_by_id_or_path(source_file_id) if source_file_id else None
@@ -1244,6 +1251,7 @@ def create_app(
         format: str = Query("wav"),
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
+        sample_rate: int | None = Query(None),
         source_start_s: float | None = Query(None, ge=0),
     ) -> dict[str, Any]:
         _require_local(request)
@@ -1251,7 +1259,7 @@ def create_app(
         if f_row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
         try:
-            spec = parse_spec(format, bit_depth, bitrate)
+            spec = parse_spec(format, bit_depth, bitrate, sample_rate)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         ext = spec.extension
@@ -1325,13 +1333,14 @@ def create_app(
         format: str = Query("wav"),
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
+        sample_rate: int | None = Query(None),
         source_start_s: float | None = Query(None, ge=0),
         markers: str | None = Form(None),
     ) -> dict[str, Any]:
         """Save Studio output into a library folder; the source need not be in the library."""
         _require_local(request)
         try:
-            spec = parse_spec(format, bit_depth, bitrate)
+            spec = parse_spec(format, bit_depth, bitrate, sample_rate)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         marks = _parse_markers(markers, spec)

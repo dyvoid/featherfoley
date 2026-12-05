@@ -119,6 +119,64 @@ def _one_line(exc: Exception) -> str:
     return " ".join(str(exc).split())
 
 
+# --- output_formats -----------------------------------------------------------------------------
+
+
+class OutputFormatsParams(BaseModel):
+    pass
+
+
+class OutputFormat(BaseModel):
+    format: str = Field(description="The value for `format`.")
+    label: str
+    extension: str
+    lossless: bool = Field(description="Takes a bit depth; otherwise a bitrate.")
+    bit_depths: list[int] = Field(description="Allowed `bit_depth` values; 32 is float.")
+    bitrates_kbps: list[int] = Field(description="Allowed `bitrate_kbps` values.")
+    sample_rates: list[int] = Field(description="Allowed `sample_rate` values in Hz.")
+
+
+class OutputFormatsResult(BaseModel):
+    formats: list[OutputFormat]
+    default_bit_depth: int
+    default_bitrate_kbps: int
+
+
+@command("output_formats", OutputFormatsParams, OutputFormatsResult)
+def output_formats(ctx: CommandContext, p: OutputFormatsParams) -> OutputFormatsResult:
+    """The output formats, bit depths, bitrates and sample rates renders can write."""
+    from .transcode import (
+        BIT_DEPTHS,
+        BITRATES,
+        DEFAULT_BIT_DEPTH,
+        DEFAULT_BITRATE_KBPS,
+        EXTENSIONS,
+        FORMAT_SAMPLE_RATES,
+        LABELS,
+        SAMPLE_RATES,
+    )
+
+    return OutputFormatsResult(
+        formats=[
+            OutputFormat(
+                format=fmt,
+                label=LABELS[fmt],
+                extension=ext,
+                lossless=fmt in BIT_DEPTHS,
+                bit_depths=list(BIT_DEPTHS.get(fmt, ())),
+                bitrates_kbps=list(BITRATES.get(fmt, ())),
+                sample_rates=list(FORMAT_SAMPLE_RATES.get(fmt, SAMPLE_RATES)),
+            )
+            for fmt, ext in EXTENSIONS.items()
+        ],
+        default_bit_depth=DEFAULT_BIT_DEPTH,
+        default_bitrate_kbps=DEFAULT_BITRATE_KBPS,
+    )
+
+
+# --- shared output options ----------------------------------------------------------------------
+
+
 class OutputParams(BaseModel):
     format: Literal["wav", "flac", "mp3", "ogg", "opus"] | None = Field(
         default=None,

@@ -53,7 +53,7 @@ from .commands import (
     StatusResult,
     UserDataResult,
 )
-from .commands_fx import FxApplyResult, FxModulesResult, FxRenderResult
+from .commands_fx import FxApplyResult, FxModulesResult, FxRenderResult, OutputFormatsResult
 from .config import Config, ConfigNotFoundError, load_config
 from .dispatch import run as _run
 from .dispatch import wait_for_index, with_indexed_outputs
@@ -1024,6 +1024,34 @@ def cmd_fx_modules(as_json: JsonFlag = None, config_file: ConfigFile = None) -> 
         console.print("Full parameter schemas and the chain file format: --json.")
 
     _execute("fx_modules", {}, as_json, config_file, render)
+
+
+@fx_app.command("formats")
+@_runs("output_formats")
+def cmd_fx_formats(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
+    """Output formats with their bit depths, bitrates and sample rates (`render`, `apply`)."""
+
+    def render(res: OutputFormatsResult) -> None:
+        table = Table(title="Output formats")
+        table.add_column("Format", style="bold white")
+        table.add_column("Bit depth / bitrate")
+        table.add_column("Sample rates (Hz)")
+        for f in res.formats:
+            quality = (
+                ", ".join("32 float" if d == 32 else f"{d}-bit" for d in f.bit_depths)
+                if f.lossless
+                else ", ".join(f"{r} kbps" for r in f.bitrates_kbps)
+            )
+            table.add_row(
+                escape(f.format), escape(quality), escape(", ".join(map(str, f.sample_rates)))
+            )
+        console.print(table)
+        console.print(
+            f"Defaults: {res.default_bit_depth}-bit, {res.default_bitrate_kbps} kbps, "
+            "the source's sample rate."
+        )
+
+    _execute("output_formats", {}, as_json, config_file, render)
 
 
 @fx_app.command("render")

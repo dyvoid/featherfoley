@@ -378,3 +378,39 @@ def test_markers_through_the_endpoints(tmp_path: Path) -> None:
                 data={"markers": bad},
             )
         assert r.status_code == 400, (bad, fmt)
+
+
+def test_endpoints_take_a_sample_rate(tmp_path: Path) -> None:
+    client, fid = _client(tmp_path)
+    formats = client.get("/api/output-formats", headers={}).json()
+    assert {f["format"] for f in formats["formats"]} == {"wav", "flac", "mp3", "ogg", "opus"}
+    up = _upload(tmp_path / "up.wav", 1.0)
+    with up.open("rb") as f:
+        r = client.post(
+            "/api/transcode",
+            params={"format": "flac", "bit_depth": "16", "sample_rate": "44100"},
+            files={"file": ("x.wav", f, "audio/wav")},
+        )
+    out = tmp_path / "r.flac"
+    out.write_bytes(r.content)
+    assert sf.info(out).samplerate == 44100
+    with up.open("rb") as f:
+        r = client.post(
+            "/api/library/save",
+            params={
+                "folder": str(tmp_path / "sfx" / "Swamp"),
+                "name": "resampled",
+                "sample_rate": "96000",
+                "source_file_id": fid,
+            },
+            files={"file": ("x.wav", f, "audio/wav")},
+        )
+    assert r.status_code == 200, r.text
+    assert r.json()["hit"]["sample_rate"] == 96000
+    with up.open("rb") as f:
+        bad = client.post(
+            "/api/transcode",
+            params={"format": "opus", "sample_rate": "44100"},
+            files={"file": ("x.wav", f, "audio/wav")},
+        )
+    assert bad.status_code == 400
