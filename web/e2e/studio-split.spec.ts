@@ -217,6 +217,11 @@ test.describe("split page", () => {
     await expect(dlg).toHaveCount(0);
     expect(saveCalls(api)).toHaveLength(4);
     expect(saveCalls(api)[0]).toContain("name=snd0_01");
+    // Each piece says where it starts in the source, so its metadata can follow it.
+    const starts = saveCalls(api).map((c) =>
+      Number(new URLSearchParams(c.split("?")[1]).get("source_start_s"))
+    );
+    expect(starts.every((t, i) => i === 0 || t > starts[i - 1])).toBe(true);
   });
 });
 

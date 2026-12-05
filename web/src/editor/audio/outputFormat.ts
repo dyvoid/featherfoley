@@ -99,6 +99,30 @@ export function uploadWav(
   return encodeWav(channels, sampleRate, fmt);
 }
 
+/** Where an output comes from, so the backend can carry the source's metadata and mark
+ * loops (ADR 0027). */
+export interface OutputSource {
+  /** The library file the output was made from; null when the source is not in the library. */
+  fileId: string | null;
+  /** Seconds into that file where the output's first sample sits; null when the output is
+   * not a plain stretch of it (reversed, or made from a replaced source). */
+  startS: number | null;
+  /** The output is a loop. */
+  loop: boolean;
+}
+
+/** Query parameters for an output's source, understood by library/save and /api/transcode. */
+export function sourceParams(source: OutputSource): Record<string, string> {
+  const params: Record<string, string> = { loop: String(source.loop) };
+  if (source.fileId) {
+    params.source_file_id = source.fileId;
+    if (source.startS !== null) {
+      params.source_start_s = String(Math.max(0, source.startS));
+    }
+  }
+  return params;
+}
+
 /** Query parameters understood by save-edited and /api/transcode. */
 export function specParams(spec: OutputSpec): Record<string, string> {
   return BIT_DEPTHS[spec.format]
@@ -110,7 +134,8 @@ export function specParams(spec: OutputSpec): Record<string, string> {
 export async function encodeForDownload(
   channels: readonly Float32Array[],
   sampleRate: number,
-  spec: OutputSpec
+  spec: OutputSpec,
+  source: OutputSource
 ): Promise<Blob> {
   const form = new FormData();
   form.append(
@@ -119,7 +144,7 @@ export async function encodeForDownload(
     "export.wav"
   );
   const res = await fetch(
-    `/api/transcode?${new URLSearchParams(specParams(spec))}`,
+    `/api/transcode?${new URLSearchParams({ ...specParams(spec), ...sourceParams(source) })}`,
     { method: "POST", body: form }
   );
   if (!res.ok) {
