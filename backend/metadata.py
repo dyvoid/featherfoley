@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import re
-import struct
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from pathlib import Path
 
-from .scan import normalize_path, to_os_path
+from .riff import read_chunks
+from .scan import normalize_path
 
 NOISE_TOKENS: set[str] = {
     "final",
@@ -121,73 +121,14 @@ def tokenize_identifier(text: str) -> list[str]:
 
 
 def parse_wav_chunks(path: str | Path) -> dict[str, str]:
+    """Search fields from a WAV's bext and iXML chunks."""
     extracted: dict[str, str] = {}
-    os_path = to_os_path(path)
-    try:
-        with open(os_path, "rb") as f:
-            header = f.read(12)
-            if len(header) < 12:
-                return extracted
-            riff_id, _, wave_id = struct.unpack("<4sI4s", header)
-            if riff_id not in (b"RIFF", b"RF64") or wave_id != b"WAVE":
-                return extracted
-
-            ds64_sizes: dict[bytes, int] = {}
-            while True:
-                chunk_hdr = f.read(8)
-                if len(chunk_hdr) < 8:
-                    break
-                chunk_id, chunk_size = struct.unpack("<4sI", chunk_hdr)
-                cid = chunk_id.decode("latin-1", errors="ignore").strip()
-
-                if cid == "ds64" and 28 <= chunk_size <= 1024 * 1024:
-                    data = f.read(chunk_size)
-                    ds64_sizes = _parse_ds64_bytes(data)
-                    if chunk_size % 2 == 1:
-                        f.seek(1, 1)
-                    continue
-
-                if chunk_size == 0xFFFFFFFF:
-                    real_size = ds64_sizes.get(chunk_id)
-                    if real_size is None:
-                        break
-                    chunk_size = real_size
-
-                if cid.lower() == "bext" and 0 < chunk_size <= 2 * 1024 * 1024:
-                    data = f.read(chunk_size)
-                    _parse_bext_bytes(data, extracted)
-                elif cid.lower() == "ixml" and 0 < chunk_size <= 4 * 1024 * 1024:
-                    data = f.read(chunk_size)
-                    _parse_ixml_bytes(data, extracted)
-                elif chunk_size > 4 * 1024 * 1024 * 1024:
-                    break
-                else:
-                    f.seek(chunk_size, 1)
-
-                if chunk_size % 2 == 1:
-                    f.seek(1, 1)
-    except OSError:
-        return extracted
-
+    chunks = read_chunks(path, (b"bext", b"iXML"))
+    if b"bext" in chunks:
+        _parse_bext_bytes(chunks[b"bext"], extracted)
+    if b"iXML" in chunks:
+        _parse_ixml_bytes(chunks[b"iXML"], extracted)
     return extracted
-
-
-def _parse_ds64_bytes(data: bytes) -> dict[bytes, int]:
-    """Parse an RF64 ds64 chunk into a chunk-id -> real-size map (incl. b'data')."""
-    sizes: dict[bytes, int] = {}
-    if len(data) < 28:
-        return sizes
-    _, data_size, _ = struct.unpack("<QQQ", data[:24])
-    sizes[b"data"] = int(data_size)
-    table_len = struct.unpack("<I", data[24:28])[0]
-    offset = 28
-    for _ in range(min(table_len, 1024)):
-        if offset + 12 > len(data):
-            break
-        cid, csize = struct.unpack("<4sQ", data[offset : offset + 12])
-        sizes[cid] = int(csize)
-        offset += 12
-    return sizes
 
 
 def _clean_c_str(raw: bytes) -> str:
