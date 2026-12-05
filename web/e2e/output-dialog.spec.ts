@@ -59,6 +59,21 @@ test("Download opens a dialog and downloads in the chosen format", async ({ app,
   expect(api.callsTo("POST /api/transcode")).toHaveLength(1);
 });
 
+test("a 16-bit WAV download is encoded by the backend, not the browser", async ({ app, api }) => {
+  await clearStoredFormat(app);
+  await openStudio(app);
+  await downloadButton(app).click();
+  const dlg = downloadDialog(app);
+  await pill(dlg, "Bit depth", "16-bit").click();
+  const download = app.waitForEvent("download");
+  await dlg.getByRole("button", { name: "Download", exact: true }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.wav$/);
+  const calls = api.callsTo("POST /api/transcode");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toContain("format=wav");
+  expect(calls[0]).toContain("bit_depth=16");
+});
+
 test("the chosen format is remembered for the next dialog", async ({ app }) => {
   await clearStoredFormat(app);
   await openStudio(app);

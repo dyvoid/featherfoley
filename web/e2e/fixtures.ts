@@ -359,7 +359,9 @@ export class MockApi {
       if (this.opts.saveDelayMs > 0) {
         await new Promise((r) => setTimeout(r, this.opts.saveDelayMs));
       }
-      return route.fulfill({ status: 200, headers: { "Content-Type": "audio/flac" }, body: "fLaC" });
+      const fmt = url.searchParams.get("format") ?? "wav";
+      const type = { wav: "audio/wav", flac: "audio/flac", mp3: "audio/mpeg" }[fmt] ?? "audio/ogg";
+      return route.fulfill({ status: 200, headers: { "Content-Type": type }, body: fmt });
     }
     const fileMatch = /^\/api\/files\/([^/]+)$/.exec(p);
     if (fileMatch) {
