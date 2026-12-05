@@ -1,7 +1,9 @@
 /**
  * Output format chosen in the Save / Download dialog. Every output is sent to
  * the backend as lossless WAV and encoded there (POST /api/transcode, or
- * save-edited directly), which also dithers 16-bit targets (ADR 0026).
+ * library/save), which also dithers 16-bit targets (ADR 0026). What can be
+ * chosen comes from the backend (`output_formats`, GET /api/output-formats),
+ * so its tables live in one place.
  */
 import { encodeWav, WavFormat } from "./wav";
 
@@ -13,79 +15,107 @@ export interface OutputSpec {
   bitDepth: number;
   /** Lossy formats, kbps. */
   bitrate: number;
+  /** Resample to this rate (Hz); null keeps the source's. */
+  sampleRate: number | null;
 }
 
-export const FORMAT_CHOICES: { value: OutputFormat; label: string }[] = [
-  { value: "wav", label: "WAV" },
-  { value: "flac", label: "FLAC" },
-  { value: "mp3", label: "MP3" },
-  { value: "ogg", label: "OGG" },
-  { value: "opus", label: "Opus" },
-];
+/** One format as the backend describes it. */
+export interface FormatInfo {
+  format: OutputFormat;
+  label: string;
+  extension: string;
+  /** Takes a bit depth; otherwise a bitrate. */
+  lossless: boolean;
+  bit_depths: number[];
+  bitrates_kbps: number[];
+  sample_rates: number[];
+}
 
-/** Mirrors backend/transcode.py; the backend rejects anything else. */
-export const BIT_DEPTHS: Partial<Record<OutputFormat, number[]>> = {
-  wav: [16, 24, 32],
-  flac: [16, 24],
-};
+export interface FormatCatalog {
+  formats: FormatInfo[];
+  default_bit_depth: number;
+  default_bitrate_kbps: number;
+}
 
-export const BITRATES: Partial<Record<OutputFormat, number[]>> = {
-  mp3: [128, 192, 256, 320],
-  ogg: [96, 128, 192, 256, 320],
-  opus: [64, 96, 128, 192, 256],
-};
+let pendingCatalog: Promise<FormatCatalog> | null = null;
 
-const EXTENSIONS: Record<OutputFormat, string> = {
-  wav: ".wav",
-  flac: ".flac",
-  mp3: ".mp3",
-  ogg: ".ogg",
-  opus: ".opus",
-};
+/** The output formats, fetched once per page load (a failed fetch is retried on the next call). */
+export function fetchFormatCatalog(): Promise<FormatCatalog> {
+  if (!pendingCatalog) {
+    pendingCatalog = fetch("/api/output-formats")
+      .then(async (r) => {
+        if (!r.ok) {
+          throw new Error(`Could not load the output formats (${r.status})`);
+        }
+        return (await r.json()) as FormatCatalog;
+      })
+      .catch((err: unknown) => {
+        pendingCatalog = null;
+        throw err;
+      });
+  }
+  return pendingCatalog;
+}
+
+export function formatInfo(cat: FormatCatalog, format: OutputFormat): FormatInfo {
+  return cat.formats.find((f) => f.format === format) ?? cat.formats[0];
+}
 
 export const DEFAULT_OUTPUT_SPEC: OutputSpec = {
   format: "wav",
   bitDepth: 24,
   bitrate: 192,
+  sampleRate: null,
 };
 
-export function extensionOf(spec: OutputSpec): string {
-  return EXTENSIONS[spec.format];
+export function extensionOf(cat: FormatCatalog, spec: OutputSpec): string {
+  return formatInfo(cat, spec.format).extension;
 }
 
-/** Keep the spec valid when the format changes (e.g. 32-bit WAV → FLAC). */
-export function normalizeSpec(spec: OutputSpec): OutputSpec {
-  const depths = BIT_DEPTHS[spec.format];
-  const rates = BITRATES[spec.format];
+/** Keep the spec valid when the format changes (e.g. 32-bit WAV → FLAC, 96 kHz → Opus). */
+export function normalizeSpec(cat: FormatCatalog, spec: OutputSpec): OutputSpec {
+  const info = cat.formats.find((f) => f.format === spec.format) ?? cat.formats[0];
+  const depths = info.bit_depths;
+  const rates = info.bitrates_kbps;
   return {
-    format: spec.format,
+    format: info.format,
     bitDepth:
-      depths && !depths.includes(spec.bitDepth) ? 24 : spec.bitDepth,
-    bitrate: rates && !rates.includes(spec.bitrate) ? 192 : spec.bitrate,
+      depths.length > 0 && !depths.includes(spec.bitDepth)
+        ? cat.default_bit_depth
+        : spec.bitDepth,
+    bitrate:
+      rates.length > 0 && !rates.includes(spec.bitrate) ? cat.default_bitrate_kbps : spec.bitrate,
+    sampleRate:
+      spec.sampleRate !== null && info.sample_rates.includes(spec.sampleRate)
+        ? spec.sampleRate
+        : null,
   };
 }
 
 /** Swap any known audio extension on `name` for the spec's one. */
-export function withExtension(name: string, spec: OutputSpec): string {
-  return `${stripExtension(name)}${extensionOf(spec)}`;
+export function withExtension(cat: FormatCatalog, name: string, spec: OutputSpec): string {
+  return `${stripExtension(cat, name)}${extensionOf(cat, spec)}`;
 }
 
-export function stripExtension(name: string): string {
+export function stripExtension(cat: FormatCatalog, name: string): string {
   const lower = name.toLowerCase();
-  for (const ext of Object.values(EXTENSIONS)) {
-    if (lower.endsWith(ext)) {
-      return name.slice(0, -ext.length);
+  for (const { extension } of cat.formats) {
+    if (lower.endsWith(extension)) {
+      return name.slice(0, -extension.length);
     }
   }
   return name;
 }
 
-export function describeSpec(spec: OutputSpec): string {
-  if (BIT_DEPTHS[spec.format]) {
-    const depth = spec.bitDepth === 32 ? "32-bit float" : `${spec.bitDepth}-bit`;
-    return `${spec.format.toUpperCase()} ${depth}`;
-  }
-  return `${spec.format === "opus" ? "Opus" : spec.format.toUpperCase()} ${spec.bitrate} kbps`;
+export function describeSpec(cat: FormatCatalog, spec: OutputSpec): string {
+  const info = formatInfo(cat, spec.format);
+  const quality = info.lossless
+    ? spec.bitDepth === 32
+      ? "32-bit float"
+      : `${spec.bitDepth}-bit`
+    : `${spec.bitrate} kbps`;
+  const rate = spec.sampleRate ? `, ${spec.sampleRate / 1000} kHz` : "";
+  return `${info.label} ${quality}${rate}`;
 }
 
 /** The WAV sent to the backend: float only when 32-bit float is wanted. */
@@ -140,15 +170,20 @@ export function sourceParams(source: OutputSource): Record<string, string> {
   return params;
 }
 
-/** Query parameters understood by save-edited and /api/transcode. */
-export function specParams(spec: OutputSpec): Record<string, string> {
-  return BIT_DEPTHS[spec.format]
+/** Query parameters understood by library/save and /api/transcode. */
+export function specParams(cat: FormatCatalog, spec: OutputSpec): Record<string, string> {
+  const params: Record<string, string> = formatInfo(cat, spec.format).lossless
     ? { format: spec.format, bit_depth: String(spec.bitDepth) }
     : { format: spec.format, bitrate: String(spec.bitrate) };
+  if (spec.sampleRate !== null) {
+    params.sample_rate = String(spec.sampleRate);
+  }
+  return params;
 }
 
 /** Encode for download, in the backend like every other output. */
 export async function encodeForDownload(
+  cat: FormatCatalog,
   channels: readonly Float32Array[],
   sampleRate: number,
   spec: OutputSpec,
@@ -157,7 +192,7 @@ export async function encodeForDownload(
 ): Promise<Blob> {
   const form = uploadForm(uploadWav(channels, sampleRate, spec), "export.wav", markers);
   const res = await fetch(
-    `/api/transcode?${new URLSearchParams({ ...specParams(spec), ...sourceParams(source) })}`,
+    `/api/transcode?${new URLSearchParams({ ...specParams(cat, spec), ...sourceParams(source) })}`,
     { method: "POST", body: form }
   );
   if (!res.ok) {
@@ -169,14 +204,15 @@ export async function encodeForDownload(
 
 const STORAGE_KEY = "sfx.studio.outputSpec";
 
-/** Last used format, per viewer; any storage failure falls back to WAV 24. */
+/** Last used format, per viewer, as stored: check it with `normalizeSpec` once the
+ * catalog is in. Any storage failure falls back to WAV 24. */
 export function loadOutputSpec(): OutputSpec {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<OutputSpec>;
-      if (p.format && p.format in EXTENSIONS) {
-        return normalizeSpec({ ...DEFAULT_OUTPUT_SPEC, ...p } as OutputSpec);
+      if (typeof p.format === "string") {
+        return { ...DEFAULT_OUTPUT_SPEC, ...p } as OutputSpec;
       }
     }
   } catch {

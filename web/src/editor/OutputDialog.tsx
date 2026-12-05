@@ -3,10 +3,9 @@ import { Check, X } from "lucide-react";
 import { FolderTree } from "../components/FolderTree";
 import { FolderEntry } from "../types";
 import {
-  BIT_DEPTHS,
-  BITRATES,
   extensionOf,
-  FORMAT_CHOICES,
+  FormatCatalog,
+  formatInfo,
   OutputSpec,
   stripExtension,
 } from "./audio/outputFormat";
@@ -31,6 +30,8 @@ interface OutputDialogProps {
   setFileName: (name: string) => void;
   /** What the output contains, one line each ("Trim 0.80–5.10 s", ...). */
   included: string[];
+  /** The formats the backend can write. */
+  formats: FormatCatalog;
   outputSpec: OutputSpec;
   setOutputSpec: (spec: OutputSpec) => void;
   folder: string;
@@ -61,11 +62,10 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
   const count = p.takeStems?.length ?? 1;
   const [pickerOpen, setPickerOpen] = useState<boolean>(toLibrary && !p.folder);
   const [folderFilter, setFolderFilter] = useState<string>("");
-  const qualityChoices: { kind: "depth" | "bitrate"; values: number[] } = BIT_DEPTHS[
-    p.outputSpec.format
-  ]
-    ? { kind: "depth", values: BIT_DEPTHS[p.outputSpec.format] ?? [] }
-    : { kind: "bitrate", values: BITRATES[p.outputSpec.format] ?? [] };
+  const info = formatInfo(p.formats, p.outputSpec.format);
+  const qualityChoices: { kind: "depth" | "bitrate"; values: number[] } = info.lossless
+    ? { kind: "depth", values: info.bit_depths }
+    : { kind: "bitrate", values: info.bitrates_kbps };
   const asZip = multi && !toLibrary && p.zip;
   const title = p.takeStems !== null
     ? toLibrary
@@ -76,7 +76,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
     : "Download";
   const nameMissing = multi
     ? asZip && !p.zipName.trim().replace(/\.zip$/i, "").trim()
-    : !stripExtension(p.fileName.trim());
+    : !stripExtension(p.formats, p.fileName.trim());
   const folderMissing = toLibrary && !p.folder;
   const verb = toLibrary ? "Save" : "Download";
   const confirmLabel = asZip
@@ -167,7 +167,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
             <>
               <ul className="sfx-included-files ds-tnum ds-scroll" aria-label="Files">
                 {(p.takeStems ?? []).map((stem) => (
-                  <li key={stem}>{`${stem}${extensionOf(p.outputSpec)}`}</li>
+                  <li key={stem}>{`${stem}${extensionOf(p.formats, p.outputSpec)}`}</li>
                 ))}
               </ul>
               {!toLibrary && (
@@ -318,7 +318,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
 
           <span className="ds-input-label">Format</span>
           <div className="ds-segmented" role="group" aria-label="Format">
-            {FORMAT_CHOICES.map(({ value, label }) => (
+            {p.formats.formats.map(({ format: value, label }) => (
               <button
                 key={value}
                 type="button"
