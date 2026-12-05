@@ -111,6 +111,23 @@ export interface OutputSource {
   loop: boolean;
 }
 
+/** A named point in an output, in frames of the uploaded audio; written as a WAV cue
+ * point (ADR 0027). */
+export interface OutputMarker {
+  at: number;
+  label: string;
+}
+
+/** The upload form for /api/transcode and library/save: the audio and any markers. */
+export function uploadForm(wav: ArrayBuffer, name: string, markers?: OutputMarker[]): FormData {
+  const form = new FormData();
+  form.append("file", new Blob([wav], { type: "audio/wav" }), name);
+  if (markers && markers.length > 0) {
+    form.append("markers", JSON.stringify(markers));
+  }
+  return form;
+}
+
 /** Query parameters for an output's source, understood by library/save and /api/transcode. */
 export function sourceParams(source: OutputSource): Record<string, string> {
   const params: Record<string, string> = { loop: String(source.loop) };
@@ -135,14 +152,10 @@ export async function encodeForDownload(
   channels: readonly Float32Array[],
   sampleRate: number,
   spec: OutputSpec,
-  source: OutputSource
+  source: OutputSource,
+  markers?: OutputMarker[]
 ): Promise<Blob> {
-  const form = new FormData();
-  form.append(
-    "file",
-    new Blob([uploadWav(channels, sampleRate, spec)], { type: "audio/wav" }),
-    "export.wav"
-  );
+  const form = uploadForm(uploadWav(channels, sampleRate, spec), "export.wav", markers);
   const res = await fetch(
     `/api/transcode?${new URLSearchParams({ ...specParams(spec), ...sourceParams(source) })}`,
     { method: "POST", body: form }

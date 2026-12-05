@@ -225,6 +225,66 @@ test.describe("split page", () => {
   });
 });
 
+test.describe("split page as one file", () => {
+  test.use({ apiOptions: { audioPauses: true } });
+
+  test("P10 One file with markers downloads the whole sound as one WAV, a marker per piece", async ({
+    app,
+    api,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    await app.getByRole("button", { name: "Download 4 files" }).click();
+    const dlg = app.getByRole("dialog", { name: "Download pieces" });
+    const output = dlg.getByRole("group", { name: "Output" });
+    const separate = output.getByRole("button", { name: "Separate files" });
+    await expect(separate).toHaveAttribute("aria-pressed", "true");
+    const formats = dlg.getByRole("group", { name: "Format" });
+    const fmt = (name: string) => formats.getByRole("button", { name, exact: true });
+    await fmt("FLAC").click();
+    const oneFile = output.getByRole("button", { name: "One file with markers" });
+    await oneFile.click();
+    // Markers live in WAV only: the format moves to WAV and the others wait in place.
+    await expect(oneFile).toBeFocused();
+    await expect(fmt("WAV")).toHaveAttribute("aria-pressed", "true");
+    await expect(fmt("FLAC")).toBeDisabled();
+    await expect(dlg.getByRole("list", { name: "Files" })).toHaveCount(0);
+    await expect(dlg.getByLabel("Filename")).toHaveValue("snd0_pieces.wav");
+
+    const request = app.waitForRequest((r) => r.url().includes("/api/transcode"));
+    const download = app.waitForEvent("download");
+    await dlg.getByRole("button", { name: "Download", exact: true }).click();
+    expect((await download).suggestedFilename()).toBe("snd0_pieces.wav");
+    const body = (await request).postDataBuffer()?.toString("latin1") ?? "";
+    expect(body).toContain('name="markers"');
+    for (const name of ["snd0_01", "snd0_02", "snd0_03", "snd0_04"]) {
+      expect(body).toContain(`"label":"${name}"`);
+    }
+    expect(api.callsTo("POST /api/transcode")).toHaveLength(1);
+    expect(api.callsTo("POST /api/transcode")[0]).toContain("format=wav");
+
+    // The choice is kept; back to separate files, every format is open again.
+    await app.getByRole("button", { name: "Download 4 files" }).click();
+    await expect(oneFile).toHaveAttribute("aria-pressed", "true");
+    await separate.click();
+    await expect(fmt("FLAC")).toBeEnabled();
+  });
+
+  test("P10 One file with markers saves one file to the library", async ({ app, api }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    await app.getByRole("button", { name: "Save to Library" }).click();
+    const dlg = app.getByRole("dialog", { name: "Save pieces to library" });
+    const output = dlg.getByRole("group", { name: "Output" });
+    await output.getByRole("button", { name: "One file with markers" }).click();
+    await dlg.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dlg).toHaveCount(0);
+    expect(saveCalls(api)).toHaveLength(1);
+    expect(saveCalls(api)[0]).toContain("name=snd0_pieces");
+    expect(saveCalls(api)[0]).toContain("format=wav");
+  });
+});
+
 test("P10 Variations takes download as one zip by default", async ({ app }) => {
   await openStudio(app);
   await openFromCreate(app, "Create variations");

@@ -102,6 +102,7 @@ import {
   loadOutputSpec,
   loadZipMulti,
   normalizeSpec,
+  OutputMarker,
   OutputSource,
   OutputSpec,
   sourceParams,
@@ -354,6 +355,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** While a piece plays, the sample where playback stops. */
   const splitStopAtRef = useRef<number | null>(null);
   /** Several files download as one zip (remembered per browser). */
+  /** The Split page outputs one file with a marker per piece instead of the pieces. */
+  const [splitOneFile, setSplitOneFileState] = useState<boolean>(false);
   const [zipMulti, setZipMultiState] = useState<boolean>(loadZipMulti);
   const setZipMulti = useCallback((on: boolean) => {
     setZipMultiState(on);
@@ -428,6 +431,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
     storeOutputSpec(spec);
     setSaveName((name) => (name ? withExtension(name, spec) : name));
   }, []);
+  // Markers live in WAV only: choosing one file switches the format to WAV.
+  const setSplitOneFile = useCallback(
+    (on: boolean) => {
+      setSplitOneFileState(on);
+      if (on && outputSpec.format !== "wav") {
+        setOutputSpec({ ...outputSpec, format: "wav" });
+      }
+    },
+    [outputSpec, setOutputSpec]
+  );
   const [savingToLibrary, setSavingToLibrary] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string>("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -1999,17 +2012,44 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [source.kind, processedRegion, origin, sampleRate]
   );
 
+  /** The Split page as one file: the whole edited sound, a marker at each included piece. */
+  const splitAsOneFile = page === "split" && splitOneFile;
+  const splitMarkers = useMemo(
+    (): OutputMarker[] =>
+      splitPlan.segments.flatMap((seg, i) =>
+        splitIncluded[i] ? [{ at: seg.start, label: splitStems[i] }] : []
+      ),
+    [splitPlan.segments, splitIncluded, splitStems]
+  );
+
   /** This page's single-file output, rendered now (the debounced bake may lag the markers). */
   const currentOutput = useCallback((): {
     channels: Float32Array[];
     source: OutputSource;
+    markers?: OutputMarker[];
   } | null => {
+    if (splitAsOneFile) {
+      return (
+        processedChannels && {
+          channels: processedChannels,
+          source: outputSource(0, false),
+          markers: splitMarkers,
+        }
+      );
+    }
     if (onLoopPage) {
       const baked = bakeLoopWithStart();
       return baked && { channels: baked.channels, source: outputSource(baked.start, true) };
     }
     return processedChannels && { channels: processedChannels, source: outputSource(0, false) };
-  }, [onLoopPage, bakeLoopWithStart, processedChannels, outputSource]);
+  }, [
+    splitAsOneFile,
+    splitMarkers,
+    onLoopPage,
+    bakeLoopWithStart,
+    processedChannels,
+    outputSource,
+  ]);
 
   const downloadOutput = useCallback(
     async (filename: string): Promise<boolean> => {
@@ -2020,7 +2060,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
       setStatusMsg(`Encoding ${filename}…`);
       setDownloading(true);
       try {
-        const blob = await encodeForDownload(out.channels, sampleRate, outputSpec, out.source);
+        const blob = await encodeForDownload(
+          out.channels,
+          sampleRate,
+          outputSpec,
+          out.source,
+          out.markers
+        );
         downloadBlob(blob, filename);
         setStatusMsg(
           `Downloaded ${filename} (${(blob.size / 1024 / 1024).toFixed(2)} MB)`
@@ -2061,6 +2107,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             overwrite,
             encode: specParams(outputSpec),
             source: sourceParams(out.source),
+            markers: out.markers,
           }
         );
         onSavedToLibrary(savedHit);
@@ -2205,7 +2252,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
         if (multiOutputs.length === 0) {
           return;
         }
-        setZipName(`${stemBase}${page === "split" ? "_pieces" : "_takes"}.zip`);
+        const stem = `${stemBase}${page === "split" ? "_pieces" : "_takes"}`;
+        setZipName(`${stem}.zip`);
+        setSaveName(`${stem}${extensionOf(outputSpec)}`);
       } else {
         if (!outputChannels) {
           return;
@@ -2238,7 +2287,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     // Pressing Enter in the field: keep focus in the dialog once it locks.
     saveConfirmRef.current?.focus();
     let ok = false;
-    if (multiOutputs) {
+    if (multiOutputs && !splitAsOneFile) {
       if (mode === "save") {
         ok = await saveTakesToLibrary();
       } else if (zipMulti) {
@@ -2267,6 +2316,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     saveDlg,
     outputBusy,
     multiOutputs,
+    splitAsOneFile,
     zipMulti,
     zipName,
     saveName,
@@ -3920,6 +3970,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           mode={saveDlg}
           takeStems={multiOutputs ? multiOutputs.map((v) => v.name) : null}
           multiNoun={page === "split" ? "pieces" : "takes"}
+          oneFile={page === "split" ? splitOneFile : null}
+          setOneFile={setSplitOneFile}
           zip={zipMulti}
           setZip={setZipMulti}
           zipName={zipName}

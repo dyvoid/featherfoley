@@ -12,6 +12,7 @@ import {
   SearchPageResponse,
   SortMode,
 } from "./types";
+import { OutputMarker, uploadForm } from "./editor/audio/outputFormat";
 
 /** The server's own reason for a failed request (FastAPI's `detail`), else the status text. */
 async function failureReason(res: Response): Promise<string> {
@@ -245,6 +246,8 @@ export async function saveToLibraryFolder(
      * metadata the new file inherits, where the output starts in it, and whether it is a
      * loop (tagged "loop"). */
     source: Record<string, string>;
+    /** Cue points to write (WAV only). */
+    markers?: OutputMarker[];
   }
 ): Promise<SearchHit> {
   const params = new URLSearchParams({ ...options.encode, ...options.source });
@@ -252,10 +255,7 @@ export async function saveToLibraryFolder(
   params.set("name", options.name);
   params.set("overwrite", String(options.overwrite));
 
-  const form = new FormData();
-  const blob = new Blob([wavBuffer], { type: "audio/wav" });
-  form.append("file", blob, `${options.name}.wav`);
-
+  const form = uploadForm(wavBuffer, `${options.name}.wav`, options.markers);
   const res = await fetch(`/api/library/save?${params}`, {
     method: "POST",
     body: form,
