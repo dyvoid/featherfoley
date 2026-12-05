@@ -20,13 +20,17 @@ presets on its `ModuleDef` where they save real work ([ADR 0022](docs/adr/0022-m
   Variations, Split, Loop bake and seam, Trim silence, then the dynamics traces measured from
   stages (this also takes their trace off the main thread). Browser copies remain only for the
   core live indicators that ADR names.
+- Save / Download dialog: it outgrows short windows; a redesign is being proposed. The export
+  sample rate is served per format by `output_formats` and taken by every export endpoint, but the
+  dialog has no picker for it yet; it belongs in the redesign ([ADR
+  0028](docs/adr/0028-backend-owns-the-output-format-list.md)).
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
   locally and scaled int16 from other machines ([ADR 0011](docs/adr/0011-backend-effects-chain.md)).
 - Browser memory: superseded renders are released, but the trim-view composites and the loop bake
   are still full copies.
 - The 4x-oversampled clipper overshoots its threshold by up to ~2 dB on full-band material.
-- e2e in the cloud container: L1 and S5 fail on `main` too; S15, L4, D4, the P7 pills and the
-  loop-candidate test are flaky under full-suite load.
+- e2e in the cloud container: L1 and S5 fail on `main` too; S15, L4, D4, P19, the P7 pills and
+  the loop-candidate test are flaky under full-suite load.
 
 ## Open questions
 
