@@ -490,6 +490,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const reportError = useCallback((msg: string) => {
     setErrMsg(msg);
   }, []);
+  /** Save or Download asked for before the formats were in; opens once they are. */
+  const [pendingDlg, setPendingDlg] = useState<"save" | "download" | null>(null);
   // A failed load is reported; opening Save or Download tries again.
   const loadFormats = useCallback(() => {
     fetchFormatCatalog()
@@ -498,6 +500,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setOutputSpecState((spec) => normalizeSpec(cat, spec));
       })
       .catch((err: unknown) => {
+        setPendingDlg(null);
         reportError(err instanceof Error ? err.message : String(err));
       });
   }, [reportError]);
@@ -2316,6 +2319,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const openOutputDialog = useCallback(
     (mode: "save" | "download") => {
       if (!formats) {
+        setPendingDlg(mode);
         loadFormats();
         return;
       }
@@ -2355,6 +2359,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
       exportSpec,
     ]
   );
+  useEffect(() => {
+    if (pendingDlg && formats) {
+      setPendingDlg(null);
+      openOutputDialog(pendingDlg);
+    }
+  }, [pendingDlg, formats, openOutputDialog]);
 
   const confirmSave = useCallback(async () => {
     const mode = saveDlg;

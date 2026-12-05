@@ -131,6 +131,8 @@ export interface ApiOptions {
   saveErrorDetail: string;
   /** Delay (ms) before save-edited and /api/transcode answer, to keep a save "in flight". */
   saveDelayMs: number;
+  /** How many of the first /api/output-formats requests fail (500). */
+  formatsFailures: number;
   /** Length of the decodeable WAV served by /api/audio/*. */
   audioSeconds: number;
   /** Sample rate of the decodeable WAV (e.g. 8000 for a telephone-band file). */
@@ -171,6 +173,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   saveStatus: 200,
   saveErrorDetail: "Save failed",
   saveDelayMs: 0,
+  formatsFailures: 0,
   audioSeconds: 10,
   audioSampleRate: 44100,
   audioPauses: false,
@@ -187,6 +190,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
 export class MockApi {
   readonly calls: string[] = [];
   readonly favorites = new Set<string>();
+  private formatsFailed = 0;
   readonly wav: Buffer;
   /** The Studio's effects backend (/api/fx/*). */
   readonly fx: FxMock;
@@ -371,6 +375,10 @@ export class MockApi {
       return json({ hit: makeHit(999, { file_id: "f999", filename: `${name}.${ext}` }) });
     }
     if (p === "/api/output-formats") {
+      if (this.formatsFailed < this.opts.formatsFailures) {
+        this.formatsFailed += 1;
+        return json({ detail: "Server unavailable" }, 500);
+      }
       return json(OUTPUT_FORMATS);
     }
     if (p === "/api/transcode") {
