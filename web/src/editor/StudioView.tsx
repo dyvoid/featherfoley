@@ -99,6 +99,8 @@ import {
   downloadBlob,
   encodeForDownload,
   extensionOf,
+  fetchFormatCatalog,
+  FormatCatalog,
   loadOutputSpec,
   loadZipMulti,
   normalizeSpec,
@@ -425,40 +427,61 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   // Find similar sends the edit as 24-bit WAV; Save and Download use outputSpec.
   const exportFormat: WavFormat = "int24";
+  /** What can be exported, from the backend (`output_formats`); null until it is in. */
+  const [formats, setFormats] = useState<FormatCatalog | null>(null);
   const [outputSpec, setOutputSpecState] = useState<OutputSpec>(loadOutputSpec);
-  const setOutputSpec = useCallback((next: OutputSpec) => {
-    const spec = normalizeSpec(next);
-    setOutputSpecState(spec);
-    storeOutputSpec(spec);
-    setSaveName((name) => (name ? withExtension(name, spec) : name));
-  }, []);
+  const setOutputSpec = useCallback(
+    (next: OutputSpec) => {
+      if (!formats) {
+        return;
+      }
+      const spec = normalizeSpec(formats, next);
+      setOutputSpecState(spec);
+      storeOutputSpec(spec);
+      setSaveName((name) => (name ? withExtension(formats, name, spec) : name));
+    },
+    [formats]
+  );
   /** The Split page as one file: markers live in WAV only, so that output is WAV whatever
    * format is remembered for the rest (which this choice leaves alone). */
   const splitAsOneFile = page === "split" && splitOneFile;
   const exportSpec = useMemo(
-    () => (splitAsOneFile ? normalizeSpec({ ...outputSpec, format: "wav" }) : outputSpec),
-    [splitAsOneFile, outputSpec]
+    () =>
+      splitAsOneFile && formats
+        ? normalizeSpec(formats, { ...outputSpec, format: "wav" })
+        : outputSpec,
+    [splitAsOneFile, formats, outputSpec]
   );
   const setSplitOneFile = useCallback(
     (on: boolean) => {
+      if (!formats) {
+        return;
+      }
       setSplitOneFileState(on);
-      const spec = on ? normalizeSpec({ ...outputSpec, format: "wav" }) : outputSpec;
-      setSaveName((name) => (name ? withExtension(name, spec) : name));
+      const spec = on ? normalizeSpec(formats, { ...outputSpec, format: "wav" }) : outputSpec;
+      setSaveName((name) => (name ? withExtension(formats, name, spec) : name));
     },
-    [outputSpec]
+    [formats, outputSpec]
   );
   /** The dialog's format and quality choices; with one file only the WAV depth can change. */
   const setExportSpec = useCallback(
     (next: OutputSpec) => {
+      if (!formats) {
+        return;
+      }
       if (!splitAsOneFile) {
         setOutputSpec(next);
         return;
       }
       setOutputSpec({ ...outputSpec, bitDepth: next.bitDepth });
-      const wav = normalizeSpec({ ...outputSpec, bitDepth: next.bitDepth, format: "wav" });
-      setSaveName((name) => (name ? withExtension(name, wav) : name));
+      const wav = normalizeSpec(formats, {
+        ...outputSpec,
+        bitDepth: next.bitDepth,
+        format: "wav",
+      });
+      setSaveName((name) => (name ? withExtension(formats, name, wav) : name));
     },
-    [splitAsOneFile, outputSpec, setOutputSpec]
+    [formats, splitAsOneFile, outputSpec, setOutputSpec]
   );
   const [savingToLibrary, setSavingToLibrary] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string>("");
@@ -467,6 +490,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const reportError = useCallback((msg: string) => {
     setErrMsg(msg);
   }, []);
+  // A failed load is reported; opening Save or Download tries again.
+  const loadFormats = useCallback(() => {
+    fetchFormatCatalog()
+      .then((cat) => {
+        setFormats(cat);
+        setOutputSpecState((spec) => normalizeSpec(cat, spec));
+      })
+      .catch((err: unknown) => {
+        reportError(err instanceof Error ? err.message : String(err));
+      });
+  }, [reportError]);
+  useEffect(loadFormats, [loadFormats]);
   /** Which output dialog is open; it acts on the current page's output. */
   const [saveDlg, setSaveDlg] = useState<"save" | "download" | null>(null);
   const [saveName, setSaveName] = useState<string>("");
@@ -2076,13 +2111,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const downloadOutput = useCallback(
     async (filename: string): Promise<boolean> => {
       const out = currentOutput();
-      if (!out || out.channels.length === 0) {
+      if (!formats || !out || out.channels.length === 0) {
         return false;
       }
       setStatusMsg(`Encoding ${filename}…`);
       setDownloading(true);
       try {
         const blob = await encodeForDownload(
+          formats,
           out.channels,
           sampleRate,
           exportSpec,
@@ -2103,16 +2139,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setDownloading(false);
       }
     },
-    [currentOutput, sampleRate, exportSpec, reportError]
+    [formats, currentOutput, sampleRate, exportSpec, reportError]
   );
 
   const saveOutputToLibrary = useCallback(
     async (name: string, overwrite: boolean): Promise<boolean> => {
       const out = currentOutput();
-      if (!saveFolder || !out || out.channels.length === 0) {
+      if (!formats || !saveFolder || !out || out.channels.length === 0) {
         return false;
       }
-      const targetLabel = `${name}${extensionOf(exportSpec)}`;
+      const targetLabel = `${name}${extensionOf(formats, exportSpec)}`;
       setSavingToLibrary(true);
       setErrMsg(null);
       setStatusMsg(
@@ -2127,7 +2163,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             folder: saveFolder,
             name,
             overwrite,
-            encode: specParams(exportSpec),
+            encode: specParams(formats, exportSpec),
             source: sourceParams(out.source),
             markers: out.markers,
           }
@@ -2149,6 +2185,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       }
     },
     [
+      formats,
       saveFolder,
       currentOutput,
       sampleRate,
@@ -2165,7 +2202,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     savedTakeIdsRef.current = new Set();
   }, [saveFolder, outputSpec]);
   const saveTakesToLibrary = useCallback(async (): Promise<boolean> => {
-    if (!saveFolder || !multiOutputs || multiOutputs.length === 0) {
+    if (!formats || !saveFolder || !multiOutputs || multiOutputs.length === 0) {
       return false;
     }
     setSavingBatch(true);
@@ -2179,6 +2216,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         }
         setStatusMsg(
           `Saving file ${savedCount + 1}/${multiOutputs.length} (${v.name}${extensionOf(
+            formats,
             outputSpec
           )})…`
         );
@@ -2188,7 +2226,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             folder: saveFolder,
             name: v.name,
             overwrite: false,
-            encode: specParams(outputSpec),
+            encode: specParams(formats, outputSpec),
             source: sourceParams(outputSource(v.start, false)),
           }
         );
@@ -2210,11 +2248,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
     } finally {
       setSavingBatch(false);
     }
-  }, [saveFolder, multiOutputs, outputSpec, outputSource, onSavedToLibrary, reportError]);
+  }, [
+    formats,
+    saveFolder,
+    multiOutputs,
+    outputSpec,
+    outputSource,
+    onSavedToLibrary,
+    reportError,
+  ]);
 
   /** Download every file, one by one or (zipName given) as one zip. */
   const downloadTakes = useCallback(async (zipFile: string | null): Promise<boolean> => {
-    if (!multiOutputs || multiOutputs.length === 0) {
+    if (!formats || !multiOutputs || multiOutputs.length === 0) {
       return false;
     }
     setSavingBatch(true);
@@ -2225,12 +2271,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
       for (const v of multiOutputs) {
         setStatusMsg(`${zipFile ? "Encoding" : "Downloading"} file ${done + 1}/${n}…`);
         const blob = await encodeForDownload(
+          formats,
           v.channels,
           v.sampleRate,
           outputSpec,
           outputSource(v.start, false)
         );
-        const name = `${v.name}${extensionOf(outputSpec)}`;
+        const name = `${v.name}${extensionOf(formats, outputSpec)}`;
         if (zipFile) {
           entries.push({ name, data: blob });
         } else {
@@ -2244,13 +2291,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
         downloadBlob(zip, zipFile);
         setStatusMsg(
           `Downloaded ${zipFile}: ${n} file${n === 1 ? "" : "s"} (${describeSpec(
+            formats,
             outputSpec
           )}, ${(zip.size / 1024 / 1024).toFixed(2)} MB)`
         );
         return true;
       }
       setStatusMsg(
-        `Downloaded ${done} file${done === 1 ? "" : "s"} (${describeSpec(outputSpec)})`
+        `Downloaded ${done} file${done === 1 ? "" : "s"} (${describeSpec(formats, outputSpec)})`
       );
       return true;
     } catch (err) {
@@ -2263,10 +2311,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
     } finally {
       setSavingBatch(false);
     }
-  }, [multiOutputs, outputSpec, outputSource, reportError]);
+  }, [formats, multiOutputs, outputSpec, outputSource, reportError]);
 
   const openOutputDialog = useCallback(
     (mode: "save" | "download") => {
+      if (!formats) {
+        loadFormats();
+        return;
+      }
       if (mode === "save" && !canSaveToLibrary) {
         return;
       }
@@ -2276,12 +2328,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
         }
         const stem = `${stemBase}${page === "split" ? "_pieces" : "_takes"}`;
         setZipName(`${stem}.zip`);
-        setSaveName(`${stem}${extensionOf(exportSpec)}`);
+        setSaveName(`${stem}${extensionOf(formats, exportSpec)}`);
       } else {
         if (!outputChannels) {
           return;
         }
-        setSaveName(`${outputStem}${extensionOf(outputSpec)}`);
+        setSaveName(`${outputStem}${extensionOf(formats, outputSpec)}`);
       }
       setSaveOverwrite(false);
       setErrMsg(null);
@@ -2291,6 +2343,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       setSaveDlg(mode);
     },
     [
+      formats,
+      loadFormats,
       canSaveToLibrary,
       page,
       multiOutputs,
@@ -2304,7 +2358,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const confirmSave = useCallback(async () => {
     const mode = saveDlg;
-    if (!mode || outputBusy) {
+    if (!mode || outputBusy || !formats) {
       return;
     }
     // Pressing Enter in the field: keep focus in the dialog once it locks.
@@ -2323,19 +2377,20 @@ export const StudioView: React.FC<StudioViewProps> = ({
         ok = await downloadTakes(null);
       }
     } else {
-      const stem = stripExtension(saveName.trim());
+      const stem = stripExtension(formats, saveName.trim());
       if (!stem) {
         return;
       }
       ok =
         mode === "save"
           ? await saveOutputToLibrary(stem, saveOverwrite)
-          : await downloadOutput(`${stem}${extensionOf(exportSpec)}`);
+          : await downloadOutput(`${stem}${extensionOf(formats, exportSpec)}`);
     }
     if (ok) {
       setSaveDlg(null);
     }
   }, [
+    formats,
     saveDlg,
     outputBusy,
     multiOutputs,
@@ -3988,7 +4043,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         )}
       </div>
 
-      {saveDlg && (
+      {saveDlg && formats && (
         <OutputDialog
           mode={saveDlg}
           takeStems={multiOutputs ? multiOutputs.map((v) => v.name) : null}
@@ -4002,6 +4057,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           fileName={saveName}
           setFileName={setSaveName}
           included={dialogIncluded}
+          formats={formats}
           outputSpec={exportSpec}
           setOutputSpec={setExportSpec}
           folder={saveFolder}

@@ -16,6 +16,7 @@ import type {
   SearchHit,
 } from "../src/types";
 import { FxMock } from "./fxMock";
+import type { FormatCatalog } from "../src/editor/audio/outputFormat";
 
 /**
  * 16-bit mono PCM sine WAV, decodeable by the browser and the Studio. With
@@ -80,6 +81,20 @@ export function makeHit(i: number, overrides: Partial<SearchHit> = {}): SearchHi
     ...overrides,
   };
 }
+
+/** What `GET /api/output-formats` answers; mirrors the backend's `output_formats` command. */
+const ALL_RATES = [8000, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 192000];
+const OUTPUT_FORMATS: FormatCatalog = {
+  formats: [
+    { format: "wav", label: "WAV", extension: ".wav", lossless: true, bit_depths: [16, 24, 32], bitrates_kbps: [], sample_rates: ALL_RATES },
+    { format: "flac", label: "FLAC", extension: ".flac", lossless: true, bit_depths: [16, 24], bitrates_kbps: [], sample_rates: ALL_RATES },
+    { format: "mp3", label: "MP3", extension: ".mp3", lossless: false, bit_depths: [], bitrates_kbps: [128, 192, 256, 320], sample_rates: ALL_RATES.slice(0, 7) },
+    { format: "ogg", label: "OGG", extension: ".ogg", lossless: false, bit_depths: [], bitrates_kbps: [96, 128, 192, 256, 320], sample_rates: ALL_RATES },
+    { format: "opus", label: "Opus", extension: ".opus", lossless: false, bit_depths: [], bitrates_kbps: [64, 96, 128, 192, 256], sample_rates: [8000, 16000, 24000, 48000] },
+  ],
+  default_bit_depth: 24,
+  default_bitrate_kbps: 192,
+};
 
 const IDLE: IndexingProgress = {
   state: "idle",
@@ -354,6 +369,9 @@ export class MockApi {
       const name = url.searchParams.get("name") ?? "saved";
       const ext = url.searchParams.get("format") ?? "wav";
       return json({ hit: makeHit(999, { file_id: "f999", filename: `${name}.${ext}` }) });
+    }
+    if (p === "/api/output-formats") {
+      return json(OUTPUT_FORMATS);
     }
     if (p === "/api/transcode") {
       if (this.opts.saveDelayMs > 0) {
