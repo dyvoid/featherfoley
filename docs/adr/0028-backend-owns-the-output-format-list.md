@@ -25,12 +25,14 @@ both ends, so the first and last samples no longer join.
 3. **Loops resample circularly.** When the export is a loop (`loop` on the endpoints) and the rate
    changes, `transcode_file` pads the audio with its own other end, resamples, and cuts the padding
    off, so the seam stays continuous. The pad length is `_LOOP_PAD_FRAMES` in `backend/transcode.py`.
-   Split markers are scaled to the new rate.
+   Split markers are scaled to the new rate. A loop whose rate the format cannot hold (Opus at
+   44.1 kHz, MP3 above 48 kHz) moves to the format's nearest rate the same way, rather than
+   leaving the change to the encoder.
 
 ## Consequences
 
 - A format or rate added in `backend/transcode.py` reaches the CLI, MCP and the dialog with no web
   change.
-- The dialog cannot open until the list has loaded; a failed fetch is reported and retried on the
-  next attempt.
+- The dialog cannot open until the list has loaded. A failed load is reported; Save or Download
+  loads it again and opens once it is in.
 - A looped export at a new rate decodes the whole file into memory once for the circular pad.
