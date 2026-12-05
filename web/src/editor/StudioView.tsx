@@ -116,6 +116,7 @@ import {
 import {
   DEFAULT_SPLIT_SPEC,
   findPauses,
+  joinPieces,
   applyManualCuts,
   levelEnvelope,
   planSegments,
@@ -2031,13 +2032,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
 
   /** The Split page as one file: the whole edited sound, a marker at each included piece. */
-  const splitMarkers = useMemo(
-    (): OutputMarker[] =>
-      splitPlan.segments.flatMap((seg, i) =>
-        splitIncluded[i] ? [{ at: seg.start, label: splitStems[i] }] : []
-      ),
-    [splitPlan.segments, splitIncluded, splitStems]
-  );
+  /** The included pieces as one sound; a left-out piece is cut out with the pause after it. */
+  const splitJoined = useMemo(() => {
+    if (!splitAsOneFile || !processedChannels) {
+      return null;
+    }
+    const joined = joinPieces(processedChannels, splitPlan.segments, splitIncluded);
+    const names = splitStems.filter((_, i) => splitIncluded[i]);
+    const markers: OutputMarker[] = joined.starts.map((at, i) => ({ at, label: names[i] }));
+    return { channels: joined.channels, markers, cut: joined.cut };
+  }, [splitAsOneFile, processedChannels, splitPlan.segments, splitIncluded, splitStems]);
 
   /** This page's single-file output, rendered now (the debounced bake may lag the markers). */
   const currentOutput = useCallback((): {
@@ -2047,10 +2051,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   } | null => {
     if (splitAsOneFile) {
       return (
-        processedChannels && {
-          channels: processedChannels,
-          source: outputSource(0, false),
-          markers: splitMarkers,
+        splitJoined && {
+          channels: splitJoined.channels,
+          // With a piece cut out, the file is no longer one stretch of the source.
+          source: outputSource(splitJoined.cut ? null : 0, false),
+          markers: splitJoined.markers,
         }
       );
     }
@@ -2061,7 +2066,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     return processedChannels && { channels: processedChannels, source: outputSource(0, false) };
   }, [
     splitAsOneFile,
-    splitMarkers,
+    splitJoined,
     onLoopPage,
     bakeLoopWithStart,
     processedChannels,
