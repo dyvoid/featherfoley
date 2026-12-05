@@ -374,7 +374,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
             </>
           )}
 
-          {toLibrary && p.takeStems === null && (
+          {toLibrary && !multi && (
             <label
               role="checkbox"
               aria-checked={p.overwrite}

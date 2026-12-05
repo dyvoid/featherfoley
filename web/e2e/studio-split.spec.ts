@@ -263,11 +263,14 @@ test.describe("split page as one file", () => {
     expect(api.callsTo("POST /api/transcode")).toHaveLength(1);
     expect(api.callsTo("POST /api/transcode")[0]).toContain("format=wav");
 
-    // The choice is kept; back to separate files, every format is open again.
-    await app.getByRole("button", { name: "Download 4 files" }).click();
+    // The choice is kept (the button says one download); back to separate files, the
+    // remembered format is FLAC again and every format is open.
+    await app.getByRole("button", { name: "Download", exact: true }).click();
     await expect(oneFile).toHaveAttribute("aria-pressed", "true");
     await separate.click();
     await expect(fmt("FLAC")).toBeEnabled();
+    await expect(fmt("FLAC")).toHaveAttribute("aria-pressed", "true");
+    await expect(dlg.getByRole("list", { name: "Files" })).toContainText("snd0_01.flac");
   });
 
   test("P10 One file with markers saves one file to the library", async ({ app, api }) => {
@@ -277,6 +280,7 @@ test.describe("split page as one file", () => {
     const dlg = app.getByRole("dialog", { name: "Save pieces to library" });
     const output = dlg.getByRole("group", { name: "Output" });
     await output.getByRole("button", { name: "One file with markers" }).click();
+    await expect(dlg.getByRole("checkbox", { name: "Replace file if it already exists" })).toBeVisible();
     await dlg.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dlg).toHaveCount(0);
     expect(saveCalls(api)).toHaveLength(1);
