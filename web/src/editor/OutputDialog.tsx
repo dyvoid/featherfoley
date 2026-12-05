@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
 import { FolderTree } from "../components/FolderTree";
 import { FolderEntry } from "../types";
@@ -18,6 +18,10 @@ interface OutputDialogProps {
   takeStems: string[] | null;
   /** What the several files are, for the title ("takes", "pieces"). */
   multiNoun: string;
+  /** The several files can be written as one WAV with a marker at each instead; null where
+   * there is no such choice. */
+  oneFile: boolean | null;
+  setOneFile: (on: boolean) => void;
   /** Several files download as one zip, named `zipName`. */
   zip: boolean;
   setZip: (on: boolean) => void;
@@ -47,7 +51,13 @@ interface OutputDialogProps {
 /** The Save to Library / Download dialog, the same on every Studio page. */
 export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
   const toLibrary = p.mode === "save";
-  const multi = p.takeStems !== null;
+  const oneFile = p.takeStems !== null && p.oneFile === true;
+  const multi = p.takeStems !== null && !oneFile;
+  // Initial focus only: a field that appears when the output choice changes must not take it.
+  const opening = useRef(true);
+  useEffect(() => {
+    opening.current = false;
+  }, []);
   const count = p.takeStems?.length ?? 1;
   const [pickerOpen, setPickerOpen] = useState<boolean>(toLibrary && !p.folder);
   const [folderFilter, setFolderFilter] = useState<string>("");
@@ -57,7 +67,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
     ? { kind: "depth", values: BIT_DEPTHS[p.outputSpec.format] ?? [] }
     : { kind: "bitrate", values: BITRATES[p.outputSpec.format] ?? [] };
   const asZip = multi && !toLibrary && p.zip;
-  const title = multi
+  const title = p.takeStems !== null
     ? toLibrary
       ? `Save ${p.multiNoun} to library`
       : `Download ${p.multiNoun}`
@@ -129,6 +139,28 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                 ))}
               </ul>
             </div>
+          )}
+
+          {p.oneFile !== null && p.takeStems !== null && (
+            <>
+              <span className="ds-input-label">Output</span>
+              <div className="ds-segmented" role="group" aria-label="Output">
+                {[
+                  { on: false, label: "Separate files" },
+                  { on: true, label: "One file with markers" },
+                ].map(({ on, label }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={oneFile === on}
+                    onClick={() => p.setOneFile(on)}
+                    className={`ds-segmented-item ${oneFile === on ? "active" : ""}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
 
           {multi ? (
@@ -206,7 +238,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                 <input
                   id="save-filename"
                   type="text"
-                  autoFocus
+                  autoFocus={opening.current}
                   className="ds-input"
                   style={{ fontFamily: "var(--font-mono)" }}
                   value={p.fileName}
@@ -291,7 +323,9 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                 key={value}
                 type="button"
                 aria-pressed={p.outputSpec.format === value}
-                autoFocus={multi && p.outputSpec.format === value}
+                autoFocus={opening.current && multi && p.outputSpec.format === value}
+                // Markers are written into WAV only.
+                disabled={oneFile && value !== "wav"}
                 onClick={() => p.setOutputSpec({ ...p.outputSpec, format: value })}
                 className={`ds-segmented-item ${p.outputSpec.format === value ? "active" : ""}`}
               >
@@ -340,7 +374,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
             </>
           )}
 
-          {toLibrary && !multi && (
+          {toLibrary && p.takeStems === null && (
             <label
               role="checkbox"
               aria-checked={p.overwrite}
