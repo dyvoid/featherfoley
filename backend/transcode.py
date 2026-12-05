@@ -12,7 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from .export_metadata import SourceLink, plan, smpl_chunk
 from .ffmpeg import AUTO, resolve_ffmpeg
+from .riff import RiffError, add_chunks
 from .scan import to_os_path
 
 OutputFormat = Literal["wav", "flac", "mp3", "ogg", "opus"]
@@ -164,8 +166,16 @@ def transcode_file(
     ffmpeg_bin: str = AUTO,
     timeout_s: float = 300.0,
     dither: DitherMode = "tpdf",
+    source: SourceLink | None = None,
 ) -> None:
-    """Encode the WAV at `src` into `dst` (overwritten) per `spec`; a 16-bit target is dithered."""
+    """Encode the WAV at `src` into `dst` (overwritten) per `spec`; a 16-bit target is dithered.
+    With `source`, the source's metadata is carried over and a loop gets its loop points
+    (ADR 0027)."""
+    carried = plan(source, src, spec.sample_rate)
+    tag_args: list[str] = []
+    if spec.format != "wav":
+        for key, value in carried.text_tags.items():
+            tag_args += ["-metadata", f"{key}={value}"]
     cmd = [
         resolve_ffmpeg(ffmpeg_bin),
         "-nostdin",
@@ -178,6 +188,7 @@ def transcode_file(
         "-map_metadata",
         "-1",
         *_resample_args(spec, dither),
+        *tag_args,
         *_codec_args(spec),
         to_os_path(dst),
     ]
@@ -188,3 +199,16 @@ def transcode_file(
     if proc.returncode != 0:
         stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
         raise TranscodeError(f"ffmpeg exited with {proc.returncode}: {stderr_txt}")
+    if spec.format != "wav":
+        return
+    chunks: list[tuple[bytes, bytes]] = []
+    if carried.bext:
+        chunks.append((b"bext", carried.bext))
+    if carried.ixml:
+        chunks.append((b"iXML", carried.ixml))
+    try:
+        if carried.loop:
+            chunks.append((b"smpl", smpl_chunk(dst)))
+        add_chunks(dst, chunks)
+    except (OSError, RiffError) as exc:
+        raise TranscodeError(f"Writing metadata failed: {exc}") from exc
