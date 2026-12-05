@@ -7,12 +7,13 @@ here (ADR 0026), so the Studio, the CLI and MCP all get the same output.
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from .export_metadata import SourceLink, plan, smpl_chunk
+from .export_metadata import Carried, SourceLink, plan, smpl_chunk
 from .ffmpeg import AUTO, resolve_ffmpeg
 from .riff import RiffError, add_chunks
 from .scan import to_os_path
@@ -73,6 +74,9 @@ FORMAT_SAMPLE_RATES: dict[str, tuple[int, ...]] = {
 DitherMode = Literal["tpdf", "noise_shaped"]
 
 _DITHER_METHODS: dict[str, str] = {"tpdf": "triangular", "noise_shaped": "shibata"}
+
+
+log = logging.getLogger(__name__)
 
 
 class TranscodeError(Exception):
@@ -171,7 +175,12 @@ def transcode_file(
     """Encode the WAV at `src` into `dst` (overwritten) per `spec`; a 16-bit target is dithered.
     With `source`, the source's metadata is carried over and a loop gets its loop points
     (ADR 0027)."""
-    carried = plan(source, src, spec.sample_rate)
+    try:
+        carried = plan(source, src, spec.sample_rate)
+    except Exception:
+        # Unreadable source metadata never fails an export: carry none, keep the loop points.
+        log.warning("Could not read the source's metadata; exporting without it", exc_info=True)
+        carried = Carried(None, None, {}, bool(source and source.loop))
     tag_args: list[str] = []
     if spec.format != "wav":
         for key, value in carried.text_tags.items():

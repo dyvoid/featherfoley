@@ -16,6 +16,7 @@ and originator as text tags. Every export path calls `transcode_file`, which cal
 
 from __future__ import annotations
 
+import re
 import struct
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -124,24 +125,44 @@ def _ixml(raw: bytes, keep_content: bool) -> bytes | None:
         return raw
     body = raw.split(b"\x00", 1)[0]
     body = body[max(body.find(b"<"), 0) :]
-    try:
-        # Bytes, so the parser honours the declared encoding.
-        root = ET.fromstring(body)
-    except ET.ParseError:
-        try:
-            root = ET.fromstring(body.decode("cp1252"))
-        except (ET.ParseError, UnicodeDecodeError):
-            return None  # cannot tell content from provenance: carry nothing
-    if root.tag.startswith("{"):
-        # Write a default namespace back as one, not as an "ns0:" prefix.
-        ET.register_namespace("", root.tag[1:].split("}")[0])
+    root = _parse_xml(body)
+    if root is None:
+        return None  # cannot tell content from provenance: carry nothing
     for parent in list(root.iter()):
         for child in list(parent):
             if isinstance(child.tag, str) and child.tag.split("}")[-1].lower() in (
                 IXML_CONTENT_TAGS
             ):
                 parent.remove(child)
+    if root.tag.startswith("{"):
+        # Write a default namespace back as one, not as an "ns0:" prefix.
+        uri = root.tag[1:].split("}")[0]
+        try:
+            return ET.tostring(root, encoding="utf-8", xml_declaration=True, default_namespace=uri)
+        except ValueError:
+            pass  # unqualified elements under it: keep the prefixes
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+_XML_ENCODING = re.compile(rb"""^<\?xml[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']""")
+
+
+def _parse_xml(body: bytes) -> ET.Element | None:
+    """Parse iXML bytes: as declared first, then decoded by hand (declared codec, else
+    cp1252) for encodings the parser does not take."""
+    try:
+        return ET.fromstring(body)
+    except (ET.ParseError, ValueError, LookupError):
+        pass
+    declared = _XML_ENCODING.match(body)
+    for codec in ([declared.group(1).decode()] if declared else []) + ["cp1252"]:
+        try:
+            text = body.decode(codec)
+            # The declaration names an encoding the text no longer has.
+            return ET.fromstring(re.sub(r"^<\?xml[^>]*\?>", "", text))
+        except (ET.ParseError, ValueError, LookupError):
+            continue
+    return None
 
 
 def plan(link: SourceLink | None, upload: str | Path, out_rate: int | None) -> Carried:
