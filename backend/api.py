@@ -1037,7 +1037,9 @@ def create_app(
             dst = os.path.join(tmp, f"out{spec.extension}")
             await _receive_wav(file, src, _MAX_UPLOAD_BYTES)
             try:
-                await run_in_threadpool(transcode_file, src, dst, spec, cfg.paths.ffmpeg)
+                await run_in_threadpool(
+                    transcode_file, src, dst, spec, cfg.paths.ffmpeg, dither=cfg.output.dither
+                )
             except TranscodeError as exc:
                 raise HTTPException(status_code=500, detail=f"Encoding failed: {exc}") from exc
             with open(dst, "rb") as f:
@@ -1079,7 +1081,9 @@ def create_app(
         os_tmp_out = f"{os_target}.{tmp_tag}.out.tmp"
         try:
             await _receive_wav(file, os_tmp, _MAX_UPLOAD_BYTES)
-            await run_in_threadpool(transcode_file, os_tmp, os_tmp_out, spec, cfg.paths.ffmpeg)
+            await run_in_threadpool(
+                transcode_file, os_tmp, os_tmp_out, spec, cfg.paths.ffmpeg, dither=cfg.output.dither
+            )
             target_existed = os.path.exists(os_target)
             os.replace(os_tmp_out, os_target)
         except HTTPException:

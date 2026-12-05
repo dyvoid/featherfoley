@@ -85,6 +85,13 @@ class StudioConfig(BaseModel):
     fx_cache_mb: int = Field(default=1024, ge=64)
 
 
+class OutputConfig(BaseModel):
+    """How exports are encoded (ADR 0026)."""
+
+    #: Dither on every reduction to 16-bit: plain TPDF, or noise-shaped TPDF.
+    dither: Literal["tpdf", "noise_shaped"] = "tpdf"
+
+
 class Config(BaseModel):
     library: LibraryConfig = Field(default_factory=LibraryConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
@@ -94,6 +101,7 @@ class Config(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
     studio: StudioConfig = Field(default_factory=StudioConfig)
     model: ModelConfig = Field(default_factory=ModelConfig)
+    output: OutputConfig = Field(default_factory=OutputConfig)
     variants: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @property

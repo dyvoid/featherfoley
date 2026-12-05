@@ -1,7 +1,8 @@
 """Encode Studio output to the format chosen in the Save / Download dialog.
 
 The browser always sends a lossless WAV; ffmpeg (bundled, ADR 0012) writes the requested
-format, so the web app needs no encoders.
+format, so the web app needs no encoders. Every reduction to 16-bit is dithered here, and only
+here (ADR 0026), so the Studio, the CLI and MCP all get the same output.
 """
 
 from __future__ import annotations
@@ -64,6 +65,14 @@ FORMAT_SAMPLE_RATES: dict[str, tuple[int, ...]] = {
 }
 
 
+#: `[output] dither` in config.toml: plain TPDF, or TPDF shaped to push the noise into the
+#: least audible band. Shaped at rates up to 48 kHz; above that the resampler falls back to
+#: high-passed TPDF.
+DitherMode = Literal["tpdf", "noise_shaped"]
+
+_DITHER_METHODS: dict[str, str] = {"tpdf": "triangular", "noise_shaped": "shibata"}
+
+
 class TranscodeError(Exception):
     pass
 
@@ -83,6 +92,10 @@ class EncodeSpec:
     @property
     def media_type(self) -> str:
         return MEDIA_TYPES[self.format]
+
+    @property
+    def reduces_to_16_bit(self) -> bool:
+        return self.format in BIT_DEPTHS and self.bit_depth == 16
 
 
 def parse_spec(
@@ -133,14 +146,26 @@ def _codec_args(spec: EncodeSpec) -> list[str]:
     return ["-c:a", "libopus", "-b:a", rate, "-f", "opus"]
 
 
+def _resample_args(spec: EncodeSpec, dither: DitherMode) -> list[str]:
+    """One resampler step for the rate change and the 16-bit reduction, so the dither is
+    applied to the final sample values and nothing converts after it."""
+    opts: list[str] = []
+    if spec.sample_rate:
+        opts.append(f"osr={spec.sample_rate}")
+    if spec.reduces_to_16_bit:
+        opts += ["osf=s16", f"dither_method={_DITHER_METHODS[dither]}"]
+    return ["-af", "aresample=" + ":".join(opts)] if opts else []
+
+
 def transcode_file(
     src: str | Path,
     dst: str | Path,
     spec: EncodeSpec,
     ffmpeg_bin: str = AUTO,
     timeout_s: float = 300.0,
+    dither: DitherMode = "tpdf",
 ) -> None:
-    """Encode the WAV at `src` into `dst` (overwritten) per `spec`."""
+    """Encode the WAV at `src` into `dst` (overwritten) per `spec`; a 16-bit target is dithered."""
     cmd = [
         resolve_ffmpeg(ffmpeg_bin),
         "-nostdin",
@@ -152,7 +177,7 @@ def transcode_file(
         "-vn",
         "-map_metadata",
         "-1",
-        *(["-ar", str(spec.sample_rate)] if spec.sample_rate else []),
+        *_resample_args(spec, dither),
         *_codec_args(spec),
         to_os_path(dst),
     ]
