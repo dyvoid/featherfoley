@@ -75,6 +75,14 @@ class SourceLink:
 
 
 @dataclass(frozen=True)
+class Marker:
+    """A named point in the output, in frames of the audio being encoded."""
+
+    at: int
+    label: str
+
+
+@dataclass(frozen=True)
 class Carried:
     """What one export writes, decided before encoding."""
 
@@ -206,6 +214,25 @@ def _even(payload: bytes | None) -> bytes | None:
     if payload is None or len(payload) % 2 == 0:
         return payload
     return payload + b"\x00"
+
+
+def marker_chunks(markers: list[Marker], scale: float, frames: int) -> list[tuple[bytes, bytes]]:
+    """A `cue ` chunk with one point per marker and a `LIST`/`adtl` chunk naming each one;
+    positions are scaled by `scale` (output rate / input rate) and kept inside `frames`."""
+    if not markers:
+        return []
+    points = b""
+    labels = b""
+    for i, m in enumerate(sorted(markers, key=lambda m: m.at), start=1):
+        at = min(max(0, round(m.at * scale)), max(0, frames - 1))
+        # id, play-order position, chunk "data", chunk start, block start, sample offset
+        points += struct.pack("<II4sIII", i, at, b"data", 0, 0, at)
+        text = m.label.encode("utf-8") + b"\x00"
+        labels += struct.pack("<4sII", b"labl", 4 + len(text), i) + text
+        if len(text) % 2:
+            labels += b"\x00"
+    cue = struct.pack("<I", len(markers)) + points
+    return [(b"cue ", cue), (b"LIST", b"adtl" + labels)]
 
 
 def smpl_chunk(path: str | Path) -> bytes:
