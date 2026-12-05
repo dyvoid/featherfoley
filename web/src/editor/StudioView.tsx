@@ -431,15 +431,33 @@ export const StudioView: React.FC<StudioViewProps> = ({
     storeOutputSpec(spec);
     setSaveName((name) => (name ? withExtension(name, spec) : name));
   }, []);
-  // Markers live in WAV only: choosing one file switches the format to WAV.
+  /** The Split page as one file: markers live in WAV only, so that output is WAV whatever
+   * format is remembered for the rest (which this choice leaves alone). */
+  const splitAsOneFile = page === "split" && splitOneFile;
+  const exportSpec = useMemo(
+    () => (splitAsOneFile ? normalizeSpec({ ...outputSpec, format: "wav" }) : outputSpec),
+    [splitAsOneFile, outputSpec]
+  );
   const setSplitOneFile = useCallback(
     (on: boolean) => {
       setSplitOneFileState(on);
-      if (on && outputSpec.format !== "wav") {
-        setOutputSpec({ ...outputSpec, format: "wav" });
-      }
+      const spec = on ? normalizeSpec({ ...outputSpec, format: "wav" }) : outputSpec;
+      setSaveName((name) => (name ? withExtension(name, spec) : name));
     },
-    [outputSpec, setOutputSpec]
+    [outputSpec]
+  );
+  /** The dialog's format and quality choices; with one file only the WAV depth can change. */
+  const setExportSpec = useCallback(
+    (next: OutputSpec) => {
+      if (!splitAsOneFile) {
+        setOutputSpec(next);
+        return;
+      }
+      setOutputSpec({ ...outputSpec, bitDepth: next.bitDepth });
+      const wav = normalizeSpec({ ...outputSpec, bitDepth: next.bitDepth, format: "wav" });
+      setSaveName((name) => (name ? withExtension(name, wav) : name));
+    },
+    [splitAsOneFile, outputSpec, setOutputSpec]
   );
   const [savingToLibrary, setSavingToLibrary] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string>("");
@@ -2013,7 +2031,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
 
   /** The Split page as one file: the whole edited sound, a marker at each included piece. */
-  const splitAsOneFile = page === "split" && splitOneFile;
   const splitMarkers = useMemo(
     (): OutputMarker[] =>
       splitPlan.segments.flatMap((seg, i) =>
@@ -2063,7 +2080,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         const blob = await encodeForDownload(
           out.channels,
           sampleRate,
-          outputSpec,
+          exportSpec,
           out.source,
           out.markers
         );
@@ -2081,7 +2098,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setDownloading(false);
       }
     },
-    [currentOutput, sampleRate, outputSpec, reportError]
+    [currentOutput, sampleRate, exportSpec, reportError]
   );
 
   const saveOutputToLibrary = useCallback(
@@ -2090,7 +2107,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (!saveFolder || !out || out.channels.length === 0) {
         return false;
       }
-      const targetLabel = `${name}${extensionOf(outputSpec)}`;
+      const targetLabel = `${name}${extensionOf(exportSpec)}`;
       setSavingToLibrary(true);
       setErrMsg(null);
       setStatusMsg(
@@ -2100,12 +2117,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
       );
       try {
         const savedHit = await saveToLibraryFolder(
-          uploadWav(out.channels, sampleRate, outputSpec),
+          uploadWav(out.channels, sampleRate, exportSpec),
           {
             folder: saveFolder,
             name,
             overwrite,
-            encode: specParams(outputSpec),
+            encode: specParams(exportSpec),
             source: sourceParams(out.source),
             markers: out.markers,
           }
@@ -2130,7 +2147,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       saveFolder,
       currentOutput,
       sampleRate,
-      outputSpec,
+      exportSpec,
       onSavedToLibrary,
       reportError,
     ]
@@ -2254,7 +2271,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         }
         const stem = `${stemBase}${page === "split" ? "_pieces" : "_takes"}`;
         setZipName(`${stem}.zip`);
-        setSaveName(`${stem}${extensionOf(outputSpec)}`);
+        setSaveName(`${stem}${extensionOf(exportSpec)}`);
       } else {
         if (!outputChannels) {
           return;
@@ -2276,6 +2293,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       outputChannels,
       outputStem,
       outputSpec,
+      exportSpec,
     ]
   );
 
@@ -2307,7 +2325,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       ok =
         mode === "save"
           ? await saveOutputToLibrary(stem, saveOverwrite)
-          : await downloadOutput(`${stem}${extensionOf(outputSpec)}`);
+          : await downloadOutput(`${stem}${extensionOf(exportSpec)}`);
     }
     if (ok) {
       setSaveDlg(null);
@@ -2321,7 +2339,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     zipName,
     saveName,
     saveOverwrite,
-    outputSpec,
+    exportSpec,
     saveTakesToLibrary,
     downloadTakes,
     saveOutputToLibrary,
@@ -2971,7 +2989,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           title="Download this page's output, choosing name and format"
         >
           <Download size={14} />
-          {forPage === "variations" || forPage === "split"
+          {forPage === "variations" || (forPage === "split" && !splitOneFile)
             ? `Download ${multiCount} file${multiCount === 1 ? "" : "s"}`
             : "Download"}
         </button>
@@ -3979,8 +3997,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           fileName={saveName}
           setFileName={setSaveName}
           included={dialogIncluded}
-          outputSpec={outputSpec}
-          setOutputSpec={setOutputSpec}
+          outputSpec={exportSpec}
+          setOutputSpec={setExportSpec}
           folder={saveFolder}
           setFolder={setSaveFolder}
           folders={libraryFolders}
