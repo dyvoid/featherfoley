@@ -12,6 +12,7 @@ import {
   openFromCreate,
   openPage,
   openStudio,
+  openStudioEdited,
   playingIndex,
   row,
   saveCalls,
@@ -117,7 +118,7 @@ test.describe("tabs", () => {
   test("T6 Alt+1 does nothing while a dialog is open, and the dialog covers the tabs", async ({
     app,
   }) => {
-    await openStudio(app);
+    await openStudioEdited(app);
     await app.keyboard.press("Control+s");
     await expect(saveDialog(app)).toBeVisible();
     await app.keyboard.press("Alt+1");

@@ -2643,8 +2643,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     editedDoc !== EMPTY_CHAIN ||
     loopTouched ||
     variations.length > 0;
-  /** Save to Library only has something to write once the sound differs from its source. */
-  const saveHasEdits = dirty || page === "split";
+  /** Save to Library only has something to write once the sound differs from its source; the split and loop pages always produce new output. */
+  const saveHasEdits = dirty || page === "split" || page === "loop";
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   // A layout effect: the app knows about the edit before the next key or click is handled,
