@@ -7,7 +7,7 @@
 import React from "react";
 import { gateSettings, gateTransferDb } from "../gate";
 import { markedReadout, ReductionReadout, TransferGraph, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
-import { LevelInfo, ParamKnob, paramsWithDefaults, schemaOf, type CardProps } from "./params";
+import { ParamKnob, paramsWithDefaults, schemaOf, type CardProps } from "./params";
 
 /** The graph's level range (dB): input and output, bottom-left to top-right. */
 const GRAPH_MIN_DB = -90;
@@ -41,7 +41,6 @@ export const GateCard: React.FC<CardProps & { live: DynamicsLive | null }> = (p)
           label={`Gate curve: threshold ${s.thresholdDb.toFixed(1)} dB, ratio ${s.ratio.toFixed(1)}:1, range ${s.rangeDb.toFixed(1)} dB, knee ${s.kneeDb.toFixed(1)} dB`}
         />
         <ReductionReadout db={gainDb} now={now} rangeDb={meterRangeDb} live={p.live} />
-        <LevelInfo info={p.info} />
       </div>
     </div>
   );

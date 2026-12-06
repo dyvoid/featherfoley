@@ -17,7 +17,7 @@ from pydantic import ConfigDict, Field
 
 from . import dsp, traces
 from .ffmpeg_filter import run_filter
-from .moduledef import ModuleDef, Params, Preset, Processed
+from .moduledef import MixParams, ModuleDef, Preset, Processed
 from .moduledef import num_field as _num
 
 
@@ -35,7 +35,7 @@ COMP_MAX_MAKEUP_DB = 36.0
 AUTO_MAKEUP_SHARE = 0.5
 
 
-class CompressorParams(Params):
+class CompressorParams(MixParams):
     threshold_db: float = _num(
         -18.0,
         -60.0,
@@ -88,16 +88,6 @@ class CompressorParams(Params):
         step=0.5,
         tip="How gradually compression sets in around the threshold: 0 dB starts it abruptly at"
         " the threshold, wider knees ease into it over this many dB.",
-    )
-    mix_pct: float = _num(
-        100.0,
-        0.0,
-        100.0,
-        "Mix",
-        "%",
-        step=1,
-        tip="Blend of the compressed and the original sound. 100% is fully compressed; lower"
-        " values keep part of the original's dynamics (parallel compression).",
     )
     makeup_db: float = _num(
         0.0,
@@ -153,7 +143,6 @@ def compressor_graph(p: CompressorParams) -> str:
         "makeup": _opt(dsp.db_to_factor(makeup_db), 1.0, 64.0),
         "knee": _opt(dsp.db_to_factor(p.knee_db), 1.0, 8.0),
         "detection": p.detection,
-        "mix": _opt(p.mix_pct / 100.0, 0.0, 1.0),
     }
     return "acompressor=" + ":".join(f"{k}={v}" for k, v in opts.items())
 
@@ -234,7 +223,7 @@ _DEESS_SENSE_MAX = 8192.0
 _DEESS_MAX_REDUCTION_DB = 48.0
 
 
-class DeEsserParams(Params):
+class DeEsserParams(MixParams):
     # The schema's title is shown with the registry; the class name, lower-cased, contains the
     # filter's name.
     model_config = ConfigDict(extra="forbid", frozen=True, title="De-esser")
@@ -360,7 +349,7 @@ def deesser_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: DeEsserParams) -> trac
 GATE_MAX_RANGE_DB = 80.0
 
 
-class GateParams(Params):
+class GateParams(MixParams):
     threshold_db: float = _num(
         -40.0,
         -80.0,
@@ -576,6 +565,7 @@ FILTER_MODULES: list[ModuleDef] = [
         presets=COMPRESSOR_PRESETS,
         delta=True,
         trace=compressor_trace,
+        mix=True,
     ),
     ModuleDef(
         "de_esser",
@@ -592,6 +582,7 @@ FILTER_MODULES: list[ModuleDef] = [
             "ref_rate": DEESS_REF_RATE,
             "frequency_table": [list(row) for row in DEESS_FREQ_TABLE],
         },
+        mix=True,
     ),
     ModuleDef(
         "gate",
@@ -604,5 +595,6 @@ FILTER_MODULES: list[ModuleDef] = [
         presets=GATE_PRESETS,
         delta=True,
         trace=gate_trace,
+        mix=True,
     ),
 ]

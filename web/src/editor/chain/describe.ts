@@ -26,6 +26,12 @@ const signed = (v: number, d = 1) => `${v > 0 ? "+" : ""}${v.toFixed(d)}`;
 
 /** One line saying what an enabled module does, for the output dialog's Included list. */
 export function summarizeModule(m: ChainModule, def: ModuleDef | undefined): string {
+  const line = summarizeSettings(m, def);
+  const mix = Number(m.params.mix_pct ?? 100);
+  return def?.mix && mix < 100 ? `${line}, mix ${mix.toFixed(0)}%` : line;
+}
+
+function summarizeSettings(m: ChainModule, def: ModuleDef | undefined): string {
   const label = def?.label ?? m.type;
   switch (m.type) {
     case "gain":
@@ -60,9 +66,7 @@ export function summarizeModule(m: ChainModule, def: ModuleDef | undefined): str
     case "compressor": {
       const makeup =
         m.params.auto_makeup === false ? `makeup ${signed(num(m, "makeup_db"))} dB` : "auto makeup";
-      const mix = Number(m.params.mix_pct ?? 100);
-      const mixText = mix < 100 ? `, mix ${mix.toFixed(0)}%` : "";
-      return `Compressor: threshold ${num(m, "threshold_db").toFixed(1)} dB, ${num(m, "ratio").toFixed(1)}:1, ${makeup}${mixText}`;
+      return `Compressor: threshold ${num(m, "threshold_db").toFixed(1)} dB, ${num(m, "ratio").toFixed(1)}:1, ${makeup}`;
     }
     case "gate":
       return `Gate: threshold ${num(m, "threshold_db").toFixed(1)} dB, ${num(m, "ratio").toFixed(1)}:1, range ${num(m, "range_db").toFixed(1)} dB`;

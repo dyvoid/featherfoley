@@ -1,7 +1,7 @@
 /** The Pitch module's card: semitones and fine-tune, and the total shift as a ratio. */
 
 import React from "react";
-import { LevelInfo, ParamKnob, valueOf, type CardProps } from "./params";
+import { ParamKnob, valueOf, type CardProps } from "./params";
 
 export const PitchCard: React.FC<CardProps> = (p) => {
   const total = valueOf(p, "semitones", 0) + valueOf(p, "cents", 0) / 100;
@@ -20,7 +20,6 @@ export const PitchCard: React.FC<CardProps> = (p) => {
           ? "No shift"
           : `${total > 0 ? "+" : ""}${total.toFixed(2)} st · ×${ratio.toFixed(3)}`}
       </div>
-      <LevelInfo info={p.info} />
     </div>
   );
 };

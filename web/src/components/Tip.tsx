@@ -1,13 +1,20 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CircleHelp } from "lucide-react";
 
 /**
  * A help icon whose explanation shows on hover or keyboard focus. The bubble is drawn in the
  * page body at a fixed position, so scrolling or clipping containers (the chain's cards) don't
- * cut it off. Same look as LabelWithTip's bubble.
+ * cut it off. Same look as LabelWithTip's bubble. With `children`, they are what the bubble
+ * explains (a readout) in place of the icon. Escape hides an open bubble and goes on to do
+ * whatever else it does there.
  */
-export const Tip: React.FC<{ text: string; label?: string }> = ({ text, label }) => {
+export const Tip: React.FC<{
+  text: string;
+  label?: string;
+  className?: string;
+  children?: React.ReactNode;
+}> = ({ text, label, className, children }) => {
   const anchor = useRef<HTMLSpanElement>(null);
   const bubble = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
@@ -26,10 +33,23 @@ export const Tip: React.FC<{ text: string; label?: string }> = ({ text, label })
     setPos({ left, top });
   }, [open]);
 
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
+
   return (
     <span
       ref={anchor}
-      className="sfx-tip-wrap"
+      className={className ?? "sfx-tip-wrap"}
       tabIndex={0}
       role="img"
       aria-label={label ? `${label}: ${text}` : text}
@@ -38,7 +58,7 @@ export const Tip: React.FC<{ text: string; label?: string }> = ({ text, label })
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
     >
-      <CircleHelp size={11} className="sfx-tip-icon" />
+      {children ?? <CircleHelp size={11} className="sfx-tip-icon" />}
       {open &&
         createPortal(
           <span

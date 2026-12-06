@@ -50,6 +50,11 @@ export interface ModuleDef {
   trace: boolean;
   /** Static data its live indicators read (ADR 0029 decision 5), e.g. the de-esser's table. */
   tables: Record<string, unknown>;
+  /** A Mix control blends the processed sound with the dry one; its parameter is `mix_pct`
+   * (ADR 0031). Shown in the card's edge strip, never among the card's own controls. */
+  mix: boolean;
+  /** The module can change the level, so its card shows the level change. */
+  changes_level: boolean;
   params: {
     title?: string;
     properties: Record<string, ParamSchema>;

@@ -9,7 +9,7 @@ import React, { useMemo } from "react";
 import { binsToCurveDb, frameSpectrumDb, SPECTRUM_FFT_SIZE } from "../../audio/spectrum";
 import { deessFrequencyOption, deesserSettings, splitResponseDb, type DeEsserTables } from "../deesser";
 import { markedReadout, ReductionReadout, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
-import { LevelInfo, ParamKnob, paramsWithDefaults, schemaOf, type CardProps } from "./params";
+import { ParamKnob, paramsWithDefaults, schemaOf, type CardProps } from "./params";
 
 /** The graph's size (px, drawn 1:1), its frequency range and how many dB it shows (the top
  * follows the loudest part of the spectrum shown). */
@@ -152,7 +152,6 @@ export const DeEsserCard: React.FC<CardProps & { live: DynamicsLive | null }> = 
           maxReductionDb={s.maxReductionDb}
         />
         <ReductionReadout db={gainDb} now={now} rangeDb={meterRangeDb} live={p.live} className="sfx-deess-meter" />
-        <LevelInfo info={p.info} />
       </div>
     </div>
   );

@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from "lucide-react";
 import type { FxModuleInfo } from "../audio/fxClient";
-import { CARDS } from "./cards";
+import { CARDS, type CardProps } from "./cards";
+import { hasStrip, MixStrip } from "./cards/MixStrip";
 import { ModuleControls } from "./ModuleControls";
 import { moduleIcon } from "./moduleIcons";
 import { ModulePicker } from "./ModulePicker";
@@ -398,6 +399,17 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
           const def = defOf(m.type);
           const isCollapsed = collapsed.has(m.id);
           const body = customBody(m);
+          const cardProps: CardProps | null = def
+            ? {
+                def,
+                module: m,
+                onChange: (params: Record<string, unknown>, key: string) =>
+                  dispatch({ kind: "params", id: m.id, params }, `params:${m.id}:${key}`),
+                info: info[m.id],
+                channels,
+                inputSeconds,
+              }
+            : null;
           return (
             <section
               key={m.id}
@@ -472,21 +484,16 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                 </header>
               )}
               {!isCollapsed && (
-                <div className="sfx-module-card-body">
-                  {body ??
-                    (def ? (
-                      React.createElement(CARDS[m.type] ?? ModuleControls, {
-                        def,
-                        module: m,
-                        onChange: (params: Record<string, unknown>, key: string) =>
-                          dispatch({ kind: "params", id: m.id, params }, `params:${m.id}:${key}`),
-                        info: info[m.id],
-                        channels,
-                        inputSeconds,
-                      })
-                    ) : (
-                      <p className="sfx-module-card-empty">Unknown module type “{m.type}”.</p>
-                    ))}
+                <div className={`sfx-module-card-body ${cardProps && hasStrip(cardProps.def) ? "with-strip" : ""}`}>
+                  <div className="sfx-module-card-main">
+                    {body ??
+                      (cardProps ? (
+                        React.createElement(CARDS[m.type] ?? ModuleControls, cardProps)
+                      ) : (
+                        <p className="sfx-module-card-empty">Unknown module type “{m.type}”.</p>
+                      ))}
+                  </div>
+                  {cardProps && hasStrip(cardProps.def) && <MixStrip {...cardProps} />}
                 </div>
               )}
             </section>

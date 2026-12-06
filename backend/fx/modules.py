@@ -12,7 +12,7 @@ from pydantic import Field, model_validator
 
 from . import dsp, pitch
 from .ffmpeg_modules import FILTER_MODULES
-from .moduledef import CATEGORIES, ModuleDef, ModuleInfo, Params, Preset, Processed
+from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
 
 __all__ = ["CATEGORIES", "MODULES", "ModuleDef", "ModuleInfo", "Params", "Processed"]
@@ -61,7 +61,7 @@ def _normalize(x: dsp.Audio, sr: int, p: NormalizeParams) -> Processed:
     return _scaled(x, dsp.normalize_factor(x, p.peak_dbfs))
 
 
-class ClipperParams(Params):
+class ClipperParams(MixParams):
     reduction_db: float = _num(
         3.0,
         0.0,
@@ -262,7 +262,7 @@ class ToneBand(BellBand):
 _SQRT_HALF = 0.5**0.5
 
 
-class EqParams(Params):
+class EqParams(MixParams):
     """Five bands in series: HP, low, mid, high, LP."""
 
     hp: CutBand = CutBand(freq_hz=80.0)
@@ -354,6 +354,7 @@ MODULES: dict[str, ModuleDef] = {
             _clipper,
             category="Dynamics",
             delta=True,
+            mix=True,
         ),
         ModuleDef(
             "fades",
@@ -372,6 +373,7 @@ MODULES: dict[str, ModuleDef] = {
             NoParams,
             _reverse,
             category="Shape",
+            changes_level=False,
         ),
         ModuleDef(
             "utility",
@@ -392,6 +394,7 @@ MODULES: dict[str, ModuleDef] = {
             category="Tone",
             presets=EQ_PRESETS,
             delta=True,
+            mix=True,
         ),
         ModuleDef(
             "pitch",

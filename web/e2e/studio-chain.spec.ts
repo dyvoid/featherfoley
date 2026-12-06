@@ -380,7 +380,7 @@ test.describe("Studio chain", () => {
     await setKnob(app, "Pitch", "Fine", "25");
     await expect(card).toContainText("-4.75 st · ×0.760");
     await renderSettled(app);
-    await expect(card.locator(".sfx-level-info")).not.toContainText("–");
+    await expect(card.getByRole("img", { name: /^Level change / })).not.toHaveAccessibleName(/–/);
   });
 
   test("P12 drag a row to reorder the chain", async ({ app }) => {
@@ -500,13 +500,46 @@ test.describe("Studio chain", () => {
     ).toHaveCount(1);
   });
 
-  test("P13 cards show the level in and out; Normalize its applied gain", async ({ app }) => {
+  test("P13 cards show the level change, its peaks on hover; Normalize its applied gain", async ({ app }) => {
     await addModule(app, "Normalize");
     const card = moduleCard(app, "Normalize");
+    const level = card.getByRole("img", { name: /^Level change / });
     // The mocked sine peaks at -12.2 dBFS; Normalize lifts it to -1.0.
-    await expect(card.locator(".sfx-level-info")).toContainText("In -12.2");
-    await expect(card.locator(".sfx-level-info")).toContainText("Out -1.0");
+    await expect(level).toHaveText("+11.2 dB");
     await expect(card).toContainText("Applied +11.2 dB");
+    // Level modules have no Mix.
+    await expect(card.getByRole("slider", { name: "Mix" })).toHaveCount(0);
+    // Hover shows the peaks; leaving hides them. Keyboard focus shows them; Escape hides them.
+    await level.hover();
+    const bubble = app.getByRole("tooltip");
+    await expect(bubble).toContainText("Peak in -12.2 dBFS, out -1.0 dBFS");
+    await app.mouse.move(0, 0);
+    await expect(bubble).toHaveCount(0);
+    await level.focus();
+    await expect(bubble).toContainText("Peak in -12.2 dBFS");
+    await app.keyboard.press("Escape");
+    await expect(bubble).toHaveCount(0);
+    await expect(card).toBeVisible();
+  });
+
+  test("P13 the edge strip: Mix on processing modules, none on Reverse", async ({ app }) => {
+    for (const l of ["Clipper", "Reverse", "Pitch", "EQ"]) await addModule(app, l);
+    for (const l of ["Clipper", "EQ"]) {
+      const card = moduleCard(app, l);
+      await expect(card.locator(".sfx-mix-strip").getByRole("slider", { name: "Mix" })).toHaveCount(1);
+      await expect(card.getByRole("slider", { name: "Mix" })).toHaveCount(1);
+    }
+    await expect(moduleCard(app, "Pitch").getByRole("slider", { name: "Mix" })).toHaveCount(0);
+    await expect(moduleCard(app, "Pitch").getByRole("img", { name: /^Level change / })).toHaveCount(1);
+    await expect(moduleCard(app, "Reverse").locator(".sfx-mix-strip")).toHaveCount(0);
+    // Mix 0 is the dry sound: no level change. The card keeps its width as the number changes.
+    await renderSettled(app);
+    const clip = moduleCard(app, "Clipper");
+    const width = (await clip.boundingBox())!.width;
+    await setKnob(app, "Clipper", "Mix", "0");
+    await renderSettled(app);
+    await expect(clip.getByRole("img", { name: /^Level change / })).toHaveText("±0.0 dB");
+    expect((await clip.boundingBox())!.width).toBeCloseTo(width, 0);
   });
 
   test("P13 the Clipper draws its curve and gives its threshold", async ({ app }) => {

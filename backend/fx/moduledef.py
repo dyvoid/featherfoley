@@ -31,6 +31,10 @@ class Processed:
     audio: dsp.Audio
     #: Values for display, e.g. the clip threshold; JSON numbers only.
     info: ModuleInfo = field(default_factory=dict)
+    #: Frames by which the processed sound lags its input. The Mix stage delays the dry
+    #: sound by this much so the two line up (ADR 0031); a module whose output is aligned
+    #: with its input leaves it at 0.
+    latency_frames: int = 0
 
 
 class Params(BaseModel):
@@ -65,6 +69,23 @@ def num_field(
     )
 
 
+class MixParams(Params):
+    """The parameter every module with `ModuleDef.mix` carries: the chain runner, not the
+    module, blends the processed sound with the dry one by it (ADR 0031). Subclass this
+    instead of declaring a mix of a module's own."""
+
+    mix_pct: float = num_field(
+        100.0,
+        0.0,
+        100.0,
+        "Mix",
+        "%",
+        step=1,
+        tip="How much of the processed sound you hear against the sound going in. 100% is"
+        " fully processed; lower values blend the unprocessed sound back in.",
+    )
+
+
 @dataclass(frozen=True)
 class Preset:
     """A named starting point for a module: a menu entry on its card that sets every
@@ -90,6 +111,13 @@ class ModuleDef:
     #: removes or adds). Only for modules where that difference means something on its own;
     #: not for level, length, order or pitch changes, whose difference is the whole sound.
     delta: bool = False
+    #: A Mix control blends the processed sound with the dry one after this module (ADR 0031).
+    #: Its parameter model must subclass MixParams. Only where a blend is a different sound,
+    #: not just less of the same change (a level, a fade) or a meaningless one (an order).
+    mix: bool = False
+    #: The module can change the level, so its card shows the level change. False only for
+    #: modules that never do (playing the sound backwards).
+    changes_level: bool = True
     #: migrations[v] turns version-v params into version v+1 params.
     migrations: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = field(default_factory=dict)
     #: Named settings offered in the card's Presets menu, in menu order (ADR 0022). Only for
@@ -105,6 +133,8 @@ class ModuleDef:
     def __post_init__(self) -> None:
         if self.category not in CATEGORIES:
             raise ValueError(f"{self.kind}: unknown category {self.category!r}")
+        if self.mix != issubclass(self.params, MixParams):
+            raise ValueError(f"{self.kind}: mix=True if and only if its params subclass MixParams")
         names = [p.name for p in self.presets]
         if len(set(names)) != len(names):
             raise ValueError(f"{self.kind}: duplicate preset names")
@@ -138,6 +168,8 @@ class ModuleDef:
             "delta": self.delta,
             "trace": self.trace is not None,
             "tables": self.tables,
+            "mix": self.mix,
+            "changes_level": self.changes_level,
             "params": self.params.model_json_schema(),
             "presets": [{"name": p.name, "params": self.preset_params(p)} for p in self.presets],
         }

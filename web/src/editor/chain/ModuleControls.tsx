@@ -8,6 +8,7 @@ import {
   schemaOf,
   type CardProps,
 } from "./cards/params";
+import { MIX_KEY } from "./cards/MixStrip";
 
 /**
  * Generated controls for a module without a hand-built card (see cards/index.ts), from its
@@ -17,7 +18,8 @@ import {
  * out, since it would do nothing (a knob keeps its empty slot, so the card's width holds). Nested objects need a hand-built card.
  */
 export const ModuleControls: React.FC<CardProps> = (p) => {
-  const keys = Object.keys(p.def.params.properties);
+  // The Mix knob lives in the card's edge strip (MixStrip), not among the module's controls.
+  const keys = Object.keys(p.def.params.properties).filter((k) => !(p.def.mix && k === MIX_KEY));
   if (keys.length === 0) {
     return <p className="sfx-module-card-empty">{p.def.description}</p>;
   }

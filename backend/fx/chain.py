@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from . import dsp
 from .dsp import Audio
 from .ffmpeg_filter import FilterError
+from .moduledef import MixParams
 from .modules import MODULES, ModuleDef, ModuleInfo, Params
 from .store import FxStore, Source
 from .traces import Trace
@@ -132,6 +133,24 @@ def stage_keys(source: Source, region: tuple[int, int], mods: list[PreparedModul
     return keys
 
 
+def run_module(m: PreparedModule, audio: Audio, sample_rate: int) -> tuple[Audio, ModuleInfo]:
+    """One module's stage: the module, then its Mix (ADR 0031), and what its card shows (the
+    peak going in and coming out, the level change, and the module's own values)."""
+    try:
+        result = m.definition.process(audio, sample_rate, m.params)
+    except FilterError as exc:
+        raise RenderError(f"{m.definition.label}: {exc}") from exc
+    out = result.audio
+    if isinstance(m.params, MixParams):
+        out = dsp.mix_dry_wet(audio, out, m.params.mix_pct / 100.0, result.latency_frames)
+    info: ModuleInfo = {"in_peak": dsp.peak_of(audio), "out_peak": dsp.peak_of(out)}
+    if m.definition.changes_level:
+        change = dsp.level_change_db(audio, out, sample_rate)
+        if change is not None:
+            info["level_change_db"] = change
+    return out, {**info, **result.info}
+
+
 @dataclass(frozen=True)
 class RenderResult:
     audio: Audio
@@ -171,17 +190,9 @@ def render(
         if generation is not None and not store.is_current(source.id, generation):
             raise Superseded()
         m = mods[i]
-        try:
-            result = m.definition.process(audio, source.sample_rate, m.params)
-        except FilterError as exc:
-            raise RenderError(f"{m.definition.label}: {exc}") from exc
-        # Every module reports the peak going in and coming out, for its card.
-        info[m.spec.id] = {
-            "in_peak": dsp.peak_of(audio),
-            "out_peak": dsp.peak_of(result.audio),
-            **result.info,
-        }
-        audio = result.audio
+        out, module_info = run_module(m, audio, source.sample_rate)
+        info[m.spec.id] = module_info
+        audio = out
         store.put_stage(keys[i + 1], audio, dict(info), source.id)
 
     if chain.stop_after is None:

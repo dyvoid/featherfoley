@@ -10,7 +10,6 @@ import { compressorSettings, transferDb } from "../compressor";
 import { markedReadout, ReductionReadout, TransferGraph, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
 import {
   isShown,
-  LevelInfo,
   ParamChoice,
   ParamKnob,
   ParamSwitch,
@@ -39,7 +38,6 @@ export const CompressorCard: React.FC<CardProps & { live: DynamicsLive | null }>
       <div className="sfx-card-col">
         <ParamKnob p={p} k="attack_ms" />
         <ParamKnob p={p} k="release_ms" />
-        <ParamKnob p={p} k="mix_pct" />
       </div>
       <div className="sfx-card-col">
         <TransferGraph
@@ -52,7 +50,6 @@ export const CompressorCard: React.FC<CardProps & { live: DynamicsLive | null }>
           label={`Compressor curve: threshold ${s.thresholdDb.toFixed(1)} dB, ratio ${s.ratio.toFixed(1)}:1, knee ${s.kneeDb.toFixed(1)} dB`}
         />
         <ReductionReadout db={gainDb} now={now} rangeDb={METER_RANGE_DB} live={p.live} />
-        <LevelInfo info={p.info} />
       </div>
       <div className="sfx-card-col sfx-dyn-side">
         <ParamSwitch p={p} k="auto_makeup" />

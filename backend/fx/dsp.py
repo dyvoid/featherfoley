@@ -57,6 +57,58 @@ def normalize_factor(x: Audio, target_dbfs: float) -> float:
     return 1.0 if peak <= 1e-6 else db_to_factor(target_dbfs) / peak
 
 
+#: The level change a card shows is measured over blocks this long (ms).
+LEVEL_BLOCK_MS = 50.0
+#: A block of the input counts as sound, not silence, when its RMS is above this (dBFS) ...
+LEVEL_ABS_GATE_DBFS = -70.0
+#: ... and no more than this many dB under the input's loudest block.
+LEVEL_REL_GATE_DB = 40.0
+
+
+def _block_power(x: Audio, block: int) -> npt.NDArray[np.float64]:
+    """Mean square per block over all channels; a short tail block counts as a block."""
+    sq = np.square(x.astype(np.float64)).mean(axis=0)
+    n = sq.shape[0]
+    edges = np.arange(0, n, block)
+    sums = np.add.reduceat(sq, edges)
+    sizes = np.diff(np.append(edges, n))
+    return sums / sizes
+
+
+def level_change_db(x_in: Audio, x_out: Audio, sample_rate: int) -> float | None:
+    """How much louder (dB, RMS) `x_out` is than `x_in` over the input's non-silent blocks:
+    silence and stretches far under the loudest part are left out, so a tail or a gap does
+    not water the number down. None when the input is silent throughout. -inf is
+    reported as a very low number (JSON has no infinity)."""
+    if x_in.size == 0 or x_in.shape != x_out.shape:
+        return None
+    block = max(1, js_round(LEVEL_BLOCK_MS / 1000.0 * sample_rate))
+    p_in = _block_power(x_in, block)
+    p_out = _block_power(x_out, block)
+    loudest = float(np.max(p_in))
+    gate = max(10 ** (LEVEL_ABS_GATE_DBFS / 10), loudest * 10 ** (-LEVEL_REL_GATE_DB / 10))
+    active = p_in > gate
+    if not active.any():
+        return None
+    ratio = float(p_out[active].sum()) / float(p_in[active].sum())
+    return 10.0 * math.log10(max(ratio, 1e-30))
+
+
+def mix_dry_wet(dry: Audio, wet: Audio, mix: float, latency_frames: int = 0) -> Audio:
+    """`wet` blended with `dry` (mix 1 is all wet). The dry sound is delayed by
+    `latency_frames` to line up with the wet one; the length is the wet one's."""
+    mix = min(1.0, max(0.0, mix))
+    if mix >= 1.0:
+        return wet
+    n = wet.shape[1]
+    d = np.zeros_like(wet, dtype=np.float64)
+    lag = max(0, latency_frames)
+    if lag < n:
+        take = min(n - lag, dry.shape[1])
+        d[:, lag : lag + take] = dry[:, :take]
+    return (wet.astype(np.float64) * mix + d * (1.0 - mix)).astype(np.float32)
+
+
 def remove_dc(x: Audio) -> Audio:
     out = x.copy()
     for c in range(out.shape[0]):

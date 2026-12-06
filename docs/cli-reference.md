@@ -861,6 +861,7 @@ Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).
 
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
 | `reduction_db` | number | 0.0 to 12.0 | 3.0 | dB | Shaves this much off the loudest peaks of the sound reaching the Clipper, so a few stray peaks no longer hold a Normalize after it down. More than a few dB on sustained sound starts to distort. |
 | `knee` | number | 0.0 to 1.0 | 0.5 |  | 0 is a hard clip at the threshold; higher values start bending earlier (up to 8 dB below it) for a rounder, less audible clip. |
 | `oversample` | boolean |  | true |  | Clips at four times the sample rate so its harmonics don't fold back as aliasing (audible on hard clips of bright sounds). Off is a fast draft for long files; the save dialog says so while it is off. |
@@ -899,6 +900,7 @@ Five-band equalizer: cuts, shelves and bells.
 
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
 | `hp` | CutBand |  | {"on": false, "freq_hz": 80.0, "slope": 24} |  |  |
 | `low` | ToneBand |  | {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"} |  |  |
 | `mid` | BellBand |  | {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0} |  |  |
@@ -934,9 +936,9 @@ Five-band equalizer: cuts, shelves and bells.
 
 Presets (use their `params` as they are, or as a starting point):
 
-- De-Rumble: `{"hp": {"on": true, "freq_hz": 110.0, "slope": 24}, "low": {"on": true, "freq_hz": 120.0, "gain_db": -3.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": false, "freq_hz": 16000.0, "slope": 24}}`
-- Warm Ambience: `{"hp": {"on": true, "freq_hz": 60.0, "slope": 12}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": true, "freq_hz": 4500.0, "gain_db": -6.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 2400.0, "slope": 12}}`
-- Radio Comms: `{"hp": {"on": true, "freq_hz": 420.0, "slope": 24}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1400.0, "gain_db": 6.0, "q": 1.8}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 3400.0, "slope": 24}}`
+- De-Rumble: `{"mix_pct": 100.0, "hp": {"on": true, "freq_hz": 110.0, "slope": 24}, "low": {"on": true, "freq_hz": 120.0, "gain_db": -3.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": false, "freq_hz": 16000.0, "slope": 24}}`
+- Warm Ambience: `{"mix_pct": 100.0, "hp": {"on": true, "freq_hz": 60.0, "slope": 12}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": true, "freq_hz": 4500.0, "gain_db": -6.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 2400.0, "slope": 12}}`
+- Radio Comms: `{"mix_pct": 100.0, "hp": {"on": true, "freq_hz": 420.0, "slope": 24}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1400.0, "gain_db": 6.0, "q": 1.8}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 3400.0, "slope": 24}}`
 
 ### `pitch` (version 1, Creative): Pitch
 
@@ -953,24 +955,24 @@ Turn loud parts down to even out the dynamics; makeup gain brings the level back
 
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
 | `threshold_db` | number | -60.0 to 0.0 | -18.0 | dB | The level above which the sound is turned down. Lower values compress more of the sound. |
 | `ratio` | number | 1.0 to 20.0 | 4.0 | :1 | How strongly levels above the threshold are reduced: at 4:1, a level 8 dB over the threshold comes out 2 dB over it. 1:1 does nothing; 20:1 is close to limiting. |
 | `attack_ms` | number | 0.1 to 300.0 | 10.0 | ms | How quickly the gain comes down once the level goes over the threshold. Short attacks catch transients; longer ones let the start of each hit through. |
 | `release_ms` | number | 5.0 to 3000.0 | 100.0 | ms | How quickly the gain recovers once the level drops back under the threshold. Short releases can pump on sustained sound; long ones smooth it out. |
 | `knee_db` | number | 0.0 to 18.0 | 6.0 | dB | How gradually compression sets in around the threshold: 0 dB starts it abruptly at the threshold, wider knees ease into it over this many dB. |
-| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | Blend of the compressed and the original sound. 100% is fully compressed; lower values keep part of the original's dynamics (parallel compression). |
 | `makeup_db` | number | 0.0 to 36.0 | 0.0 | dB | Raises the compressed sound by this much to win back the level the compression took away. |
 | `auto_makeup` | boolean |  | true |  | Raises the compressed sound by an amount worked out from the threshold, ratio and knee, so it stays about as loud as before. Turn it off to set Makeup by hand. |
 | `detection` | "rms" \| "peak" | "rms", "peak" | "rms" |  | How the level is measured. RMS follows the average loudness for smooth, even compression; Peak reacts to every peak for tighter control. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Vocal smooth: `{"threshold_db": -24.0, "ratio": 3.0, "attack_ms": 25.0, "release_ms": 300.0, "knee_db": 9.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "rms"}`
-- Vocal fast: `{"threshold_db": -18.0, "ratio": 4.0, "attack_ms": 1.0, "release_ms": 60.0, "knee_db": 3.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
-- Punch: `{"threshold_db": -24.0, "ratio": 4.0, "attack_ms": 30.0, "release_ms": 120.0, "knee_db": 3.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
-- Sustain: `{"threshold_db": -40.0, "ratio": 6.0, "attack_ms": 0.5, "release_ms": 80.0, "knee_db": 6.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
-- Pumping: `{"threshold_db": -30.0, "ratio": 10.0, "attack_ms": 5.0, "release_ms": 180.0, "knee_db": 0.0, "mix_pct": 100.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
-- Parallel: `{"threshold_db": -36.0, "ratio": 10.0, "attack_ms": 1.0, "release_ms": 100.0, "knee_db": 0.0, "mix_pct": 40.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Vocal smooth: `{"mix_pct": 100.0, "threshold_db": -24.0, "ratio": 3.0, "attack_ms": 25.0, "release_ms": 300.0, "knee_db": 9.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "rms"}`
+- Vocal fast: `{"mix_pct": 100.0, "threshold_db": -18.0, "ratio": 4.0, "attack_ms": 1.0, "release_ms": 60.0, "knee_db": 3.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Punch: `{"mix_pct": 100.0, "threshold_db": -24.0, "ratio": 4.0, "attack_ms": 30.0, "release_ms": 120.0, "knee_db": 3.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Sustain: `{"mix_pct": 100.0, "threshold_db": -40.0, "ratio": 6.0, "attack_ms": 0.5, "release_ms": 80.0, "knee_db": 6.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Pumping: `{"mix_pct": 100.0, "threshold_db": -30.0, "ratio": 10.0, "attack_ms": 5.0, "release_ms": 180.0, "knee_db": 0.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Parallel: `{"mix_pct": 40.0, "threshold_db": -36.0, "ratio": 10.0, "attack_ms": 1.0, "release_ms": 100.0, "knee_db": 0.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
 
 ### `de_esser` (version 1, Cleanup): De-esser
 
@@ -978,16 +980,17 @@ Tame harsh, hissing high frequencies (sibilance) when they get loud.
 
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
 | `intensity_pct` | number | 0.0 to 100.0 | 50.0 | % | How readily harsh high frequencies are turned down. Raise it until the sharp sounds are tamed; 0% does nothing. |
 | `max_reduction_db` | number | 0.0 to 48.0 | 12.0 | dB | The most the high frequencies can be turned down. Lower values keep more of the sharpness on the loudest moments. |
 | `frequency_hz` | number | 500.0 to 8000.0 | 3000.0 | Hz | Where the reduced range starts: sound above this frequency is turned down, sound below it is left alone. At low sample rates the highest settings are out of reach and the highest one possible is used. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Gentle: `{"intensity_pct": 30.0, "max_reduction_db": 6.0, "frequency_hz": 5000.0}`
-- Lower voice: `{"intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 4000.0}`
-- Higher voice: `{"intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 5500.0}`
-- Strong: `{"intensity_pct": 75.0, "max_reduction_db": 18.0, "frequency_hz": 4500.0}`
+- Gentle: `{"mix_pct": 100.0, "intensity_pct": 30.0, "max_reduction_db": 6.0, "frequency_hz": 5000.0}`
+- Lower voice: `{"mix_pct": 100.0, "intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 4000.0}`
+- Higher voice: `{"mix_pct": 100.0, "intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 5500.0}`
+- Strong: `{"mix_pct": 100.0, "intensity_pct": 75.0, "max_reduction_db": 18.0, "frequency_hz": 4500.0}`
 
 ### `gate` (version 1, Dynamics): Gate
 
@@ -995,6 +998,7 @@ Turn quiet parts down or off: noise between sounds, tails, room spill.
 
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
 | `threshold_db` | number | -80.0 to 0.0 | -40.0 | dB | The level below which the sound is turned down. Raise it to cut more of the quiet parts. |
 | `ratio` | number | 1.0 to 20.0 | 10.0 | :1 | How steeply levels below the threshold are turned down: at 2:1, a level 5 dB under the threshold comes out 10 dB under it. Low ratios soften quiet parts (expansion), high ratios shut them off (gating). 1:1 does nothing. |
 | `range_db` | number | 0.0 to 80.0 | 40.0 | dB | The most the sound is turned down while the gate is closed. Small values only lower the quiet parts; large values silence them. |
@@ -1004,7 +1008,7 @@ Turn quiet parts down or off: noise between sounds, tails, room spill.
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Gentle expander: `{"threshold_db": -50.0, "ratio": 2.0, "range_db": 12.0, "attack_ms": 2.0, "release_ms": 200.0, "knee_db": 6.0}`
-- Dialogue: `{"threshold_db": -45.0, "ratio": 4.0, "range_db": 20.0, "attack_ms": 1.0, "release_ms": 150.0, "knee_db": 6.0}`
-- Tight hits: `{"threshold_db": -30.0, "ratio": 20.0, "range_db": 60.0, "attack_ms": 0.1, "release_ms": 50.0, "knee_db": 0.0}`
-- Hard gate: `{"threshold_db": -40.0, "ratio": 20.0, "range_db": 80.0, "attack_ms": 0.5, "release_ms": 120.0, "knee_db": 0.0}`
+- Gentle expander: `{"mix_pct": 100.0, "threshold_db": -50.0, "ratio": 2.0, "range_db": 12.0, "attack_ms": 2.0, "release_ms": 200.0, "knee_db": 6.0}`
+- Dialogue: `{"mix_pct": 100.0, "threshold_db": -45.0, "ratio": 4.0, "range_db": 20.0, "attack_ms": 1.0, "release_ms": 150.0, "knee_db": 6.0}`
+- Tight hits: `{"mix_pct": 100.0, "threshold_db": -30.0, "ratio": 20.0, "range_db": 60.0, "attack_ms": 0.1, "release_ms": 50.0, "knee_db": 0.0}`
+- Hard gate: `{"mix_pct": 100.0, "threshold_db": -40.0, "ratio": 20.0, "range_db": 80.0, "attack_ms": 0.5, "release_ms": 120.0, "knee_db": 0.0}`

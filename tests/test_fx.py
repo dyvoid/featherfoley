@@ -850,3 +850,52 @@ def test_api_source_silence_is_found_and_unknown_source_is_404(tmp_path: Path) -
     assert out["start_frame"] == pytest.approx(sr - 288, abs=2)  # a 6 ms pad before the onset
     assert out["end_frame"] == pytest.approx(2 * sr + 288, abs=2)
     assert client.post("/api/fx/sources/nope/silence").status_code == 404
+
+
+def test_mix_is_declared_with_its_parameter() -> None:
+    from featherfoley.fx.moduledef import MixParams
+
+    mixed = {k for k, m in MODULES.items() if m.mix}
+    assert mixed == {"compressor", "de_esser", "gate", "clipper", "eq"}
+    for m in MODULES.values():
+        assert m.mix == issubclass(m.params, MixParams), m.kind
+        assert not (m.mix and m.changes_length), m.kind
+
+
+def test_mix_delays_the_dry_sound_by_the_module_latency() -> None:
+    dry = np.zeros((1, 10), dtype=np.float32)
+    dry[0, 2] = 1.0
+    wet = np.zeros((1, 10), dtype=np.float32)
+    wet[0, 5] = 1.0  # the same impulse, 3 frames late
+    out = dsp.mix_dry_wet(dry, wet, 0.5, latency_frames=3)
+    assert out.shape == wet.shape
+    assert out[0, 5] == pytest.approx(1.0)
+    assert np.count_nonzero(out) == 1
+    assert dsp.mix_dry_wet(dry, wet, 1.0) is wet
+
+
+def test_level_change_is_rms_over_the_non_silent_parts() -> None:
+    x = _sine(440, SR, 0.5).repeat(2, axis=0)
+    # Half a second of silence after the tone: it must not water the number down.
+    x = np.concatenate([x, np.zeros((2, SR // 2), dtype=np.float32)], axis=1)
+    quieter = (x * 0.5).astype(np.float32)
+    assert dsp.level_change_db(x, quieter, SR) == pytest.approx(-6.02, abs=0.01)
+    # Noise added only where the input was silent does not count.
+    noisy = quieter.copy()
+    noisy[:, SR + 2400 :] = 0.01
+    assert dsp.level_change_db(x, noisy, SR) == pytest.approx(-6.02, abs=0.05)
+    silent = np.zeros_like(x)
+    assert dsp.level_change_db(silent, x, SR) is None
+    assert dsp.level_change_db(x, silent, SR) < -200
+
+
+def test_cards_get_the_level_change_but_not_for_reverse() -> None:
+    x = _noise()
+    store = FxStore(1 << 30)
+    res = render(
+        store,
+        store.add_source(x, SR),
+        _chain(_mod("g", "gain", gain_db=-6.0), _mod("r", "reverse")),
+    )
+    assert res.info["g"]["level_change_db"] == pytest.approx(-6.0, abs=0.01)
+    assert "level_change_db" not in res.info["r"]

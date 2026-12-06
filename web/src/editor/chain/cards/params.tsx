@@ -1,7 +1,7 @@
 /**
  * Building blocks for module cards: each control takes its range, default, unit, title and
  * tooltip from the module's parameter schema (the backend is the one source of those), and
- * the card decides the layout. Also the level readout every card can show.
+ * the card decides the layout.
  */
 
 import React from "react";
@@ -159,17 +159,3 @@ export const ParamChoice: React.FC<{
     </div>
   );
 };
-
-/** Peak going into and coming out of the module, from the last render. */
-export const LevelInfo: React.FC<{ info: FxModuleInfo | undefined }> = ({ info }) => (
-  <div className="sfx-level-info ds-tnum" title="Peak of the sound going into and coming out of this module (dBFS)">
-    <span>
-      In <b>{dbfs(info?.in_peak)}</b>
-    </span>
-    <span aria-hidden="true">→</span>
-    <span>
-      Out <b>{dbfs(info?.out_peak)}</b>
-    </span>
-    <span className="sfx-level-unit">dBFS</span>
-  </div>
-);

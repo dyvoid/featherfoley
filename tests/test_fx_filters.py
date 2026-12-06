@@ -19,6 +19,7 @@ from featherfoley.fx.ffmpeg_modules import (
     FILTER_MODULES,
     CompressorParams,
     auto_makeup_db,
+    compressor_graph,
     deess_frequency_option,
     deess_intensity_option,
     gate_static_gain_db,
@@ -475,3 +476,24 @@ def test_api_renders_the_compressor_and_reports_failures(
     assert bad.status_code == 500
     assert bad.json()["detail"].startswith("Compressor: ")
     assert "ffmpeg" not in bad.text.lower()
+
+
+# ----- Mix (ADR 0031) -----
+
+
+def test_compressor_mix_sounds_as_the_filter_s_own_mix_did() -> None:
+    """The shared Mix stage replaced the compressor's own blend; a saved Parallel setting
+    must sound the same as before."""
+    x = _noise(2, SR // 2) * 5
+    p = CompressorParams(threshold_db=-36, ratio=10, attack_ms=1, knee_db=0, mix_pct=40)
+    before = run_filter(x, SR, compressor_graph(p) + ":mix=0.4")
+    after = _render(x, **p.model_dump())
+    assert np.allclose(after, before, atol=1e-5)
+
+
+@pytest.mark.parametrize("kind", ["compressor", "de_esser", "gate", "clipper", "eq"])
+def test_mix_zero_is_the_dry_sound_and_keeps_the_length(kind: str) -> None:
+    x = _noise(2, SR // 3) * 5
+    y = _render_module(kind, x, mix_pct=0.0)
+    assert y.shape == x.shape
+    assert np.allclose(y, x, atol=1e-6)

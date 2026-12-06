@@ -1,0 +1,50 @@
+/**
+ * The strip on a module card's right edge (ADR 0031): the module's Mix knob at the top, where
+ * the module has one, and the level change it makes at the bottom. The same component in the
+ * same place on every card, so neither lives among a card's own controls.
+ */
+
+import React from "react";
+import { Tip } from "../../../components/Tip";
+import type { FxModuleInfo } from "../../audio/fxClient";
+import { dbfs, ParamKnob, type CardProps } from "./params";
+
+export const MIX_KEY = "mix_pct";
+
+/** Whether a module's card gets the strip at all. */
+export function hasStrip(def: CardProps["def"]): boolean {
+  return def.mix || def.changes_level;
+}
+
+/** A signed level change, one decimal: "+1.2", "−3.4", "±0.0". */
+export function signedDb(db: number): string {
+  const r = Math.abs(db) < 0.05 ? 0 : db;
+  const sign = r > 0 ? "+" : r < 0 ? "−" : "±";
+  return `${sign}${Math.abs(r).toFixed(1)}`;
+}
+
+const LevelChange: React.FC<{ info: FxModuleInfo | undefined }> = ({ info }) => {
+  const change = info?.level_change_db;
+  const text = change === undefined ? "–" : signedDb(change);
+  const peaks = `Peak in ${dbfs(info?.in_peak)} dBFS, out ${dbfs(info?.out_peak)} dBFS.`;
+  const tip =
+    change === undefined
+      ? "How much louder or quieter the sound comes out of this module. Shown once the sound has been rendered through it."
+      : `How much louder or quieter the sound comes out of this module (RMS, silent parts left out). ${peaks}`;
+  return (
+    <div className="sfx-mix-strip-level">
+      <span className="sfx-mix-strip-key">Level</span>
+      <Tip text={tip} label={`Level change ${text} dB`} className="sfx-mix-strip-value ds-tnum">
+        <span className="sfx-mix-strip-num">{text}</span>
+        <span className="sfx-mix-strip-unit"> dB</span>
+      </Tip>
+    </div>
+  );
+};
+
+export const MixStrip: React.FC<CardProps> = (p) => (
+  <div className="sfx-mix-strip">
+    {p.def.mix && <ParamKnob p={p} k={MIX_KEY} />}
+    {p.def.changes_level && <LevelChange info={p.info} />}
+  </div>
+);

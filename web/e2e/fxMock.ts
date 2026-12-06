@@ -206,6 +206,21 @@ export interface LoopSearchBody {
   window_ms: number;
 }
 
+/** Modules with a Mix stage and modules that report a level change, from the real registry. */
+const DEFS = (registry as { modules: { type: string; mix: boolean; changes_level: boolean }[] }).modules;
+const MIXED = new Set(DEFS.filter((d) => d.mix).map((d) => d.type));
+const LEVEL = new Set(DEFS.filter((d) => d.changes_level).map((d) => d.type));
+
+function meanSquare(chs: Float32Array[]): number {
+  let sum = 0;
+  let n = 0;
+  for (const ch of chs) {
+    for (const v of ch) sum += v * v;
+    n += ch.length;
+  }
+  return n ? sum / n : 0;
+}
+
 function renderChain(
   src: Source,
   chain: ChainJson
@@ -219,9 +234,16 @@ function renderChain(
       if (m.id === stopAfter) break;
       continue;
     }
-    const inPeak = peakOf(chs);
+    const dry = chs;
     chs = renderModule(chs, src.sampleRate, m, info);
-    info[m.id] = { in_peak: inPeak, out_peak: peakOf(chs), ...info[m.id] };
+    // The Mix stage (ADR 0031), without the backend's latency alignment (no mocked module lags).
+    const mix = MIXED.has(m.type) ? num(m.params ?? {}, "mix_pct", 100) / 100 : 1;
+    if (mix < 1) chs = chs.map((ch, c) => ch.map((v, i) => v * mix + dry[c][i] * (1 - mix)));
+    const level: Record<string, number> = {};
+    // Whole-sound RMS: the backend leaves silent stretches out, which the mocked sine has none of.
+    const [pin, pout] = [meanSquare(dry), meanSquare(chs)];
+    if (LEVEL.has(m.type) && pin > 0) level.level_change_db = 10 * Math.log10(Math.max(pout / pin, 1e-30));
+    info[m.id] = { in_peak: peakOf(dry), out_peak: peakOf(chs), ...level, ...info[m.id] };
     if (m.id === stopAfter) break;
   }
   const out = stopAfter === null ? chain.output_gain_db ?? 0 : 0;

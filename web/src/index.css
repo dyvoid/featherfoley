@@ -4381,23 +4381,72 @@ button.ds-check:focus-visible {
   gap: 3px;
 }
 
-.sfx-level-info {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-1);
-  color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
+/* A card's edge strip (MixStrip, ADR 0031): Mix at the top, the level change at the bottom,
+   behind a hairline on the card body's right edge. The same on every card that has one. */
+.sfx-module-card-body.with-strip {
+  display: flex;
+  gap: var(--space-3);
 }
 
-.sfx-level-info b {
-  /* Fixed width: a card must not change size as levels change ("-120.0" fits). */
-  display: inline-block;
-  width: 6ch;
+.sfx-module-card-body.with-strip > .sfx-module-card-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sfx-mix-strip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 64px;
+  padding-left: var(--space-3);
+  border-left: var(--border-width) solid var(--border-subtle);
+}
+
+.sfx-mix-strip > .ds-knob {
+  align-self: center;
+}
+
+.sfx-mix-strip-level {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-top: auto;
+}
+
+.sfx-mix-strip-key {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.sfx-mix-strip-value {
+  border-radius: var(--radius-xs);
   color: var(--text-primary);
   font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
   font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.sfx-mix-strip-value:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Fixed width: the card must not change size as the level changes ("−120.0" fits). */
+.sfx-mix-strip-num {
+  display: inline-block;
+  width: 6ch;
   text-align: right;
+}
+
+.sfx-mix-strip-unit {
+  color: var(--text-tertiary);
+  font-weight: 400;
 }
 
 /* Small graphs: processing curves in --accent-1, on a sunken frame. */
