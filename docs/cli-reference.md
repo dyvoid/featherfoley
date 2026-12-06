@@ -583,6 +583,8 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `rrf_score` (number): Fused rank score; higher is better.
 - `clap_score` (number or null): Audio-text similarity, when the query used it.
 - `bm25_score` (number or null): Keyword score, when the query used it.
+- `match_level` (integer or null): Match strength from 0 (very weak) to 4 (strong), graded for the kind of search that found the sound; null when there is no audio score.
+- `close_match` (boolean or null): The match is strong enough to count as a close one (level 2 or more).
 
 `IndexFilesResult`
 

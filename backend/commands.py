@@ -290,6 +290,15 @@ class HitScores(BaseModel):
     rrf_score: float = Field(description="Fused rank score; higher is better.")
     clap_score: float | None = Field(description="Audio-text similarity, when the query used it.")
     bm25_score: float | None = Field(description="Keyword score, when the query used it.")
+    match_level: int | None = Field(
+        description=(
+            "Match strength from 0 (very weak) to 4 (strong), graded for the kind of search "
+            "that found the sound; null when there is no audio score."
+        )
+    )
+    close_match: bool | None = Field(
+        description="The match is strong enough to count as a close one (level 2 or more)."
+    )
 
 
 class CompactHit(BaseModel):
@@ -345,6 +354,8 @@ def compact_hit(hit: SearchHit) -> CompactHit:
             rrf_score=round(hit.rrf_score, 6),
             clap_score=round(hit.clap_score, 4) if hit.clap_score is not None else None,
             bm25_score=round(hit.bm25_score, 4) if hit.bm25_score is not None else None,
+            match_level=hit.match_level,
+            close_match=hit.close_match,
         ),
         favorite=hit.favorite,
         user_tags=list(hit.user_tags),

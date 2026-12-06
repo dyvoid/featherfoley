@@ -129,7 +129,16 @@ def test_search_hits_are_compact_by_default_and_full_with_detail(run: Any) -> No
     hit = compact["searches"][0]["results"][0]
     assert hit["filename"] == "forest_wind.wav"
     assert "tags" not in hit and "search_text" not in hit
-    assert set(hit["scores"]) == {"rrf_score", "clap_score", "bm25_score"}
+    assert set(hit["scores"]) == {
+        "rrf_score",
+        "clap_score",
+        "bm25_score",
+        "match_level",
+        "close_match",
+    }
+    # A text search grades the hit's audio score into 0 to 4.
+    assert hit["scores"]["match_level"] in range(5)
+    assert hit["scores"]["close_match"] == (hit["scores"]["match_level"] >= 2)
 
     full = _json(run("search", "forest wind", "-k", "2", "--detail"))
     full_hit = full["searches"][0]["results"][0]
