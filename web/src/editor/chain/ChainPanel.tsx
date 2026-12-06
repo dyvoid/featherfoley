@@ -7,6 +7,7 @@ import { moduleIcon } from "./moduleIcons";
 import { ModulePicker } from "./ModulePicker";
 import { ModulePresets } from "./ModulePresets";
 import { OutputStrip } from "./OutputStrip";
+import type { OutputScale } from "./outputScale";
 import {
   newModuleId,
   type ChainAction,
@@ -47,6 +48,8 @@ export interface ChainPanelProps {
   getMeters: () => readonly AnalyserNode[] | null;
   channels: number;
   playing: boolean;
+  /** The Output fader's scale on the backend's range; null until the registry has loaded. */
+  outputScale: OutputScale | null;
 }
 
 const reduceMotion = () =>
@@ -103,6 +106,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   getMeters,
   channels,
   playing,
+  outputScale,
 }) => {
   const listRef = useRef<HTMLUListElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -498,14 +502,19 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
         <header className="sfx-module-card-head">
           <span className="sfx-module-card-title">Output</span>
         </header>
-        <OutputStrip
-          gainDb={doc.outputGainDb}
-          onGain={(db, burst) => dispatch({ kind: "outputGain", db }, burst ? "outputGain" : undefined)}
-          renderedPeakDbfs={peakDbfs}
-          getMeters={getMeters}
-          channels={channels}
-          playing={playing}
-        />
+        {outputScale && (
+          <OutputStrip
+            scale={outputScale}
+            gainDb={doc.outputGainDb}
+            onGain={(db, burst) =>
+              dispatch({ kind: "outputGain", db: outputScale.clamp(db) }, burst ? "outputGain" : undefined)
+            }
+            renderedPeakDbfs={peakDbfs}
+            getMeters={getMeters}
+            channels={channels}
+            playing={playing}
+          />
+        )}
       </section>
     </div>
   );

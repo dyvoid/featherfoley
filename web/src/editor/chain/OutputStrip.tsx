@@ -1,17 +1,11 @@
 import React, { useState } from "react";
 import { DsRange } from "../../components/DsRange";
 import { OutputMeter } from "./OutputMeter";
-import {
-  dbToPos,
-  dbToStep,
-  formatDb,
-  formatScaleLabel,
-  OUTPUT_FADER_STEPS,
-  SCALE_LABELS,
-  stepToDb,
-} from "./outputScale";
+import { OUTPUT_FADER_STEPS, type OutputScale } from "./outputScale";
 
 interface OutputStripProps {
+  /** The fader's and the meter's scale, on the backend's range. */
+  scale: OutputScale;
   gainDb: number;
   /** `burst`: a drag or key (merges into one undo step), not a reset. */
   onGain: (db: number, burst: boolean) => void;
@@ -28,6 +22,7 @@ interface OutputStripProps {
  * fader's value below.
  */
 export const OutputStrip: React.FC<OutputStripProps> = ({
+  scale,
   gainDb,
   onGain,
   renderedPeakDbfs,
@@ -41,6 +36,7 @@ export const OutputStrip: React.FC<OutputStripProps> = ({
   const peakDb = live ? heldDb : renderedPeakDbfs;
   const clipped = peakDb > 0.0001;
   const reset = () => onGain(0, false);
+  const { dbToPos, dbToStep, formatDb, formatScaleLabel, stepToDb } = scale;
 
   return (
     <>
@@ -59,14 +55,14 @@ export const OutputStrip: React.FC<OutputStripProps> = ({
       </button>
       <div className="sfx-output-body">
         <div className="sfx-output-scale" aria-hidden="true">
-          {SCALE_LABELS.map((db) => (
+          {scale.labels.map((db) => (
             <span key={db} style={{ bottom: `${dbToPos(db) * 100}%` }}>
               {formatScaleLabel(db)}
             </span>
           ))}
         </div>
         <div className="sfx-output-fader">
-          {SCALE_LABELS.map((db) => (
+          {scale.labels.map((db) => (
             <i
               key={db}
               className={`sfx-output-tick ${db === 0 ? "unity" : ""}`}
@@ -88,6 +84,7 @@ export const OutputStrip: React.FC<OutputStripProps> = ({
           />
         </div>
         <OutputMeter
+          scale={scale}
           getMeters={getMeters}
           channels={channels}
           playing={playing}

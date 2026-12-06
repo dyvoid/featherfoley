@@ -6,6 +6,7 @@
  * back planar: float32 on this machine, or int16 scaled to the render's peak when the page is
  * served to another machine, which halves the transfer.
  */
+import type { DynamicsTrace } from "../chain/dynamics";
 import type { StoredAs } from "./outputFormat";
 
 export interface FxModuleSpec {
@@ -360,6 +361,39 @@ export class FxSession {
       }
       const j = (await res.json()) as { start_frame: number; end_frame: number; frames: number };
       return { start: j.start_frame, end: j.end_frame, frames: j.frames };
+    }
+  }
+
+  /** The gain-reduction trace of the dynamics module `chain.stop_after` names, measured by the
+   * backend from that module's input and output (backend/fx/traces.py). */
+  async trace(chain: FxChainSpec, signal?: AbortSignal): Promise<DynamicsTrace> {
+    for (let attempt = 0; ; attempt++) {
+      const src = await this.register(signal);
+      const res = await fetch("/api/fx/trace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source_id: src.source_id, chain }),
+        signal,
+      });
+      if (res.status === 404 && attempt === 0) {
+        // The backend dropped the source (cache budget, restart): register it again.
+        this.registering = null;
+        this.sourceId = null;
+        continue;
+      }
+      if (!res.ok) {
+        throw await failure(res);
+      }
+      const h = res.headers;
+      const count = Number(h.get("X-Fx-Trace-Count"));
+      const body = new Float32Array(await res.arrayBuffer());
+      return {
+        hop: Number(h.get("X-Fx-Trace-Hop")),
+        levelDb: body.slice(0, count),
+        gainDb: body.slice(count, 2 * count),
+        minGainDb: Number(h.get("X-Fx-Trace-Min-Db")),
+        minAt: Number(h.get("X-Fx-Trace-Min-At")),
+      };
     }
   }
 

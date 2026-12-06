@@ -7,6 +7,9 @@
 import type { Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { DEFAULT_EQ_SPEC, eqStages, type EqSpec } from "../src/editor/audio/eq";
+import { compressorSettings, mixedGainDb, staticGainDb } from "../src/editor/chain/compressor";
+import { gateSettings, gateStaticGainDb } from "../src/editor/chain/gate";
+import type { ChainModule } from "../src/editor/chain/model";
 
 // The real registry, kept current by tests/test_fx.py (uv run python -m featherfoley.fx.snapshot).
 const registry: unknown = JSON.parse(
@@ -226,6 +229,45 @@ function renderChain(
   return { chs, info };
 }
 
+/**
+ * A stand-in for the backend's measured gain-reduction trace (backend/fx/traces.py, tested in
+ * tests/test_fx_traces.py): the module's static curve at each ~1 ms hop's peak level, so the UI
+ * tests see a reduction that moves with the knobs. The De-esser's is a flat
+ * -max reduction * intensity wherever there is sound.
+ */
+function mockTrace(
+  input: Float32Array[],
+  sr: number,
+  m: ModuleSpec
+): { hop: number; levelDb: Float32Array; gainDb: Float32Array } {
+  const hop = Math.max(1, Math.round(sr / 1000));
+  const n = input[0]?.length ?? 0;
+  const count = Math.ceil(n / hop);
+  const levelDb = new Float32Array(count);
+  const gainDb = new Float32Array(count);
+  const mod = { ...m, enabled: true, params: m.params ?? {} } as unknown as ChainModule;
+  const p = m.params ?? {};
+  for (let h = 0; h < count; h++) {
+    let peak = 0;
+    for (let i = h * hop; i < Math.min(n, (h + 1) * hop); i++) {
+      let a = 0;
+      for (const ch of input) a += Math.abs(ch[i]);
+      peak = Math.max(peak, a / Math.max(1, input.length));
+    }
+    const level = peak > 1e-9 ? 20 * Math.log10(peak) : -180;
+    levelDb[h] = level;
+    if (m.type === "compressor") {
+      const s = compressorSettings(mod);
+      gainDb[h] = mixedGainDb(staticGainDb(level, s.thresholdDb, s.ratio, s.kneeDb), s.mix);
+    } else if (m.type === "gate") {
+      gainDb[h] = gateStaticGainDb(level, gateSettings(mod));
+    } else {
+      gainDb[h] = level > -60 ? (-num(p, "max_reduction_db", 12) * num(p, "intensity_pct", 50)) / 100 : 0;
+    }
+  }
+  return { hop, levelDb, gainDb };
+}
+
 function planar(chs: Float32Array[]): Float32Array {
   const frames = chs[0]?.length ?? 0;
   const out = new Float32Array(frames * chs.length);
@@ -264,6 +306,8 @@ export class FxMock {
   /** Every /api/fx/variations request: its seed, indices and take count. */
   readonly variationsCalls: { seed: number | null; indices: number[] | null; count: number }[] =
     [];
+  /** How many /api/fx/trace requests were answered. */
+  traceCalls = 0;
   /** How long a variations request takes, to see the busy state. */
   variationsDelayMs = 0;
   /** Every loop search request, in order. */
@@ -376,6 +420,43 @@ export class FxMock {
           "X-Fx-Info": JSON.stringify(info),
         },
         body: Buffer.from(planar(chs).buffer),
+      });
+      return true;
+    }
+    if (p === "/api/fx/trace") {
+      const body = JSON.parse(req.postData() ?? "{}") as { source_id: string; chain: ChainJson };
+      const src = this.sources.get(body.source_id);
+      if (!src) {
+        await json({ detail: "source not found" }, 404);
+        return true;
+      }
+      const target = (body.chain.modules ?? []).find((m) => m.id === body.chain.stop_after);
+      if (!target || target.enabled === false || !["compressor", "gate", "de_esser"].includes(target.type)) {
+        await json({ detail: "no trace" }, 422);
+        return true;
+      }
+      // Its input: the chain through it with it bypassed.
+      const bypassed = (body.chain.modules ?? []).map((m) => (m === target ? { ...m, enabled: false } : m));
+      const { chs } = renderChain(src, { ...body.chain, modules: bypassed });
+      const t = mockTrace(chs, src.sampleRate, target);
+      let minAt = 0;
+      t.gainDb.forEach((g, i) => {
+        if (g < t.gainDb[minAt]) minAt = i;
+      });
+      const out = new Float32Array(2 * t.gainDb.length);
+      out.set(t.levelDb, 0);
+      out.set(t.gainDb, t.gainDb.length);
+      this.traceCalls += 1;
+      await route.fulfill({
+        status: 200,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Fx-Trace-Hop": String(t.hop),
+          "X-Fx-Trace-Count": String(t.gainDb.length),
+          "X-Fx-Trace-Min-Db": String(Math.min(0, t.gainDb[minAt] ?? 0)),
+          "X-Fx-Trace-Min-At": String(minAt),
+        },
+        body: Buffer.from(out.buffer),
       });
       return true;
     }

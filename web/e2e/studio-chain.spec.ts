@@ -29,6 +29,17 @@ const outputRow = (page: Page) => studioShell(page).locator(".sfx-chain-output-r
 const viewName = (page: Page) => studioShell(page).locator(".sfx-view-module-name");
 const selectedCard = (page: Page) => studioShell(page).locator(".sfx-module-card.selected");
 
+/** Holds every render until the returned function is called; held requests then go on. */
+async function holdRenders(page: Page): Promise<() => void> {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/fx/render**", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return release;
+}
+
 test.describe("Studio chain", () => {
   test.beforeEach(async ({ app }) => {
     await openStudio(app);
@@ -797,7 +808,7 @@ test.describe("Compressor card", () => {
     await expect(knob("Makeup")).toHaveCount(0);
   });
 
-  test("P13 the curve and the reduction follow the knobs at once, before any render", async ({ app }) => {
+  test("P13 the curve follows the knobs at once; the reduction comes with the render", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "Compressor");
     const card = moduleCard(app, "Compressor");
@@ -806,12 +817,14 @@ test.describe("Compressor card", () => {
     await expect(meter).toHaveAttribute("aria-valuetext", /^-\d+\.\d dB at most$/);
     const before = Number(await meter.getAttribute("aria-valuenow"));
     expect(before).toBeGreaterThan(1);
-    // Hold every render: what follows must not wait for one.
-    await app.route("**/api/fx/render**", () => undefined);
+    // Hold every render: the curve must not wait for one, the measured reduction does.
+    const release = await holdRenders(app);
     const curve = card.locator(".sfx-dyn-curve polyline");
     const curveBefore = await curve.getAttribute("points");
     await setKnob(app, "Compressor", "Threshold", "-36");
     await expect(curve).not.toHaveAttribute("points", curveBefore ?? "");
+    expect(Number(await meter.getAttribute("aria-valuenow"))).toBe(before);
+    release();
     await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeGreaterThan(before + 3);
     // At Mix 0% nothing is compressed.
     await setKnob(app, "Compressor", "Mix", "0");
@@ -951,6 +964,20 @@ test.describe("Compressor card", () => {
     await expect(deess.getByRole("switch", { name: "De-esser on" })).toHaveAttribute("aria-checked", "false");
   });
 
+  test("P14 a failed measurement leaves the meter empty but still shows the module", async ({ app }) => {
+    await app.route("**/api/fx/trace", (route) =>
+      route.fulfill({ status: 500, contentType: "application/json", body: '{"detail":"boom"}' })
+    );
+    await openStudio(app);
+    await addModule(app, "Compressor");
+    await expect(viewName(app)).toHaveText("Compressor");
+    await expect(app.getByText(/Gain reduction not measured/)).toBeVisible();
+    const meter = moduleCard(app, "Compressor").getByRole("meter", { name: "Gain reduction" });
+    await expect(meter).toHaveAttribute("aria-valuetext", "not measured");
+    const wave = studioShell(app).locator("canvas.sfx-editor-wave-canvas").first();
+    await expect(wave).not.toHaveAttribute("data-reduction", "true");
+  });
+
   test("P14 a viewed Compressor draws its gain reduction over the waveform", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "Compressor");
@@ -980,7 +1007,7 @@ test("P15 a category with no modules drops out of the picker", async ({ app }) =
 test.describe("Gate card", () => {
   test.use({ apiOptions: { audioPauses: true } });
 
-  test("P13 the curve and the reduction follow the knobs at once, before any render", async ({ app }) => {
+  test("P13 the curve follows the knobs at once; the reduction comes with the render", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "Gate");
     const card = moduleCard(app, "Gate");
@@ -991,13 +1018,15 @@ test.describe("Gate card", () => {
     const meter = card.getByRole("meter", { name: "Gain reduction" });
     // The pauses in the test sound fall under the threshold: the gate closes them by its range.
     await expect(meter).toHaveAttribute("aria-valuetext", "-40.0 dB at most");
-    // Hold every render: what follows must not wait for one.
-    await app.route("**/api/fx/render**", () => undefined);
+    // Hold every render: the curve must not wait for one, the measured reduction does.
+    const release = await holdRenders(app);
     const curve = card.locator(".sfx-dyn-curve polyline");
     const curveBefore = await curve.getAttribute("points");
     await setKnob(app, "Gate", "Threshold", "-20");
     await expect(curve).not.toHaveAttribute("points", curveBefore ?? "");
     await setKnob(app, "Gate", "Range", "20");
+    await expect(meter).toHaveAttribute("aria-valuetext", "-40.0 dB at most");
+    release();
     await expect(meter).toHaveAttribute("aria-valuetext", "-20.0 dB at most");
     await setKnob(app, "Gate", "Ratio", "1");
     await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
@@ -1042,7 +1071,7 @@ test.describe("De-esser card", () => {
     await expect(knob("Max reduction")).toContainText("12.0 dB");
   });
 
-  test("P13 the split and the reduction follow the knobs at once, before any render", async ({ app }) => {
+  test("P13 the split follows the knobs at once; the reduction comes with the render", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "De-esser");
     const card = moduleCard(app, "De-esser");
@@ -1050,16 +1079,19 @@ test.describe("De-esser card", () => {
     await expect(meter).toHaveAttribute("aria-valuetext", /^-\d+\.\d dB at most$/);
     const before = Number(await meter.getAttribute("aria-valuenow"));
     expect(before).toBeGreaterThan(0.5);
-    // Hold every render: what follows must not wait for one.
-    await app.route("**/api/fx/render**", () => undefined);
+    // Hold every render: the split must not wait for one, the measured reduction does.
+    const release = await holdRenders(app);
     const split = card.locator(".sfx-deess-graph .sfx-graph-threshold");
     const x = await split.getAttribute("x1");
     await setKnob(app, "De-esser", "Frequency", "1000");
     await expect(split).not.toHaveAttribute("x1", x ?? "");
     await setKnob(app, "De-esser", "Intensity", "90");
+    expect(Number(await meter.getAttribute("aria-valuenow"))).toBe(before);
+    release();
     await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeGreaterThan(before + 1);
+    // The mock's trace: max reduction x intensity.
     await setKnob(app, "De-esser", "Max reduction", "3");
-    await expect(meter).toHaveAttribute("aria-valuetext", "-3.0 dB at most");
+    await expect(meter).toHaveAttribute("aria-valuetext", "-2.7 dB at most");
     await setKnob(app, "De-esser", "Intensity", "0");
     await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
   });

@@ -1,12 +1,11 @@
 /**
  * The Gate's card: its knobs, its transfer curve with the sound's level on it, and a
- * gain-reduction meter. Everything drawn follows the knobs at once (ADR 0017): the curve is a
- * pure function of the parameters, and the level and reduction come from running the gate's own
- * detector over the sound reaching it (chain/gate.ts).
+ * gain-reduction meter. The curve follows the knobs at once (chain/gate.ts); the level and the
+ * reduction are measured by the backend from the module's render and arrive with it (ADR 0029).
  */
 
 import React from "react";
-import { gateSettings, gateTransferDb, useGateTrace } from "../gate";
+import { gateSettings, gateTransferDb } from "../gate";
 import { markedReadout, ReductionReadout, TransferGraph, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
 import { LevelInfo, ParamKnob, paramsWithDefaults, schemaOf, type CardProps } from "./params";
 
@@ -15,7 +14,7 @@ const GRAPH_MIN_DB = -90;
 
 export const GateCard: React.FC<CardProps & { live: DynamicsLive | null }> = (p) => {
   const s = gateSettings({ ...p.module, params: paramsWithDefaults(p) });
-  const trace = useGateTrace(p.live?.input ?? null, p.live?.sampleRate ?? 48000, s);
+  const trace = p.live?.trace ?? null;
   const { levelDb, gainDb, now } = markedReadout(trace, useMarkedHop(trace, p.live));
   // A full meter is the most the Range control allows.
   const meterRangeDb = Number(schemaOf(p.def, "range_db").maximum ?? 80);

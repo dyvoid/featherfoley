@@ -26,7 +26,7 @@ MAX_MODULES = 64
 #: The shortest region rendered, as the client chain did (it never trims below 4 samples).
 MIN_REGION = 4
 #: The output fader's range: the top of the master scale, and the floor that means silence
-#: (the fader's -inf; JSON cannot carry an infinity). Mirrored in web/src/editor/chain/outputScale.ts.
+#: (the fader's -inf; JSON cannot carry an infinity). The Studio reads them from the registry.
 OUTPUT_GAIN_MAX_DB = 6.0
 OUTPUT_GAIN_SILENT_DB = -90.0
 

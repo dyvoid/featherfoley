@@ -358,21 +358,6 @@ def test_deesser_reports_the_applied_frequency_through_the_chain() -> None:
     assert applied == pytest.approx(DEESS_FREQ_TABLE[-1][1] * 16000 / 44100)
 
 
-def test_deesser_card_port_uses_the_same_table_and_constants() -> None:
-    """The card's port (web/src/editor/chain/deesser.ts) copies the module's mapping."""
-    import re
-
-    from featherfoley.fx import ffmpeg_modules as fm
-
-    ts = (Path(__file__).parent.parent / "web/src/editor/chain/deesser.ts").read_text("utf-8")
-    table = ts[ts.index("DEESS_FREQ_TABLE") : ts.index("];", ts.index("DEESS_FREQ_TABLE"))]
-    rows = [(float(a), float(b)) for a, b in re.findall(r"\[([\d.]+), ([\d.]+)\]", table)]
-    assert rows == list(fm.DEESS_FREQ_TABLE)
-    for name in ("DEESS_REF_RATE", "DEESS_INTENSITY_SPAN_DB", "DEESS_RATE_COMP_DB"):
-        found = re.search(rf"export const {name} = ([\d.]+);", ts)
-        assert found and float(found.group(1)) == getattr(fm, name), name
-
-
 @pytest.mark.parametrize(
     "params",
     [

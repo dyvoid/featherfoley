@@ -1,14 +1,13 @@
 /**
  * The De-esser's card: its knobs, a spectrum of the sound reaching it with the band above the
- * split marked and the sound after the de-esser drawn over it, and a reduction meter. Everything
- * drawn follows the knobs at once (ADR 0017): the split is a pure function of the parameters, and
- * the reduction comes from running the de-esser's own arithmetic over the sound reaching it
- * (chain/deesser.ts).
+ * split marked and the sound after the de-esser drawn over it, and a reduction meter. The split
+ * follows the knobs at once (chain/deesser.ts); the reduction is measured by the backend from the
+ * module's render and arrives with it (ADR 0029).
  */
 
 import React, { useMemo } from "react";
 import { binsToCurveDb, frameSpectrumDb, SPECTRUM_FFT_SIZE } from "../../audio/spectrum";
-import { deessFrequencyOption, deesserSettings, splitResponseDb, useDeesserTrace } from "../deesser";
+import { deessFrequencyOption, deesserSettings, splitResponseDb, type DeEsserTables } from "../deesser";
 import { markedReadout, ReductionReadout, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
 import { LevelInfo, ParamKnob, paramsWithDefaults, schemaOf, type CardProps } from "./params";
 
@@ -116,10 +115,10 @@ const SplitGraph: React.FC<{
 export const DeEsserCard: React.FC<CardProps & { live: DynamicsLive | null }> = (p) => {
   const s = deesserSettings({ ...p.module, params: paramsWithDefaults(p) });
   const sampleRate = p.live?.sampleRate ?? 48000;
-  const trace = useDeesserTrace(p.live?.input ?? null, sampleRate, s);
+  const trace = p.live?.trace ?? null;
   const marked = useMarkedHop(trace, p.live);
   const { gainDb, now } = markedReadout(trace, marked);
-  const splitHz = deessFrequencyOption(s.frequencyHz, sampleRate).hz;
+  const splitHz = deessFrequencyOption(s.frequencyHz, sampleRate, p.def.tables as unknown as DeEsserTables).hz;
   const input = p.live?.input ?? null;
   // The spectrum around the moment shown (the most reduction while stopped, the playhead's while
   // playing) and the reduction there.

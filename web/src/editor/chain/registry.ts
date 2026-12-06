@@ -4,6 +4,7 @@
  */
 
 import type { VariationSpec } from "../audio/fxClient";
+import type { OutputRange } from "./outputScale";
 
 export interface ParamSchema {
   type?: "number" | "integer" | "boolean" | "string" | "object";
@@ -45,6 +46,10 @@ export interface ModuleDef {
   presets: ModulePreset[];
   /** The Studio can play this module's delta: its input minus its output. */
   delta: boolean;
+  /** A dynamics module: the backend measures its gain-reduction trace (POST /api/fx/trace). */
+  trace: boolean;
+  /** Static data its live indicators read (ADR 0029 decision 5), e.g. the de-esser's table. */
+  tables: Record<string, unknown>;
   params: {
     title?: string;
     properties: Record<string, ParamSchema>;
@@ -58,6 +63,8 @@ export interface Registry {
   categories: string[];
   /** The Variations page's default settings. */
   variation_defaults: VariationSpec;
+  /** The Output fader's range (dB): its top, and the floor that means silence. */
+  output_gain: OutputRange;
 }
 
 let pending: Promise<Registry> | null = null;

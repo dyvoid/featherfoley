@@ -5,7 +5,6 @@
  */
 
 import type { FxChainSpec } from "../audio/fxClient";
-import { OUTPUT_GAIN_MAX_DB, OUTPUT_GAIN_SILENT_DB } from "./outputScale";
 import { defaultParams, type ModuleDef } from "./registry";
 
 export interface ChainModule {
@@ -100,10 +99,9 @@ export function applyChainAction(doc: ChainDoc, a: ChainAction): ChainDoc {
         ...doc,
         modules: mods.map((m) => (m.id === a.id ? { ...m, params: a.params } : m)),
       };
-    case "outputGain": {
-      const db = Math.max(OUTPUT_GAIN_SILENT_DB, Math.min(OUTPUT_GAIN_MAX_DB, a.db));
-      return db === doc.outputGainDb ? doc : { ...doc, outputGainDb: db };
-    }
+    case "outputGain":
+      // The fader keeps it within the backend's range (outputScale.ts).
+      return a.db === doc.outputGainDb ? doc : { ...doc, outputGainDb: a.db };
     case "trim":
       return a.startMs === doc.trim.startMs && a.endMs === doc.trim.endMs
         ? doc

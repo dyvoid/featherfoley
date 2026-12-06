@@ -1,12 +1,12 @@
 /**
  * The Compressor's card: its knobs, its transfer curve with the sound's level on it, and a
- * gain-reduction meter. Everything drawn follows the knobs at once (ADR 0017): the curve is a
- * pure function of the parameters, and the level and reduction come from running the
- * compressor's own detector over the sound reaching it (chain/compressor.ts).
+ * gain-reduction meter. The curve and the Auto makeup follow the knobs at once
+ * (chain/compressor.ts); the level and the reduction are measured by the backend from the
+ * module's render and arrive with it (ADR 0029).
  */
 
 import React from "react";
-import { compressorSettings, transferDb, useCompressorTrace } from "../compressor";
+import { compressorSettings, transferDb } from "../compressor";
 import { markedReadout, ReductionReadout, TransferGraph, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
 import {
   isShown,
@@ -26,7 +26,7 @@ export const METER_RANGE_DB = 24;
 
 export const CompressorCard: React.FC<CardProps & { live: DynamicsLive | null }> = (p) => {
   const s = compressorSettings({ ...p.module, params: paramsWithDefaults(p) });
-  const trace = useCompressorTrace(p.live?.input ?? null, p.live?.sampleRate ?? 48000, s);
+  const trace = p.live?.trace ?? null;
   const { levelDb, gainDb, now } = markedReadout(trace, useMarkedHop(trace, p.live));
   const auto = isShown(p, schemaOf(p.def, "makeup_db")) === false;
   return (

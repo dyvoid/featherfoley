@@ -56,10 +56,8 @@ import { CompressorCard } from "./chain/cards/CompressorCard";
 import type { DynamicsLive } from "./chain/cards/DynamicsParts";
 import { DeEsserCard } from "./chain/cards/DeEsserCard";
 import { GateCard } from "./chain/cards/GateCard";
-import { compressorSettings, compressorTrace } from "./chain/compressor";
-import { useDynamicsTrace, type TraceFn } from "./chain/dynamics";
-import { deesserSettings, deesserTrace } from "./chain/deesser";
-import { gateSettings, gateTrace } from "./chain/gate";
+import type { DynamicsTrace } from "./chain/dynamics";
+import { outputScale, type OutputRange } from "./chain/outputScale";
 import { summarizeChain } from "./chain/describe";
 import { eqParamsFromSpec, eqSpecFromParams } from "./chain/eqParams";
 import {
@@ -183,19 +181,14 @@ interface StudioViewProps {
   onStatus: (status: StudioStatus) => void;
 }
 
-/** The dynamics modules: their settings and trace (the gain reduction drawn over the waveform),
- * and how many dB of reduction reach the middle of the waveform. */
-const DYNAMICS: Readonly<
-  Record<string, { settings: (m: ChainModule) => unknown; trace: TraceFn<unknown>; waveRangeDb: number }>
-> = {
-  compressor: { settings: compressorSettings, trace: compressorTrace as TraceFn<unknown>, waveRangeDb: 24 },
-  gate: { settings: gateSettings, trace: gateTrace as TraceFn<unknown>, waveRangeDb: 80 },
-  de_esser: { settings: deesserSettings, trace: deesserTrace as TraceFn<unknown>, waveRangeDb: 48 },
+/** The dynamics modules with cards of their own: how many dB of reduction reach the middle of
+ * the waveform when their trace is drawn over it. */
+const DYNAMICS: Readonly<Record<string, { waveRangeDb: number }>> = {
+  compressor: { waveRangeDb: 24 },
+  gate: { waveRangeDb: 80 },
+  de_esser: { waveRangeDb: 48 },
 };
 const isDynamics = (type: string): boolean => Object.prototype.hasOwnProperty.call(DYNAMICS, type);
-const NO_TRACE: TraceFn<unknown> = () => {
-  throw new Error("no dynamics module is viewed");
-};
 
 export const StudioView: React.FC<StudioViewProps> = ({
   source,
@@ -303,6 +296,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
   const [moduleDefs, setModuleDefs] = useState<ModuleDef[] | null>(null);
   const [moduleCategories, setModuleCategories] = useState<string[]>([]);
+  /** The module types whose gain-reduction trace the backend measures. */
+  const traceTypes = useMemo(
+    () => new Set((moduleDefs ?? []).filter((d) => d.trace).map((d) => d.type)),
+    [moduleDefs]
+  );
+  const [outputRange, setOutputRange] = useState<OutputRange | null>(null);
+  const outputFaderScale = useMemo(() => (outputRange ? outputScale(outputRange) : null), [outputRange]);
   const [registryError, setRegistryError] = useState<string>("");
   useEffect(() => {
     let live = true;
@@ -311,6 +311,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         if (live) {
           setModuleDefs(reg.modules);
           setModuleCategories(reg.categories);
+          setOutputRange(reg.output_gain);
           setVarDefaults(reg.variation_defaults);
           setVarSpec((s) => s ?? reg.variation_defaults);
         }
@@ -392,6 +393,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     input: Float32Array[];
     info: FxModuleInfo | undefined;
     region: [number, number];
+    /** A dynamics module's gain-reduction trace of this render (the backend's). */
+    trace: DynamicsTrace | null;
   } | null>(null);
   /**
    * What the waveform shows with a module selected (the "<module> Output | Delta | Final output"
@@ -731,6 +734,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     /** The stage before the module, or null when it is the first (the trimmed source). */
     input: FxChainSpec | null;
     region: [number, number];
+    /** The module is on and the backend measures its trace (ModuleDef.trace). */
+    traced: boolean;
   };
   const renderJobs = useRef<{
     busy: boolean;
@@ -832,12 +837,27 @@ export const StudioView: React.FC<StudioViewProps> = ({
         if (stale()) {
           return;
         }
+        // Measured from the two stages just rendered, so it describes this render. A failed
+        // trace leaves the card's meter empty; the module view still shows.
+        const trace = view.traced
+          ? await session.trace(view.out, jobs.controller.signal).catch((err: unknown) => {
+              if (jobs.controller.signal.aborted) {
+                throw err;
+              }
+              reportError(`Gain reduction not measured: ${err instanceof Error ? err.message : String(err)}`);
+              return null;
+            })
+          : null;
+        if (stale()) {
+          return;
+        }
         setModuleView({
           id: view.id,
           out: out.channels,
           input,
           info: out.info[view.id],
           region: view.region,
+          trace,
         });
       })()
         .catch((err) => {
@@ -915,18 +935,20 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const frames = sourceChannels[0].length;
     const region: [number, number] = renderSpec.region ?? [0, frames];
     const prev = at > 0 ? renderDoc.modules[at - 1].id : null;
+    const spec = renderSpec.modules.find((m) => m.id === selectedModule);
     jobs.viewNext = {
       seq,
       id: selectedModule,
       out: { ...renderSpec, stop_after: selectedModule },
       input: prev ? { ...renderSpec, stop_after: prev } : null,
       region,
+      traced: Boolean(spec && spec.enabled !== false && traceTypes.has(spec.type)),
     };
     setRendering(true);
     pumpRenders();
     // editKey stands for renderSpec and renderDoc's modules.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editKey, selectedModule, sourceChannels, pumpRenders]);
+  }, [editKey, selectedModule, sourceChannels, pumpRenders, traceTypes]);
 
   const rawTotalSamples = sourceChannels?.[0]?.length ?? 0;
   const [cropStartSamples, cropEndSamples] = useMemo(
@@ -1074,17 +1096,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
       : null;
   const viewFades =
     moduleOutOnWave && viewedModule?.type === "fades" && viewedModule.enabled ? viewedModule : null;
-  // A viewed dynamics module draws its gain reduction over the waveform, following its knobs at
-  // once (the same trace its card's meter reads, ADR 0017).
+  // A viewed dynamics module draws its gain reduction over the waveform: the backend's trace of
+  // its last render, the same one its card's meter reads (ADR 0029).
   const viewedDynamics =
     moduleOutOnWave && viewedModule?.enabled && isDynamics(viewedModule.type) ? viewedModule : null;
   const viewedKind = viewedDynamics ? DYNAMICS[viewedDynamics.type] : null;
-  const viewDynTrace = useDynamicsTrace<unknown>(
-    viewedKind?.trace ?? NO_TRACE,
-    viewedDynamics && moduleView ? moduleView.input : null,
-    sampleRate,
-    viewedDynamics && viewedKind ? viewedKind.settings(viewedDynamics) : null
-  );
+  const viewDynTrace = viewedDynamics && moduleViewActive ? moduleView?.trace ?? null : null;
   const viewReduction = useMemo(
     () =>
       viewDynTrace && moduleView && viewedKind
@@ -1096,11 +1113,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
           }
         : null,
     [viewDynTrace, moduleView, viewedKind]
-  );
-  // The trimmed source, for a module card's input when its own input is not loaded.
-  const regionInput = useMemo(
-    () => sourceChannels?.map((ch) => ch.subarray(cropStartSamples, cropEndSamples)) ?? null,
-    [sourceChannels, cropStartSamples, cropEndSamples]
   );
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
@@ -3771,10 +3783,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const at = doc.modules.findIndex((x) => x.id === m.id);
     const flips = (mods: ChainModule[]) =>
       mods.filter((x) => x.enabled && x.type === "reverse").length % 2 === 1;
-    // Its real input when it is the viewed module, or the trimmed source when nothing before it
-    // is on. Otherwise its input is not known here, and the card says to select it.
+    // Its trace and real input when it is the viewed module (the backend measures the trace from
+    // that render). Otherwise neither is known here, and the card says to select it.
     const viewed = moduleViewActive && moduleView?.id === m.id ? moduleView : null;
-    const first = doc.modules.slice(0, at).every((x) => !x.enabled);
     const reversed = viewed ? flips(doc.modules.slice(at + 1)) : flips(doc.modules);
     // The playhead in the input's frames: the viewed input covers the region it was rendered
     // for, which lags the trim markers while a new trim renders.
@@ -3785,7 +3796,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
         }
       : () => eqInputPosition(reversed, true);
     const live: DynamicsLive = {
-      input: viewed ? viewed.input : first ? regionInput : null,
+      trace: viewed?.trace ?? null,
+      input: viewed?.input ?? null,
       hint: selectedModule === m.id ? undefined : "Select this module to measure its input.",
       sampleRate,
       position,
@@ -3934,6 +3946,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 getMeters={() => transportRef.current?.meters ?? null}
                 channels={processedChannels?.length ?? 1}
                 playing={isPlaying || playingVarIdx !== null}
+                outputScale={outputFaderScale}
               />
             </div>
           ) : (

@@ -1,16 +1,19 @@
 /**
  * What the dynamics modules' cards share (ADR 0016 item 7): the transfer curve with the sound's
  * level on it, the gain-reduction meter, and which moment they show (the playhead's while
- * playing, else the loudest). Each card draws them from its own trace (chain/dynamics.ts).
+ * playing, else the loudest). Each card draws them from its module's trace (chain/dynamics.ts).
  */
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DynamicsTrace } from "../dynamics";
 
-/** What a dynamics card needs beyond its parameters: the sound reaching the module and the
- * playhead. */
+/** What a dynamics card needs beyond its parameters: the backend's trace of the module, the
+ * sound reaching it and the playhead. */
 export interface DynamicsLive {
-  /** The sound reaching the module, or null when it is not known here (then `hint` says why). */
+  /** The module's gain-reduction trace, measured by the backend from its last render (null until
+   * one arrives, or when the module is not the one viewed: then `hint` says why). */
+  trace: DynamicsTrace | null;
+  /** The sound reaching the module, or null when it is not known here. */
   input: Float32Array[] | null;
   hint?: string;
   sampleRate: number;
@@ -82,7 +85,7 @@ export function markedReadout(
   const hop = Math.min(marked.hop, trace.gainDb.length - 1);
   let gainDb = trace.minGainDb;
   if (marked.now) {
-    // A hop is about 1 ms (traceHop).
+    // A hop is about 1 ms (backend/fx/traces.py).
     gainDb = 0;
     for (let i = Math.max(0, hop - METER_HOLD_MS + 1); i <= hop; i++) {
       gainDb = Math.min(gainDb, trace.gainDb[i]);
@@ -147,8 +150,7 @@ export const TransferGraph: React.FC<{
   );
 };
 
-/** The reduction meter, or, when the sound reaching the module is not known here, the hint that
- * says how to get it: a meter with nothing to measure would only show a dash. Both share one slot
+/** The reduction meter, or, when the module has no trace here, the hint that says how to get it: a meter with nothing to measure would only show a dash. Both share one slot
  * of fixed height, so the card keeps its size whichever is shown. */
 export const ReductionReadout: React.FC<{
   db: number | null;
@@ -158,7 +160,7 @@ export const ReductionReadout: React.FC<{
   className?: string;
 }> = ({ db, now, rangeDb, live, className }) => (
   <div className={`sfx-dyn-readout ${className ?? ""}`}>
-    {!live?.input && live?.hint ? (
+    {!live?.trace && live?.hint ? (
       <p className="sfx-card-hint sfx-dyn-hint">{live.hint}</p>
     ) : (
       <ReductionMeter db={db} now={now} rangeDb={rangeDb} />

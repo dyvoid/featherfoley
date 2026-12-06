@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { dbToPos, OUTPUT_GAIN_SILENT_DB } from "./outputScale";
+import type { OutputScale } from "./outputScale";
 
 /**
  * The Output strip's level meter: live while the Studio plays, one bar per channel, like a
@@ -11,6 +11,8 @@ import { dbToPos, OUTPUT_GAIN_SILENT_DB } from "./outputScale";
  */
 
 interface OutputMeterProps {
+  /** The fader's scale; its silent floor is the meter's floor. */
+  scale: OutputScale;
   /** The transport's meter taps, or null before anything played. */
   getMeters: () => readonly AnalyserNode[] | null;
   channels: number;
@@ -23,15 +25,14 @@ interface OutputMeterProps {
   clearToken: number;
 }
 
-const FLOOR_DB = OUTPUT_GAIN_SILENT_DB;
 const FALL_DB_PER_S = 24;
 const HOLD_S = 1.5;
 const RMS_TAU_S = 0.3;
 
-const toPct = (db: number) => dbToPos(db) * 100;
 const toDb = (lin: number) => (lin > 1e-6 ? 20 * Math.log10(lin) : -120);
 
 export const OutputMeter: React.FC<OutputMeterProps> = ({
+  scale,
   getMeters,
   channels,
   playing,
@@ -40,6 +41,8 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
   clearToken,
 }) => {
   const n = Math.max(1, Math.min(2, channels));
+  const FLOOR_DB = scale.range.silent_db;
+  const toPct = (db: number) => scale.dbToPos(db) * 100;
   const peakEls = useRef<(HTMLSpanElement | null)[]>([]);
   const rmsEls = useRef<(HTMLSpanElement | null)[]>([]);
   const holdEls = useRef<(HTMLSpanElement | null)[]>([]);
@@ -121,7 +124,9 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [playing, n]);
+    // `scale` is one object per range (memoised by its owner); FLOOR_DB and toPct follow it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, n, scale]);
 
   return (
     <div className="sfx-output-meter" aria-hidden="true">
