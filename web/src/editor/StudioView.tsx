@@ -83,6 +83,7 @@ import {
   evaluateBakedSeam,
   FadeCurve,
   ResolvedMode,
+  placementFits,
   SeamMetrics,
   snapToZeroCrossing,
 } from "./audio/loopdsp";
@@ -3059,6 +3060,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
     resolvedMode,
   ]);
 
+  const placementRoom = useMemo(() => {
+    const len = processedChannels?.[0]?.length ?? 0;
+    return {
+      pre: placementFits("pre", loopStart, loopEnd, fadeSamples, len),
+      post: placementFits("post", loopStart, loopEnd, fadeSamples, len),
+    };
+  }, [processedChannels, loopStart, loopEnd, fadeSamples]);
+
   const resolvedModeLabel =
     resolvedMode === "pre"
       ? "Pre-roll (before S)"
@@ -4029,6 +4038,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     setFadeCurve={setFadeCurve}
                     bakeMode={bakeMode}
                     setBakeMode={setBakeMode}
+                    resolvedMode={resolvedMode}
+                    fits={placementRoom}
                     snapZero={snapZero}
                     onToggleSnap={() => {
                       const next = !snapZero;

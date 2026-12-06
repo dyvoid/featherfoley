@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
   addModule,
   expect,
@@ -67,5 +68,35 @@ test.describe("Studio, loop search on the backend", () => {
     const none = app.locator(".sfx-candidate-none");
     await expect(none).toHaveText("No loops found. The sound is shorter than the minimum loop length.");
     await expect(app.locator(".sfx-candidate-chip")).toHaveCount(0);
+  });
+});
+
+test.describe("Studio, blend placement needs room", () => {
+  test.use({ apiOptions: { audioSeconds: 6 } });
+
+  const placement = (app: Page, name: string) =>
+    app.getByRole("group", { name: "Blend placement" }).getByRole("button", { name, exact: true });
+
+  test("a placement without room is greyed out in place, and the one in use is highlighted", async ({
+    app,
+  }) => {
+    await openStudio(app);
+    await openPage(app, "loop");
+    // The whole sound loops: no audio before S or after E.
+    for (const name of ["Pre-roll", "Post-roll"]) {
+      await expect(placement(app, name)).toHaveAttribute("aria-disabled", "true");
+      await expect(placement(app, name)).toHaveAttribute("title", /No room/);
+      await placement(app, name).click({ force: true }); // aria-disabled: a click must do nothing
+      await expect(placement(app, "Auto")).toHaveAttribute("aria-pressed", "true");
+    }
+
+    // A loop that ends at the end of the sound but starts later: Pre-roll fits, Post-roll not.
+    await app.keyboard.press("f");
+    await expect(app.locator(".sfx-candidate-chip").first()).toBeVisible({ timeout: 15_000 });
+    await expect(placement(app, "Pre-roll")).not.toHaveAttribute("aria-disabled", "true");
+    await expect(placement(app, "Post-roll")).toHaveAttribute("aria-disabled", "true");
+    await placement(app, "Pre-roll").click();
+    await expect(placement(app, "Pre-roll")).toHaveAttribute("aria-pressed", "true");
+    await expect(app.locator(".sfx-hud-pill.fade")).toContainText("Pre-roll");
   });
 });

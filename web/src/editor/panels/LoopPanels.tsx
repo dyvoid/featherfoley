@@ -1,7 +1,7 @@
 import React from "react";
 import { Wand2 } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
-import { BakeMode, FadeCurve } from "../audio/loopdsp";
+import { BakeMode, FadeCurve, ResolvedMode } from "../audio/loopdsp";
 import { LoopCandidate } from "../audio/fxClient";
 import { SeamScope } from "../SeamScope";
 import { LabelWithTip } from "./LabelWithTip";
@@ -18,6 +18,10 @@ interface LoopPanelsProps {
   setFadeCurve: (c: FadeCurve) => void;
   bakeMode: BakeMode;
   setBakeMode: (m: BakeMode) => void;
+  /** The placement in use (Auto, or a pick that does not fit, falls back to it). */
+  resolvedMode: ResolvedMode;
+  /** Whether Pre-roll and Post-roll have room around the loop now. */
+  fits: { pre: boolean; post: boolean };
   snapZero: boolean;
   onToggleSnap: () => void;
   onResetLoop: () => void;
@@ -117,16 +121,36 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
                 ["post", "Post-roll"],
                 ["head", "Internal"],
               ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => p.setBakeMode(val)}
-                className={`ds-segmented-item ${p.bakeMode === val ? "active" : ""}`}
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([val, label]) => {
+              // A pick that cannot fit stays remembered but is shown greyed out, and the
+              // placement in use is the one highlighted, so the selection is never a lie.
+              const blocked = (val === "pre" && !p.fits.pre) || (val === "post" && !p.fits.post);
+              const shown =
+                p.bakeMode === "auto" || p.bakeMode === "head" || p.fits[p.bakeMode]
+                  ? p.bakeMode
+                  : p.resolvedMode;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  aria-disabled={blocked || undefined}
+                  aria-pressed={shown === val}
+                  title={
+                    val === "pre" && blocked
+                      ? "No room: Pre-roll needs one crossfade of audio before S. Move S later or shorten the crossfade."
+                      : val === "post" && blocked
+                      ? "No room: Post-roll needs one crossfade of audio after E. Move E earlier or shorten the crossfade."
+                      : undefined
+                  }
+                  onClick={() => !blocked && p.setBakeMode(val)}
+                  className={`ds-segmented-item ${shown === val ? "active" : ""} ${
+                    blocked ? "disabled" : ""
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
         </div>
 

@@ -89,6 +89,19 @@ function feasible(
   }
 }
 
+/** Whether a placement has the audio it needs: Pre-roll a crossfade before S, Post-roll one
+ * after E (the crossfade as loopLayout clamps it). Internal always fits. */
+export function placementFits(
+  mode: ResolvedMode,
+  start: number,
+  end: number,
+  fadeLength: number,
+  sourceLength: number
+): boolean {
+  const fade = Math.max(0, Math.min(Math.floor(fadeLength), end - start));
+  return feasible(mode, start, end, fade, sourceLength);
+}
+
 /** Resolve the requested mode to a concrete placement, falling back through the auto chain. */
 export function resolveMode(
   mode: BakeMode,
