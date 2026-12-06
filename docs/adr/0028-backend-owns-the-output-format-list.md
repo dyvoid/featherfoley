@@ -34,8 +34,9 @@ both ends, so the first and last samples no longer join.
    `backend/transcode.py`): the source's depth, else the nearest the format takes above it (float
    or over 24 bits: 32 float in WAV, 24 in FLAC; a lossy or unknown source: the default depth),
    and the source's rate, else the format's nearest. The web UI stores "Source" as null and sends
-   the resolved numbers; it does not resolve anything itself. CLI and MCP renders default to the
-   source's bit depth the same way.
+   the backend's resolved numbers. A loop or take that replaces the source keeps its file's values;
+   audio with none known keeps its rate and takes the default depth. CLI and MCP renders default
+   to the source's bit depth the same way.
 
 ## Consequences
 
