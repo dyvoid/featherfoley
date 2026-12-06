@@ -53,20 +53,23 @@ branch name is allowed from remote sessions.
 
 ## Test Links
 
-The user judges a branch by using it, so a thread hands a branch off as a link, never as "switch
-branches and restart". The user's checkout, running app, config and library are not touched.
+A way for the user to try a branch without switching branches or restarting anything: a test
+server of the branch, on a machine of theirs, with their checkout, running app, config and library
+untouched. It is a tool, not a step every handoff has to go through.
 
-- **Where:** on a machine of the user's that is reachable. A cloud thread pushes the named branch
-  first, then serves it from there; a local thread serves its own branch.
+- **When:** when the user asks for one, or when the change is something only using it can judge
+  (look, feel, sound, interaction). A basic fix with passing checks is handed off as a branch.
+- **Where:** a reachable machine of the user's. A cloud thread pushes the named branch first; the
+  user fetches it, then it is served from there. A local thread serves its own branch.
 - **How:** `uv run --no-project python scripts/serve_worktree.py <branch>` (see the script's header).
   It keeps one worktree in a `featherfoley-test/` folder next to the checkout and moves it to the
   branch, so the Python environment and node_modules are installed once and reused; it builds the
-  web UI and serves it on port 8800 with a copy of the library index, so edits made while testing never reach the real
-  library. Run it as a background process and give the user `http://127.0.0.1:8800`.
-- **Test it yourself first:** before handing the link over, drive the served branch in a browser on
-  that machine (Playwright against the test port, or the built-in browser) the way the user will:
-  mouse only, keyboard only, hover and leave, Escape from anywhere. Check the actual feature, and
-  attach screenshots. The user is left to judge look, feel and sound, not to find breakage.
+  web UI and serves it on port 8800 with a copy of the library index, so edits made while testing
+  never reach the real library. Run it as a background process and give the user
+  `http://127.0.0.1:8800`.
+- **Checking it yourself:** drive the served branch in a browser only where the change needs it
+  (an interaction or keyboard behavior the checks can't cover), and keep it to what that change
+  touches. Not for a basic fix.
 - **One at a time:** one test server runs at once. Stop yours (kill the process tree) when the
   user is done. Leave the worktree in place (it is the cache); `--remove` deletes it.
 - **Cold start:** the search model loads on start, so search works about a minute after the link
