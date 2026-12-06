@@ -100,7 +100,7 @@ as a sheet over the Studio).
 
 | ID | Context | Key | Expected |
 |---|---|---|---|
-| D1 | dialog opens | — | Focus lands in the filename field; any old error is cleared. |
+| D1 | dialog opens | — | Focus lands in the filename field; with several files (no filename field), on the dialog's first control. Any old error is cleared. |
 | D2 | dialog open | Tab / Shift+Tab | Focus stays inside the dialog and wraps, including from outside it. |
 | D3 | dialog open | Escape | Close the dialog only (stay in the Studio); focus returns to the opener. |
 | D4 | filename field | Enter | Save once. A second Enter during the save does nothing. |

@@ -2,6 +2,7 @@
 // pages (P rules). Spec: docs/testing/keyboard-contract.md
 import type { Page } from "@playwright/test";
 import {
+  openDialogRow,
   addModule,
   downloadButton,
   expect,
@@ -232,6 +233,7 @@ test.describe("Studio pages", () => {
 
     await app.getByRole("button", { name: "Save to Library" }).click();
     const dlg = app.getByRole("dialog", { name: "Save takes to library" });
+    await openDialogRow(dlg, "Files");
     await expect(dlg.getByRole("list", { name: "Files" }).getByRole("listitem")).toHaveCount(5);
     await dlg.getByRole("button", { name: "Save 5 files" }).click();
     await expect(dlg).toHaveCount(0);

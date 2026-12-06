@@ -4,6 +4,7 @@ import {
   downloadButton,
   downloadDialog,
   expect,
+  openDialogRow,
   openFromCreate,
   openStudio,
   renderSettled,
@@ -26,6 +27,7 @@ test("choosing a format updates the filename and is sent with the save", async (
   const dlg = saveDialog(app);
   const name = dlg.getByLabel("Filename");
   await expect(name).toHaveValue(/\.wav$/);
+  await openDialogRow(dlg, "Format");
   await expect(pill(dlg, "Bit depth", "24-bit")).toHaveAttribute("aria-pressed", "true");
 
   await pill(dlg, "Format", "FLAC").click();
@@ -51,6 +53,7 @@ test("Download opens a dialog and downloads in the chosen format", async ({ app,
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole("checkbox")).toHaveCount(0); // no "replace" on a download
 
+  await openDialogRow(dlg, "Format");
   await pill(dlg, "Format", "FLAC").click();
   await dlg.getByLabel("Filename").fill("my take");
   const download = app.waitForEvent("download");
@@ -65,6 +68,7 @@ test("a 16-bit WAV download is encoded by the backend, not the browser", async (
   await openStudio(app);
   await downloadButton(app).click();
   const dlg = downloadDialog(app);
+  await openDialogRow(dlg, "Format");
   await pill(dlg, "Bit depth", "16-bit").click();
   const download = app.waitForEvent("download");
   await dlg.getByRole("button", { name: "Download", exact: true }).click();
@@ -110,11 +114,13 @@ test("the chosen format is remembered for the next dialog", async ({ app }) => {
   await clearStoredFormat(app);
   await openStudio(app);
   await downloadButton(app).click();
+  await openDialogRow(downloadDialog(app), "Format");
   await pill(downloadDialog(app), "Format", "OGG").click();
   await app.keyboard.press("Escape");
   await expect(downloadDialog(app)).toHaveCount(0);
 
   await app.getByRole("button", { name: "Save to Library" }).click();
+  await openDialogRow(saveDialog(app), "Format");
   await expect(pill(saveDialog(app), "Format", "OGG")).toHaveAttribute("aria-pressed", "true");
   await expect(saveDialog(app).getByLabel("Filename")).toHaveValue(/\.ogg$/);
 });
@@ -168,6 +174,7 @@ test.describe("slow encode", () => {
     await openStudio(app);
     await downloadButton(app).click();
     const dlg = downloadDialog(app);
+    await openDialogRow(dlg, "Format");
     await pill(dlg, "Format", "FLAC").click();
     const download = app.waitForEvent("download");
     await dlg.getByRole("button", { name: "Download", exact: true }).click();
@@ -207,6 +214,7 @@ test.describe("dialog width", () => {
     await downloadButton(app).click();
     const single = downloadDialog(app);
     const first = await widthOf(single);
+    await openDialogRow(single, "Format");
     for (const f of ["FLAC", "MP3", "WAV"]) {
       await pill(single, "Format", f).click();
       expect(await widthOf(single), f).toBe(first);
@@ -220,5 +228,64 @@ test.describe("dialog width", () => {
     expect(await widthOf(pieces)).toBe(first);
     await pieces.getByRole("checkbox", { name: "Download as one zip file" }).click();
     expect(await widthOf(pieces)).toBe(first);
+  });
+});
+
+test("Format, Files and Included start folded and show their current values", async ({
+  app,
+  api,
+}) => {
+  await clearStoredFormat(app);
+  await openStudio(app);
+  await app.getByRole("button", { name: "Save to Library" }).click();
+  const dlg = saveDialog(app);
+  const formatRow = dlg.getByRole("button", { name: /^Format/ });
+  await expect(formatRow).toHaveAttribute("aria-expanded", "false");
+  await expect(formatRow).toContainText("WAV · 24-bit · source rate");
+  await expect(dlg.getByRole("group", { name: "Format" })).toHaveCount(0);
+
+  await formatRow.click();
+  await pill(dlg, "Format", "FLAC").click();
+  await pill(dlg, "Bit depth", "16-bit").click();
+  await dlg.getByRole("button", { name: "Sample rate" }).click();
+  await dlg.getByRole("option", { name: "48 kHz" }).click();
+  await formatRow.click();
+  await expect(formatRow).toContainText("FLAC · 16-bit · 48 kHz");
+
+  await dlg.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dlg).toHaveCount(0);
+  expect(saveCalls(api)[0]).toContain("format=flac");
+  expect(saveCalls(api)[0]).toContain("bit_depth=16");
+  expect(saveCalls(api)[0]).toContain("sample_rate=48000");
+});
+
+test.describe("short window", () => {
+  test.use({ apiOptions: { audioPauses: true }, viewport: { width: 1024, height: 560 } });
+
+  test("the dialog never outgrows the window: the body scrolls, title and buttons stay", async ({
+    app,
+  }) => {
+    await clearStoredFormat(app);
+    await openStudio(app);
+    await openFromCreate(app, "Split at pauses");
+    await app.getByRole("button", { name: "Save to Library" }).click();
+    const dlg = app.getByRole("dialog", { name: "Save pieces to library" });
+    // Opening lands on the first control: several files have no filename field.
+    await expect(dlg.getByRole("button", { name: "Separate files" })).toBeFocused();
+    await openDialogRow(dlg, "Files");
+    await openDialogRow(dlg, "Format");
+    await openDialogRow(dlg, "Included");
+    await expect(dlg.getByText("Save pieces to library")).toBeInViewport({ ratio: 1 });
+    await expect(dlg.getByRole("button", { name: /^Save \d+ files$/ })).toBeInViewport({ ratio: 1 });
+    const body = dlg.locator(".ds-dialog-body");
+    expect(await body.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+
+    // The sample-rate list is not cut off by the scrolling body.
+    await dlg.getByRole("button", { name: "Sample rate" }).click();
+    const list = app.getByRole("listbox");
+    await expect(list).toBeInViewport({ ratio: 1 });
+    // Scrolling the body closes it instead of leaving it behind.
+    await body.evaluate((e) => e.scrollBy(0, 40));
+    await expect(list).toHaveCount(0);
   });
 });

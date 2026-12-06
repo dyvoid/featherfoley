@@ -3328,18 +3328,8 @@ button.ds-check:focus-visible {
    Output dialog: included list, files, library folder
    ========================================================================== */
 
-.sfx-included {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-subtle);
-}
-
-.sfx-included ul,
-.sfx-included-files {
+.sfx-included-list,
+.sfx-output-files {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -3350,18 +3340,18 @@ button.ds-check:focus-visible {
   color: var(--text-secondary);
 }
 
-.sfx-included li {
+.sfx-included-list li {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 
-.sfx-included li svg {
+.sfx-included-list li svg {
   color: var(--success-500);
   flex-shrink: 0;
 }
 
-.sfx-included-files {
+.sfx-output-files {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   max-height: 140px;
@@ -4674,9 +4664,98 @@ button.ds-check:focus-visible {
 /* Save and Download: one fixed width whatever the content (format, quality row, file list),
    so the dialog does not jump while choices change; only its height follows the content. */
 .sfx-output-dialog {
-  width: 400px;
+  width: 460px;
   max-width: calc(100vw - 2 * var(--space-4));
   box-sizing: border-box;
+  /* Never taller than the window: the body scrolls, the title and the buttons stay in view. */
+  max-height: calc(100dvh - 2 * var(--space-4));
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.sfx-output-dialog > .ds-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sfx-output-dialog > .ds-dialog-body > * {
+  flex-shrink: 0;
+}
+
+/* ----- Disclosure rows (components/Disclosure.tsx) ----- */
+.sfx-disclosure-group {
+  display: flex;
+  flex-direction: column;
+  border-top: var(--border-width) solid var(--border-subtle);
+}
+
+.sfx-disclosure {
+  border-bottom: var(--border-width) solid var(--border-subtle);
+}
+
+.sfx-disclosure-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-1);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sfx-disclosure-head:hover {
+  color: var(--text-primary);
+}
+
+.sfx-disclosure-head:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.sfx-disclosure-head:disabled {
+  cursor: default;
+  color: var(--text-disabled);
+}
+
+.sfx-disclosure-label {
+  flex: 0 0 auto;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.sfx-disclosure-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sfx-disclosure-chevron {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-tertiary);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.sfx-disclosure.open .sfx-disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+.sfx-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-1) var(--space-4);
 }
 
 

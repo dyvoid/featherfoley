@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
+import { Disclosure } from "../components/Disclosure";
+import { DsSelect } from "../components/DsSelect";
 import { FolderTree } from "../components/FolderTree";
 import { FolderEntry } from "../types";
 import {
@@ -59,9 +61,26 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
   useEffect(() => {
     opening.current = false;
   }, []);
+  // Several files have no filename field to start in: start on the body's first control.
+  useEffect(() => {
+    if (p.takeStems === null || p.oneFile === true) {
+      return;
+    }
+    p.dialogRef.current
+      ?.querySelector<HTMLElement>(
+        ".ds-dialog-body :is(button, input, [tabindex]):not(:disabled):not([tabindex='-1'])"
+      )
+      ?.focus();
+    // Opening only, like the filename field's autoFocus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const count = p.takeStems?.length ?? 1;
   const [pickerOpen, setPickerOpen] = useState<boolean>(toLibrary && !p.folder);
   const [folderFilter, setFolderFilter] = useState<string>("");
+  // Format, Files and Included start folded each time; their summaries show the current values.
+  const [openRows, setOpenRows] = useState({ format: false, files: false, included: false });
+  const toggleRow = (row: keyof typeof openRows) =>
+    setOpenRows((o) => ({ ...o, [row]: !o[row] }));
   const info = formatInfo(p.formats, p.outputSpec.format);
   const qualityChoices: { kind: "depth" | "bitrate"; values: number[] } = info.lossless
     ? { kind: "depth", values: info.bit_depths }
@@ -79,6 +98,15 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
     : !stripExtension(p.formats, p.fileName.trim());
   const folderMissing = toLibrary && !p.folder;
   const verb = toLibrary ? "Save" : "Download";
+  const formatSummary = [
+    info.label,
+    info.lossless
+      ? p.outputSpec.bitDepth === 32
+        ? "32 float"
+        : `${p.outputSpec.bitDepth}-bit`
+      : `${p.outputSpec.bitrate} kbps`,
+    p.outputSpec.sampleRate === null ? "source rate" : `${khz(p.outputSpec.sampleRate)} kHz`,
+  ].join(" · ");
   const confirmLabel = asZip
     ? `Download zip (${count} file${count === 1 ? "" : "s"})`
     : multi
@@ -127,20 +155,6 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
           className="ds-dialog-body sfx-dialog-fieldset"
           style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}
         >
-          {p.included.length > 0 && (
-            <div className="sfx-included">
-              <span className="ds-microlabel">Included</span>
-              <ul>
-                {p.included.map((line) => (
-                  <li key={line}>
-                    <Check size={12} aria-hidden="true" />
-                    {line}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           {p.oneFile !== null && p.takeStems !== null && (
             <>
               <span className="ds-input-label">Output</span>
@@ -165,11 +179,6 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
 
           {multi ? (
             <>
-              <ul className="sfx-included-files ds-tnum ds-scroll" aria-label="Files">
-                {(p.takeStems ?? []).map((stem) => (
-                  <li key={stem}>{`${stem}${extensionOf(p.formats, p.outputSpec)}`}</li>
-                ))}
-              </ul>
               {!toLibrary && (
                 <label
                   role="checkbox"
@@ -316,64 +325,6 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
             </>
           )}
 
-          <span className="ds-input-label">Format</span>
-          <div className="ds-segmented" role="group" aria-label="Format">
-            {p.formats.formats.map(({ format: value, label }) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={p.outputSpec.format === value}
-                autoFocus={opening.current && multi && p.outputSpec.format === value}
-                // Markers are written into WAV only.
-                disabled={oneFile && value !== "wav"}
-                onClick={() => p.setOutputSpec({ ...p.outputSpec, format: value })}
-                className={`ds-segmented-item ${p.outputSpec.format === value ? "active" : ""}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {qualityChoices.kind === "depth" ? (
-            <>
-              <span className="ds-input-label">Bit depth</span>
-              <div className="ds-segmented" role="group" aria-label="Bit depth">
-                {qualityChoices.values.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    aria-pressed={p.outputSpec.bitDepth === d}
-                    onClick={() => p.setOutputSpec({ ...p.outputSpec, bitDepth: d })}
-                    className={`ds-segmented-item ds-tnum ${
-                      p.outputSpec.bitDepth === d ? "active" : ""
-                    }`}
-                  >
-                    {d === 32 ? "32 float" : `${d}-bit`}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <span className="ds-input-label">Bitrate (kbps)</span>
-              <div className="ds-segmented" role="group" aria-label="Bitrate">
-                {qualityChoices.values.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    aria-pressed={p.outputSpec.bitrate === r}
-                    onClick={() => p.setOutputSpec({ ...p.outputSpec, bitrate: r })}
-                    className={`ds-segmented-item ds-tnum ${
-                      p.outputSpec.bitrate === r ? "active" : ""
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
           {toLibrary && !multi && (
             <label
               role="checkbox"
@@ -403,6 +354,119 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
               </span>
             </label>
           )}
+          <div className="sfx-disclosure-group">
+            <Disclosure
+              label="Format"
+              summary={formatSummary}
+              open={openRows.format}
+              onToggle={() => toggleRow("format")}
+            >
+              <div className="ds-segmented" role="group" aria-label="Format">
+                {p.formats.formats.map(({ format: value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={p.outputSpec.format === value}
+                    // Markers are written into WAV only.
+                    disabled={oneFile && value !== "wav"}
+                    onClick={() => p.setOutputSpec({ ...p.outputSpec, format: value })}
+                    className={`ds-segmented-item ${p.outputSpec.format === value ? "active" : ""}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {qualityChoices.kind === "depth" ? (
+                <>
+                  <span className="ds-input-label">Bit depth</span>
+                  <div className="ds-segmented" role="group" aria-label="Bit depth">
+                    {qualityChoices.values.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        aria-pressed={p.outputSpec.bitDepth === d}
+                        onClick={() => p.setOutputSpec({ ...p.outputSpec, bitDepth: d })}
+                        className={`ds-segmented-item ds-tnum ${
+                          p.outputSpec.bitDepth === d ? "active" : ""
+                        }`}
+                      >
+                        {d === 32 ? "32 float" : `${d}-bit`}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="ds-input-label">Bitrate (kbps)</span>
+                  <div className="ds-segmented" role="group" aria-label="Bitrate">
+                    {qualityChoices.values.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        aria-pressed={p.outputSpec.bitrate === r}
+                        onClick={() => p.setOutputSpec({ ...p.outputSpec, bitrate: r })}
+                        className={`ds-segmented-item ds-tnum ${
+                          p.outputSpec.bitrate === r ? "active" : ""
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              <span className="ds-input-label" id="save-rate-label">
+                Sample rate
+              </span>
+              <DsSelect
+                value={p.outputSpec.sampleRate === null ? "source" : String(p.outputSpec.sampleRate)}
+                onChange={(v) =>
+                  p.setOutputSpec({ ...p.outputSpec, sampleRate: v === "source" ? null : Number(v) })
+                }
+                ariaLabel="Sample rate"
+                width={180}
+                disabled={p.busy}
+                options={[
+                  { value: "source", label: "Source" },
+                  ...info.sample_rates.map((hz) => ({ value: String(hz), label: `${khz(hz)} kHz` })),
+                ]}
+              />
+            </Disclosure>
+            {multi && (
+              <Disclosure
+                label="Files"
+                summary={`${count} file${count === 1 ? "" : "s"}`}
+                open={openRows.files}
+                onToggle={() => toggleRow("files")}
+              >
+                  <ul className="sfx-output-files ds-tnum ds-scroll" aria-label="Files">
+                    {(p.takeStems ?? []).map((stem) => (
+                      <li key={stem}>{`${stem}${extensionOf(p.formats, p.outputSpec)}`}</li>
+                    ))}
+                  </ul>
+              </Disclosure>
+            )}
+            {p.included.length > 0 && (
+              <Disclosure
+                className="sfx-included"
+                label="Included"
+                summary={p.included.join(" · ")}
+                open={openRows.included}
+                onToggle={() => toggleRow("included")}
+              >
+                <ul className="sfx-included-list">
+                  {p.included.map((line) => (
+                    <li key={line}>
+                      <Check size={12} aria-hidden="true" />
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </Disclosure>
+            )}
+          </div>
           <span className="sfx-rack-hint">
             {toLibrary
               ? "Indexed as soon as it is saved."
@@ -442,3 +506,8 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
     </div>
   );
 };
+
+/** 44100 -> "44.1", 48000 -> "48", 22050 -> "22.05". */
+function khz(hz: number): string {
+  return String(Number((hz / 1000).toFixed(2)));
+}

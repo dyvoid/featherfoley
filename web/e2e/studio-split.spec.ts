@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import {
+  openDialogRow,
   expect,
   keydownPrevented,
   openFromCreate,
@@ -156,6 +157,7 @@ test.describe("split page", () => {
     await expect(pieces(app)).toHaveCount(4);
     await app.getByRole("button", { name: "Download 4 files" }).click();
     const dlg = app.getByRole("dialog", { name: "Download pieces" });
+    await openDialogRow(dlg, "Files");
     await expect(dlg.getByRole("list", { name: "Files" }).getByRole("listitem")).toHaveCount(4);
     const zipBox = dlg.getByRole("checkbox", { name: "Download as one zip file" });
     await expect(zipBox).toHaveAttribute("aria-checked", "true");
@@ -196,6 +198,7 @@ test.describe("split page", () => {
 
     await app.getByRole("button", { name: "Download 3 files" }).click();
     const dlg = app.getByRole("dialog", { name: "Download pieces" });
+    await openDialogRow(dlg, "Files");
     await expect(dlg.getByRole("list", { name: "Files" }).getByRole("listitem")).toHaveCount(3);
     const download = app.waitForEvent("download");
     await dlg.getByRole("button", { name: "Download zip (3 files)" }).click();
@@ -239,6 +242,7 @@ test.describe("split page as one file", () => {
     const output = dlg.getByRole("group", { name: "Output" });
     const separate = output.getByRole("button", { name: "Separate files" });
     await expect(separate).toHaveAttribute("aria-pressed", "true");
+    await openDialogRow(dlg, "Format");
     const formats = dlg.getByRole("group", { name: "Format" });
     const fmt = (name: string) => formats.getByRole("button", { name, exact: true });
     await fmt("FLAC").click();
@@ -268,6 +272,8 @@ test.describe("split page as one file", () => {
     await app.getByRole("button", { name: "Download", exact: true }).click();
     await expect(oneFile).toHaveAttribute("aria-pressed", "true");
     await separate.click();
+    await openDialogRow(dlg, "Format");
+    await openDialogRow(dlg, "Files");
     await expect(fmt("FLAC")).toBeEnabled();
     await expect(fmt("FLAC")).toHaveAttribute("aria-pressed", "true");
     await expect(dlg.getByRole("list", { name: "Files" })).toContainText("snd0_01.flac");
