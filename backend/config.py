@@ -8,7 +8,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 DEFAULT_EXTENSIONS: list[str] = [
     ".wav",
@@ -95,6 +95,15 @@ class ModelConfig(BaseModel):
 class StudioConfig(BaseModel):
     #: Memory for Studio sources and rendered effect stages, shared; LRU beyond it.
     fx_cache_mb: int = Field(default=1024, ge=64)
+    #: Longest loop the loop finder suggests, in seconds; -1 lifts the limit.
+    loop_max_length_s: float = Field(default=60.0, ge=-1)
+
+    @field_validator("loop_max_length_s")
+    @classmethod
+    def _loop_max(cls, v: float) -> float:
+        if v != -1 and v <= 0:
+            raise ValueError("loop_max_length_s must be above 0, or -1 for no limit")
+        return v
 
 
 class OutputConfig(BaseModel):

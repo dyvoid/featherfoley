@@ -8,6 +8,8 @@
 - POST /api/fx/sources/{id}/silence                  the [start, end) frames that drop the silence
                                                      at both ends (Trim silence)
 - POST /api/fx/render?format=f32|i16  {source_id, chain}  render; planar audio in the body
+- POST /api/fx/loop-candidates  {source_id, chain, mode, ...}  loop suggestions for a chain's
+                                                     output (ADR 0030)
 - POST /api/fx/variations?format=f32|i16 {source_id, chain, spec, seed, indices, base_name}
                                                      round-robin takes of the chain's output
 - GET /api/fx/modules                                the module registry with param schemas,
@@ -38,6 +40,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..config import Config
 from ..decode import DecodeError, ProbeInfo, decode_audio_planar_probed
+from ..loop_search import find_loop_candidates
 from ..scan import to_os_path
 from ..store import SfxStore
 from ..transcode import source_outputs
@@ -89,6 +92,21 @@ class VariationsBody(BaseModel):
     #: Only these takes of the batch (a re-roll); all of them when omitted.
     indices: list[int] | None = Field(default=None, max_length=MAX_TAKES)
     base_name: str = Field(default="take", max_length=255)
+
+
+class LoopSearchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: str = Field(min_length=1)
+    #: The chain whose output is searched: the audio the Studio shows and loops.
+    chain: ChainSpec
+    #: pairs: start and end both free; fixed_end: keep loop_end, find starts for it.
+    mode: Literal["pairs", "fixed_end"] = "pairs"
+    #: The fixed end, in frames of the chain's output (fixed_end only; default its end).
+    loop_end: int | None = Field(default=None, ge=1)
+    min_length_s: float = Field(default=1.5, gt=0)
+    #: Audio compared on each side of a join, in milliseconds.
+    window_ms: float = Field(default=400.0, ge=20, le=4000)
+    count: int = Field(default=8, ge=1, le=32)
 
 
 def _source_json(src: Source, probe: ProbeInfo | None = None, name: str = "") -> dict[str, Any]:
@@ -299,5 +317,38 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             media_type="application/octet-stream",
             headers={"Cache-Control": "no-store"},
         )
+
+    @router.post("/loop-candidates")
+    def fx_loop_candidates(body: LoopSearchBody) -> dict[str, Any]:
+        src = fx_store.get_source(body.source_id)
+        if src is None:
+            raise HTTPException(status_code=404, detail="source not found")
+        try:
+            # Usually a cache hit: the Studio rendered this chain to show it.
+            result = render(fx_store, src, body.chain)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RenderError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        sr = result.sample_rate
+        found = find_loop_candidates(
+            result.audio,
+            sr,
+            mode=body.mode,
+            loop_end=body.loop_end,
+            min_length=max(2, round(body.min_length_s * sr)),
+            max_length_s=cfg.studio.loop_max_length_s,
+            window_ms=body.window_ms,
+            count=body.count,
+        )
+        return {
+            "frames": int(result.audio.shape[1]),
+            "sample_rate": sr,
+            "candidates": [
+                {"start": c.start, "end": c.end, "score": c.score, "period": c.period}
+                for c in found.candidates
+            ],
+            "reason": found.reason,
+        }
 
     return router

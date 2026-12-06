@@ -41,6 +41,9 @@ port = 8765
 # it, the least recently used are dropped, which only costs re-render time. A render's working
 # memory comes on top (a few times the audio's size while it runs).
 fx_cache_mb = 1024
+# Longest loop the loop finder suggests, in seconds. -1 lifts the limit, and the suggestions can
+# then span the whole sound.
+loop_max_length_s = 60
 
 [output]
 # Dither added whenever a WAV or FLAC export is reduced to 16-bit (Studio save and download, CLI
