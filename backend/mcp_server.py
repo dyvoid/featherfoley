@@ -75,8 +75,8 @@ list. `favorite`, `tag` and `note` change the user's library data: only when ask
 lists the effect modules; `fx_render` and `fx_apply` take a chain as a JSON object (`{"version":
 1, "modules": [{"id": "a", "type": "normalize", "version": 1, "params": {"peak_dbfs": -1}}]}`)
 and write new files, never over existing ones; `variations_generate` writes round-robin takes of
-one sound. Paths are on the machine running FeatherFoley:
-give absolute paths. A failed call returns {"error": {"code", "message"}}; the message says what
+one sound; `fx_trace` measures how much a dynamics module in a chain turns a sound down. Paths
+are on the machine running FeatherFoley: give absolute paths. A failed call returns {"error": {"code", "message"}}; the message says what
 to do."""
 
 

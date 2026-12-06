@@ -409,11 +409,14 @@ MODULES: dict[str, ModuleDef] = {
 
 def describe_registry() -> dict[str, Any]:
     """Every module's type, version and parameter schema, as GET /api/fx/modules returns it, with
-    the Variations page's default settings (the Studio has no other copy of them)."""
+    the Variations page's default settings and the output fader's range (the Studio has no other
+    copy of them)."""
+    from .chain import OUTPUT_GAIN_MAX_DB, OUTPUT_GAIN_SILENT_DB
     from .variation_spec import VariationSpec
 
     return {
         "categories": list(CATEGORIES),
         "modules": [m.describe() for m in MODULES.values()],
         "variation_defaults": VariationSpec().model_dump(),
+        "output_gain": {"max_db": OUTPUT_GAIN_MAX_DB, "silent_db": OUTPUT_GAIN_SILENT_DB},
     }

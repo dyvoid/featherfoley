@@ -10,11 +10,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import dsp
+
+if TYPE_CHECKING:
+    from .traces import Trace
 
 ModuleInfo = dict[str, float]
 
@@ -92,6 +95,12 @@ class ModuleDef:
     #: Named settings offered in the card's Presets menu, in menu order (ADR 0022). Only for
     #: modules with enough interacting controls that a starting point saves real work.
     presets: tuple[Preset, ...] = ()
+    #: Dynamics modules: their gain-reduction trace, measured from the module's input and output
+    #: (fx/traces.py, ADR 0029): (input, output, sample rate, params) -> Trace.
+    trace: Callable[[dsp.Audio, dsp.Audio, int, Any], Trace] | None = None
+    #: Static data a live indicator in the Studio reads (ADR 0029 decision 5), served with the
+    #: registry so the browser keeps no copy of it. JSON values only.
+    tables: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.category not in CATEGORIES:
@@ -127,6 +136,8 @@ class ModuleDef:
             "category": self.category,
             "changes_length": self.changes_length,
             "delta": self.delta,
+            "trace": self.trace is not None,
+            "tables": self.tables,
             "params": self.params.model_json_schema(),
             "presets": [{"name": p.name, "params": self.preset_params(p)} for p in self.presets],
         }

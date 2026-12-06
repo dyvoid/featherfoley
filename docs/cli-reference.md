@@ -323,6 +323,24 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--sample-rate` INT | Resample the output (Hz). |
 | `--no-index` | Do not index outputs written inside a library folder (they are by default). |
 
+### `fx trace`
+
+`featherfoley fx trace CHAIN SOUND [OPTIONS]`
+
+How much a compressor, gate or de-esser in a chain turns the sound down over time.
+
+Runs `fx_trace` (always runs here). JSON result: `FxTraceResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format). |
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--module` / `-m` STR (required) | The id of the dynamics module to trace, as the chain names it. |
+| `--step` FLOAT | Milliseconds per value in the series (--json). Default: `10.0`. |
+| `--start` FLOAT | Render from this time (seconds). Default: the start. |
+| `--end` FLOAT | Render up to this time (seconds). Default: the end. |
+| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+
 ### `fx apply`
 
 `featherfoley fx apply CHAIN SOUNDS... [OPTIONS]`
@@ -577,6 +595,17 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `file` (RenderedFile)
 - `in_library` (boolean): The output is inside a library root, so `index_files` can index it.
 - `indexed` (IndexFilesResult or null): Set when the CLI indexed the output right away.
+
+`FxTraceResult`
+
+- `module` (string)
+- `type` (string)
+- `duration_s` (number): Length of the part traced.
+- `most_reduction_db` (number): The most the module turns down (dB, <= 0).
+- `most_reduction_at_s` (number): Where, from the start of the part traced.
+- `step_s` (number): Seconds per value in the series.
+- `reduction_db` (list of number): What the module turns down per step (dB, <= 0): the most in the step.
+- `level_db` (list of number): The level the module reacts to per step (dB): the highest in the step. For the de-esser, the level above its frequency.
 
 `HitScores`
 

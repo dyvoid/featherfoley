@@ -12,8 +12,10 @@
                                                      output (ADR 0030)
 - POST /api/fx/variations?format=f32|i16 {source_id, chain, spec, seed, indices, base_name}
                                                      round-robin takes of the chain's output
+- POST /api/fx/trace {source_id, chain}               the gain-reduction trace of the dynamics
+                                                     module `chain.stop_after` names
 - GET /api/fx/modules                                the module registry with param schemas,
-                                                     and the Variations defaults
+                                                     the Variations defaults and static tables
 
 Render bodies are planar little-endian: every frame of channel 0, then channel 1, and so on.
 `f32` is float32. `i16` is int16 scaled to the render's peak (X-Fx-Scale): the value is
@@ -22,6 +24,9 @@ sample * scale / 32767, so levels above full scale survive at half the bytes of 
 A variations body is a little-endian uint32 byte length, that many bytes of UTF-8 JSON (the
 batch seed and each take's frames, scale and description), then each take's planar audio in
 the order the JSON lists them.
+
+A trace body is float32 little-endian: every hop's input level (dB), then every hop's gain
+(dB, <= 0); the X-Fx-Trace-* headers give the hop, the count and the most reduction.
 """
 
 from __future__ import annotations
@@ -45,7 +50,7 @@ from ..scan import to_os_path
 from ..store import SfxStore
 from ..transcode import source_outputs
 from . import ffmpeg_filter
-from .chain import ChainSpec, RenderError, Superseded, render
+from .chain import ChainSpec, RenderError, Superseded, module_trace, render
 from .dsp import Audio, peak_of
 from .modules import describe_registry
 from .region import detect_silence
@@ -68,6 +73,10 @@ FX_HEADERS = [
     "X-Fx-Render-Ms",
     "X-Fx-Rendered-Modules",
     "X-Fx-Info",
+    "X-Fx-Trace-Hop",
+    "X-Fx-Trace-Count",
+    "X-Fx-Trace-Min-Db",
+    "X-Fx-Trace-Min-At",
 ]
 
 
@@ -263,6 +272,29 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             "X-Fx-Render-Ms": f"{result.render_ms:.1f}",
             "X-Fx-Rendered-Modules": str(result.rendered_modules),
             "X-Fx-Info": json.dumps(result.info, separators=(",", ":")),
+            "Cache-Control": "no-store",
+        }
+        return Response(content=payload, media_type="application/octet-stream", headers=headers)
+
+    @router.post("/trace")
+    def fx_trace(body: RenderBody) -> Response:
+        src = fx_store.get_source(body.source_id)
+        if src is None:
+            raise HTTPException(status_code=404, detail="source not found")
+        try:
+            # No generation: the Studio asks for it after the module view's renders.
+            result = module_trace(fx_store, src, body.chain)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RenderError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        t = result.trace
+        payload = np.concatenate([t.level_db, t.gain_db]).astype("<f4").tobytes()
+        headers = {
+            "X-Fx-Trace-Hop": str(t.hop),
+            "X-Fx-Trace-Count": str(len(t.gain_db)),
+            "X-Fx-Trace-Min-Db": repr(t.min_gain_db),
+            "X-Fx-Trace-Min-At": str(t.min_at),
             "Cache-Control": "no-store",
         }
         return Response(content=payload, media_type="application/octet-stream", headers=headers)

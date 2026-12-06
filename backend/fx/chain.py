@@ -20,6 +20,7 @@ from .dsp import Audio
 from .ffmpeg_filter import FilterError
 from .modules import MODULES, ModuleDef, ModuleInfo, Params
 from .store import FxStore, Source
+from .traces import Trace
 
 MAX_MODULES = 64
 #: The shortest region rendered, as the client chain did (it never trims below 4 samples).
@@ -195,3 +196,40 @@ def render(
         render_ms=(time.perf_counter() - t0) * 1000.0,
         rendered_modules=len(mods) - start,
     )
+
+
+@dataclass(frozen=True)
+class ModuleTrace:
+    module: PreparedModule
+    trace: Trace
+    sample_rate: int
+
+
+def module_trace(store: FxStore, source: Source, chain: ChainSpec) -> ModuleTrace:
+    """The gain-reduction trace of the module `chain.stop_after` names, measured from its input
+    and output stages (both usually in the cache after the Studio's module view). Raises
+    ValueError when that module is off or has no trace."""
+    target = chain.stop_after
+    if target is None:
+        raise ValueError("stop_after must name the module to trace")
+    spec = next(m for m in chain.modules if m.id == target)
+    definition = MODULES[spec.type]
+    if definition.trace is None:
+        raise ValueError(f"{definition.label} has no gain-reduction trace")
+    if not spec.enabled:
+        raise ValueError(f"module {target!r} is off")
+    out = render(store, source, chain)
+    # With the module bypassed, the output through it is its input: the same stage keys as
+    # everything before it, so this is a cache hit.
+    bypassed = chain.model_copy(
+        update={
+            "modules": [
+                m.model_copy(update={"enabled": False}) if m.id == target else m
+                for m in chain.modules
+            ]
+        }
+    )
+    inp = render(store, source, bypassed)
+    prepared = next(m for m in prepare(chain) if m.spec.id == target)
+    trace = definition.trace(inp.audio, out.audio, source.sample_rate, prepared.params)
+    return ModuleTrace(prepared, trace, source.sample_rate)

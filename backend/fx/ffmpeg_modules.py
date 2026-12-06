@@ -12,9 +12,10 @@ from __future__ import annotations
 import math
 from typing import Literal
 
+import numpy as np
 from pydantic import ConfigDict, Field
 
-from . import dsp
+from . import dsp, traces
 from .ffmpeg_filter import run_filter
 from .moduledef import ModuleDef, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -157,9 +158,33 @@ def compressor_graph(p: CompressorParams) -> str:
     return "acompressor=" + ":".join(f"{k}={v}" for k, v in opts.items())
 
 
+def _compressor_makeup_db(p: CompressorParams) -> float:
+    return auto_makeup_db(p) if p.auto_makeup else p.makeup_db
+
+
 def _compressor(x: dsp.Audio, sr: int, p: CompressorParams) -> Processed:
-    makeup = auto_makeup_db(p) if p.auto_makeup else p.makeup_db
-    return Processed(run_filter(x, sr, compressor_graph(p)), {"makeup_db": makeup})
+    return Processed(
+        run_filter(x, sr, compressor_graph(p)), {"makeup_db": _compressor_makeup_db(p)}
+    )
+
+
+def compressor_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: CompressorParams) -> traces.Trace:
+    """What the compressor took off per hop, with the Mix's dry part added back and before
+    makeup (a fixed gain): the measured output / input, unmixed from the filter's
+    out = in * (gain * makeup * mix + 1 - mix). The level is the detector's kind (RMS or peak)
+    of the channel-averaged input."""
+    hop = traces.trace_hop(sr)
+    total = traces.gain_per_hop(np.asarray(y, np.float64), np.asarray(x, np.float64), hop)
+    dry = 1.0 - p.mix_pct / 100.0
+    makeup = dsp.db_to_factor(_compressor_makeup_db(p))
+    # Only measured hops are unmixed; the rest then keep the previous hop's gain.
+    mixed = traces.hold((total - dry) / makeup + dry)
+    a = traces.averaged_abs(x)
+    if p.detection == "rms":
+        level = traces.rms_level_db(a, hop, sr)
+    else:
+        level = traces.peak_level_db(a, hop)
+    return traces.finish(hop, level, np.maximum(mixed, 0.0))
 
 
 # ----- De-esser -----
@@ -296,6 +321,40 @@ def _deesser(x: dsp.Audio, sr: int, p: DeEsserParams) -> Processed:
     return Processed(run_filter(x, sr, deesser_graph(p, sr)), {"frequency_hz": applied})
 
 
+def deesser_split_low(x: dsp.Audio, amount: float) -> np.ndarray:
+    """The low part of the filter's split, per channel: a one-pole low-pass whose coefficient
+    is `amount` scaled by (1 - |x|), run as two interleaved states (one on the even samples, one
+    on the odd). It depends on the input only, not on what the filter turns down, so it is
+    recomputed here exactly; the reduction itself is then measured (deesser_trace)."""
+    x64 = np.asarray(x, dtype=np.float64)
+    low = np.empty_like(x64)
+    for c in range(x64.shape[0]):
+        for phase in (0, 1):
+            xs = x64[c, phase::2]
+            # Above full scale k turns negative and the pole passes 1, as in the filter.
+            k = (1.0 - np.abs(xs)) * amount
+            low[c, phase::2] = traces.time_varying_one_pole(xs, 1.0 - k, k)
+    return low
+
+
+def deesser_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: DeEsserParams) -> traces.Trace:
+    """How far the band above the split was turned down per hop, and that band's peak level.
+
+    The filter sends out low + high / ratio, where high = input - low. With the split's low
+    part recomputed from the input, the measured output gives high / ratio, so the ratio per
+    hop is the level of the input's highs against the output's. The level is the highs' peak
+    over the channels."""
+    hop = traces.trace_hop(sr)
+    option, _ = deess_frequency_option(p.frequency_hz, sr)
+    low = deesser_split_low(x, option**2)
+    highs = np.asarray(x, dtype=np.float64) - low
+    kept = np.asarray(y, dtype=np.float64) - low
+    # kept = highs / ratio sample by sample.
+    gain = traces.hold(traces.gain_per_hop(kept, highs, hop))
+    level = traces.peak_level_db(np.abs(highs).max(axis=0), hop)
+    return traces.finish(hop, level, gain)
+
+
 # ----- Gate -----
 
 GATE_MAX_RANGE_DB = 80.0
@@ -414,6 +473,16 @@ def _gate(x: dsp.Audio, sr: int, p: GateParams) -> Processed:
     return Processed(run_filter(x, sr, gate_graph(p)))
 
 
+def gate_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: GateParams) -> traces.Trace:
+    """What the gate took off per hop (the measured output / input) and the peak level of the
+    channel-averaged input, which its peak detector reads."""
+    hop = traces.trace_hop(sr)
+    gain = traces.hold(
+        traces.gain_per_hop(np.asarray(y, np.float64), np.asarray(x, np.float64), hop)
+    )
+    return traces.finish(hop, traces.peak_level_db(traces.averaged_abs(x), hop), gain)
+
+
 # ----- Presets -----
 # Common studio starting points, set by ear from there. Thresholds are absolute levels, so they
 # suit sound that peaks near 0 dBFS; quieter sound needs a lower threshold.
@@ -506,6 +575,7 @@ FILTER_MODULES: list[ModuleDef] = [
         category="Dynamics",
         presets=COMPRESSOR_PRESETS,
         delta=True,
+        trace=compressor_trace,
     ),
     ModuleDef(
         "de_esser",
@@ -517,6 +587,11 @@ FILTER_MODULES: list[ModuleDef] = [
         category="Cleanup",
         presets=DEESSER_PRESETS,
         delta=True,
+        trace=deesser_trace,
+        tables={
+            "ref_rate": DEESS_REF_RATE,
+            "frequency_table": [list(row) for row in DEESS_FREQ_TABLE],
+        },
     ),
     ModuleDef(
         "gate",
@@ -528,5 +603,6 @@ FILTER_MODULES: list[ModuleDef] = [
         category="Dynamics",
         presets=GATE_PRESETS,
         delta=True,
+        trace=gate_trace,
     ),
 ]

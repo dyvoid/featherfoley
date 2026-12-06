@@ -16,6 +16,8 @@
       "category": "Level",
       "changes_length": false,
       "delta": false,
+      "trace": false,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -44,6 +46,8 @@
       "category": "Level",
       "changes_length": false,
       "delta": false,
+      "trace": false,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -80,6 +84,8 @@
       "category": "Dynamics",
       "changes_length": false,
       "delta": true,
+      "trace": false,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -125,6 +131,8 @@
       "category": "Shape",
       "changes_length": false,
       "delta": false,
+      "trace": false,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -180,6 +188,8 @@
       "category": "Shape",
       "changes_length": false,
       "delta": false,
+      "trace": false,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {},
@@ -196,6 +206,8 @@
       "category": "Shape",
       "changes_length": false,
       "delta": false,
+      "trace": false,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -248,6 +260,8 @@
       "category": "Tone",
       "changes_length": false,
       "delta": true,
+      "trace": false,
+      "tables": {},
       "params": {
         "$defs": {
           "BellBand": {
@@ -541,6 +555,8 @@
       "category": "Creative",
       "changes_length": false,
       "delta": false,
+      "trace": false,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -580,6 +596,8 @@
       "category": "Dynamics",
       "changes_length": false,
       "delta": true,
+      "trace": true,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -782,6 +800,92 @@
       "category": "Cleanup",
       "changes_length": false,
       "delta": true,
+      "trace": true,
+      "tables": {
+        "ref_rate": 44100,
+        "frequency_table": [
+          [
+            0.2,
+            141.0
+          ],
+          [
+            0.24,
+            206.0
+          ],
+          [
+            0.28,
+            283.0
+          ],
+          [
+            0.32,
+            370.0
+          ],
+          [
+            0.36,
+            475.0
+          ],
+          [
+            0.4,
+            603.0
+          ],
+          [
+            0.44,
+            746.0
+          ],
+          [
+            0.48,
+            904.0
+          ],
+          [
+            0.52,
+            1091.0
+          ],
+          [
+            0.56,
+            1296.0
+          ],
+          [
+            0.6,
+            1533.0
+          ],
+          [
+            0.64,
+            1836.0
+          ],
+          [
+            0.68,
+            2175.0
+          ],
+          [
+            0.72,
+            2591.0
+          ],
+          [
+            0.76,
+            3097.0
+          ],
+          [
+            0.8,
+            3752.0
+          ],
+          [
+            0.84,
+            4682.0
+          ],
+          [
+            0.88,
+            6183.0
+          ],
+          [
+            0.9,
+            7296.0
+          ],
+          [
+            0.91,
+            8393.0
+          ]
+        ]
+      },
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -865,6 +969,8 @@
       "category": "Dynamics",
       "changes_length": false,
       "delta": true,
+      "trace": true,
+      "tables": {},
       "params": {
         "additionalProperties": false,
         "properties": {
@@ -1000,5 +1106,9 @@
     "length_spread_pct": 8,
     "preserve_formants": true,
     "attack_snap": 35
+  },
+  "output_gain": {
+    "max_db": 6.0,
+    "silent_db": -90.0
   }
 }

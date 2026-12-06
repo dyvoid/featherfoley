@@ -57,6 +57,7 @@ from .commands_fx import (
     FxApplyResult,
     FxModulesResult,
     FxRenderResult,
+    FxTraceResult,
     OutputFormatsResult,
     VariationsResult,
 )
@@ -1128,6 +1129,57 @@ def cmd_fx_render(
         config_file,
         render,
         then=None if no_index else with_indexed_outputs,
+    )
+
+
+@fx_app.command("trace")
+@_runs("fx_trace")
+def cmd_fx_trace(
+    chain: ChainArg,
+    sound: Annotated[
+        str,
+        typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False),
+    ],
+    module: Annotated[
+        str,
+        typer.Option(
+            "--module", "-m", help="The id of the dynamics module to trace, as the chain names it."
+        ),
+    ],
+    step: Annotated[
+        float,
+        typer.Option("--step", help="Milliseconds per value in the series (--json)."),
+    ] = 10.0,
+    start: StartOpt = None,
+    end: EndOpt = None,
+    trim_silence: TrimSilenceOpt = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """How much a compressor, gate or de-esser in a chain turns the sound down over time."""
+
+    def render(res: FxTraceResult) -> None:
+        console.print(
+            f"[bold]{escape(res.module)}[/bold] ({escape(res.type)}): most reduction "
+            f"{res.most_reduction_db:.1f} dB at {res.most_reduction_at_s:.3f} s "
+            f"of {res.duration_s:.2f} s"
+        )
+        console.print("The reduction over time, one value per step: --json.")
+
+    _execute(
+        "fx_trace",
+        {
+            "chain": os.path.abspath(chain),
+            "sound": _absolute_reference(sound),
+            "module": module,
+            "step_ms": step,
+            "start": start,
+            "end": end,
+            "trim_silence": trim_silence,
+        },
+        as_json,
+        config_file,
+        render,
     )
 
 

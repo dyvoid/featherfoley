@@ -688,6 +688,103 @@ def variations_generate(ctx: CommandContext, p: VariationsParams) -> VariationsR
     )
 
 
+# --- fx_trace -----------------------------------------------------------------------------------
+
+#: Most values `fx_trace` returns per series; a longer sound gets a coarser step.
+MAX_TRACE_POINTS = 20000
+
+
+class FxTraceParams(RegionParams):
+    chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
+    sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
+    module: str = Field(
+        min_length=1,
+        description="The id of the dynamics module to trace (compressor, gate or de_esser), "
+        "as the chain names it. It must be on.",
+    )
+    step_ms: float = Field(
+        default=10.0,
+        ge=1.0,
+        le=1000.0,
+        description="One value per this many ms (the most reduction and the highest level in "
+        "it). Longer sounds get a coarser step, so no series passes "
+        f"{MAX_TRACE_POINTS} values.",
+    )
+
+
+class FxTraceResult(BaseModel):
+    module: str
+    type: str
+    duration_s: float = Field(description="Length of the part traced.")
+    most_reduction_db: float = Field(description="The most the module turns down (dB, <= 0).")
+    most_reduction_at_s: float = Field(description="Where, from the start of the part traced.")
+    step_s: float = Field(description="Seconds per value in the series.")
+    reduction_db: list[float] = Field(
+        description="What the module turns down per step (dB, <= 0): the most in the step."
+    )
+    level_db: list[float] = Field(
+        description="The level the module reacts to per step (dB): the highest in the step. "
+        "For the de-esser, the level above its frequency."
+    )
+
+
+@command("fx_trace", FxTraceParams, FxTraceResult)
+def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
+    """How much a dynamics module in a chain turns the sound down over time (its gain
+    reduction), measured from what it did to the sound."""
+    import numpy as np
+
+    from .fx.chain import RenderError, clamp_region, module_trace
+    from .fx.region import resolve_region
+    from .fx.store import FxStore
+
+    chain = load_chain(p.chain)
+    ids = [m.id for m in chain.modules]
+    if p.module not in ids:
+        raise CommandError("invalid_argument", f"The chain has no module {p.module!r}.")
+    source, _ = _source_path(ctx, p.sound)
+    audio, probe = _decode(ctx, source)
+    sr = probe.sample_rate
+    try:
+        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
+    chain = chain.model_copy(update={"region": span, "stop_after": p.module})
+    store = FxStore(ctx.config.studio.fx_cache_mb * 1024 * 1024)
+    try:
+        result = module_trace(store, store.add_source(audio, sr), chain)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", _one_line(exc)) from exc
+    except RenderError as exc:
+        raise CommandError("failed", f"{Path(source).name}: {exc}") from exc
+    t = result.trace
+    gain_db, level_db, min_at = t.gain_db, t.level_db, t.min_at
+    # An odd number of Reverse modules before it runs its input backwards: put the series and
+    # the time back in the sound's own direction.
+    before = chain.modules[: ids.index(p.module)]
+    if sum(m.enabled and m.type == "reverse" for m in before) % 2 == 1:
+        gain_db, level_db = gain_db[::-1], level_db[::-1]
+        min_at = len(gain_db) - 1 - min_at
+    hop_s = t.hop / sr
+    per = max(1, round(p.step_ms / 1000 / hop_s), -(-len(gain_db) // MAX_TRACE_POINTS))
+    n = -(-len(gain_db) // per)
+    pad = n * per - len(gain_db)
+    gains = np.pad(gain_db, (0, pad), constant_values=0.0).reshape(n, per).min(axis=1)
+    levels = np.pad(level_db, (0, pad), constant_values=-180.0).reshape(n, per).max(axis=1)
+    start, end = clamp_region(chain.region, int(audio.shape[1]))
+    frames = end - start
+    return FxTraceResult(
+        module=p.module,
+        type=result.module.spec.type,
+        duration_s=round(frames / sr, 3),
+        most_reduction_db=round(t.min_gain_db, 2),
+        most_reduction_at_s=round(min_at * hop_s, 3),
+        step_s=round(per * hop_s, 6),
+        reduction_db=[round(float(v), 2) for v in gains],
+        level_db=[round(float(v), 1) for v in levels],
+    )
+
+
 # --- index_files --------------------------------------------------------------------------------
 
 
