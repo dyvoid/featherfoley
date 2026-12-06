@@ -27,11 +27,10 @@ only); version 1.0.0 in `pyproject.toml` and `web/package.json`.
 
 v1, in this order:
 - CI: mypy in `tests/test_mcp.py`, the inspector waveform test in `declutter.spec.ts`, and the
-  cloud failures (L1, S5, P19) and flaky tests (S15, L4, D4, the P7 pills, loop candidates).
-- [ADR 0029](docs/adr/0029-audio-logic-lives-on-the-backend.md) steps 2 to 4: gain-reduction
-  traces measured on the backend (this also takes the trace off the main thread), static tables
-  and parity tests; Split; Loop bake and seam view, which fixes the seam scope on end-point drags
-  and adds loop search as a command for agents.
+  cloud failures (L1, S5, P19) and flaky tests (S15, L4, D4, the P7 pills, P8 under parallel load, loop candidates).
+- [ADR 0029](docs/adr/0029-audio-logic-lives-on-the-backend.md) steps 3 and 4: Split; Loop bake
+  and seam view, which fixes the seam scope on end-point drags and adds loop search as a command
+  for agents. A new live browser formula gets a case in `tests/fixtures/live_parity.json`.
 - Limiter: a module of its own, apart from the Clipper, with a live card on the shared dynamics
   parts ([ADR 0016](docs/adr/0016-ffmpeg-filter-modules.md) item 7). It sets the ceiling, so the
   Clipper's overshoot of its threshold gets no separate fix.
