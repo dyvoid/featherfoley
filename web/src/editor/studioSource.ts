@@ -1,7 +1,7 @@
 import { SearchHit } from "../types";
 import type { StoredAs } from "./audio/outputFormat";
 
-/** A rendered loop or take that replaced the Studio's file ("Replace source"). */
+/** A rendered loop or take that replaced the Studio's file (its Edit button). */
 export interface DerivedSource {
   kind: "derived";
   /** Filename stem, e.g. "snd0.loop" or "snd0_var_03". */
@@ -40,7 +40,7 @@ export function sourceFilename(source: StudioSource): string {
   }
 }
 
-/** The library file the session's audio comes from, directly or through Replace source. */
+/** The library file the session's audio comes from, directly or through a loop or take's Edit. */
 export function originHit(source: StudioSource): SearchHit | null {
   if (source.kind === "library") {
     return source.hit;

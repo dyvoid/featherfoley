@@ -3314,7 +3314,7 @@ button.ds-check:focus-visible {
   white-space: nowrap;
 }
 
-/* Narrow windows: Replace source keeps its icon and tooltip. */
+/* Narrow windows: a take's Edit button keeps its icon and tooltip. */
 @media (max-width: 1180px) {
   .sfx-replace-btn .sfx-replace-label {
     display: none;

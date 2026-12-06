@@ -278,10 +278,10 @@ test.describe("Studio pages", () => {
     await expect(app.getByText("The edit changed after these takes were made.")).toHaveCount(0);
   });
 
-  test("P5 Replace source with loop makes the loop the edited file, with Undo", async ({ app }) => {
+  test("P5 Edit on the loop makes the loop the edited file, with Undo", async ({ app }) => {
     await openStudio(app);
     await openPage(app, "loop");
-    await app.getByRole("button", { name: "Replace source with loop" }).click();
+    await app.getByRole("button", { name: "Edit loop" }).click();
     await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
     await expect(studioFilename(app)).toHaveText("snd0.loop.wav");
     // A derived file is unsaved work from the start.
@@ -292,7 +292,7 @@ test.describe("Studio pages", () => {
     // Replacing the derived (unsaved) file offers Undo, and Undo brings back its page.
     await openPage(app, "variations");
     await app.keyboard.press("g");
-    await takeCards(app).nth(2).getByRole("button", { name: "Replace source" }).click();
+    await takeCards(app).nth(2).getByRole("button", { name: "Edit take 3" }).click();
     await expect(studioFilename(app)).toHaveText("snd0.loop_var_03.wav");
     await expect(undoToast(app)).toContainText(
       "snd0.loop.wav and its edits were replaced."

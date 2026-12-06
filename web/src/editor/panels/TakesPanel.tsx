@@ -1,5 +1,5 @@
 import React from "react";
-import { Dices, Play, Replace, Square } from "lucide-react";
+import { Dices, Play, Sliders, Square } from "lucide-react";
 import { FxTake } from "../audio/fxClient";
 import { VariationWaveCardCanvas } from "../SeamScope";
 
@@ -172,11 +172,11 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
                       type="button"
                       onClick={() => p.onReplaceSource(v)}
                       className="ds-btn ds-btn-ghost ds-btn-sm sfx-replace-btn"
-                      aria-label={`Replace source with take ${idx + 1}`}
+                      aria-label={`Edit take ${idx + 1}`}
                       title="This take becomes the file you edit. Your current edits, loop settings and takes are cleared. You can undo for a few seconds."
                     >
-                      <Replace size={12} />
-                      <span className="sfx-replace-label">Replace source</span>
+                      <Sliders size={12} />
+                      <span className="sfx-replace-label">Edit</span>
                     </button>
                   </div>
                 </div>

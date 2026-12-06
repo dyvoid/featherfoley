@@ -16,8 +16,8 @@ import {
   Pause,
   Play,
   Repeat,
-  Replace,
   Scissors,
+  Sliders,
   SkipBack,
   Save,
   Sparkles,
@@ -2594,7 +2594,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     );
   }, []);
 
-  // ----- Replace source: a loop or take becomes the file being edited -----
+  // ----- Edit: a loop or take becomes the file being edited -----
   const replaceSourceWith = useCallback(
     (name: string, channels: Float32Array[] | null, sr: number) => {
       if (!channels || channels.length === 0) {
@@ -3224,10 +3224,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   replaceSourceWith(`${baseName}.loop`, bakeLoopNow(), sampleRate)
                 }
                 className="ds-btn ds-btn-ghost"
+                aria-label="Edit loop"
                 title="The loop becomes the file you edit. Your current edits, loop settings and takes are cleared. You can undo for a few seconds."
               >
-                <Replace size={14} />
-                Replace source with loop
+                <Sliders size={14} />
+                Edit
               </button>
               <div className="sfx-divider-v" />
             </>
