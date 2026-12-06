@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
 export interface DsSelectOption {
@@ -17,6 +17,8 @@ interface DsSelectProps {
   ariaLabel?: string;
 }
 
+const POP_MAX_HEIGHT = 260;
+
 export const DsSelect: React.FC<DsSelectProps> = ({
   value,
   options,
@@ -29,6 +31,27 @@ export const DsSelect: React.FC<DsSelectProps> = ({
   const [open, setOpen] = useState<boolean>(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // The list is placed against the window, not its parent, so a scrolling or clipping parent
+  // (a dialog body) cannot cut it off; it opens upward when there is more room above.
+  const [place, setPlace] = useState<React.CSSProperties | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) {
+      setPlace(null);
+      return;
+    }
+    const r = triggerRef.current.getBoundingClientRect();
+    const gap = 6;
+    const below = window.innerHeight - r.bottom - gap;
+    const above = r.top - gap;
+    const up = below < POP_MAX_HEIGHT && above > below;
+    setPlace({
+      left: r.left,
+      minWidth: r.width,
+      maxHeight: Math.max(120, Math.min(POP_MAX_HEIGHT, (up ? above : below) - gap)),
+      ...(up ? { bottom: window.innerHeight - r.top, marginBottom: gap, marginTop: 0 } : { top: r.bottom }),
+    });
+  }, [open]);
 
   const selectedOption =
     options.find((o) => o.value === value) || options[0] || { value: "", label: "" };
@@ -49,23 +72,35 @@ export const DsSelect: React.FC<DsSelectProps> = ({
         triggerRef.current?.focus();
       }
     };
+    // A list placed against the window would drift from its field: close when anything
+    // around it scrolls or the window resizes (scrolling the list itself is fine).
+    const handleScroll = (e: Event) => {
+      if (!(e.target instanceof Node && wrapRef.current?.contains(e.target))) {
+        setOpen(false);
+      }
+    };
+    const handleResize = () => setOpen(false);
     document.addEventListener("mousedown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", handleResize);
     return () => {
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", handleResize);
     };
   }, [open]);
 
-  // Move focus into the list on open so the arrow keys drive the options.
+  // Move focus into the list once it is placed, so the arrow keys drive the options.
   useEffect(() => {
-    if (!open) {
+    if (!open || !place) {
       return;
     }
     const opts = wrapRef.current?.querySelectorAll<HTMLElement>("[role='option']");
     (wrapRef.current?.querySelector<HTMLElement>(".ds-select-option.sel") ??
       opts?.[0])?.focus();
-  }, [open]);
+  }, [open, place]);
 
   const handleKeyNav = (e: React.KeyboardEvent) => {
     if (!open) {
@@ -133,19 +168,15 @@ export const DsSelect: React.FC<DsSelectProps> = ({
         <ChevronDown className="ds-select-chev" size={14} />
       </button>
 
-      {open && (
+      {open && place && (
         <div
           role="listbox"
           className="ds-select-pop"
           style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            minWidth: "100%",
-            top: "100%",
+            position: "fixed",
             zIndex: 60,
-            maxHeight: 260,
             overflowY: "auto",
+            ...place,
           }}
         >
           {options.map((opt) => {
