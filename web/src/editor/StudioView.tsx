@@ -17,6 +17,7 @@ import {
   Play,
   Repeat,
   Scissors,
+  FoldHorizontal,
   Sliders,
   SkipBack,
   Save,
@@ -3569,19 +3570,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 </button>
               </span>
             )}
-            {loopStage && (
-              <>
-                <button
-                  type="button"
-                  disabled={!processedChannels}
-                  onClick={auditionSeam}
-                  className="ds-btn ds-btn-ghost ds-btn-sm"
-                  title="Jump 1.2s before the loop end to immediately audition the E → S seam transition (S)"
-                >
-                  Test Seam
-                </button>
-              </>
-            )}
           </div>
 
           {/* Center Hero Transport Pill */}
@@ -3618,6 +3606,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
             >
               <Square size={14} />
             </button>
+
+            {loopStage && (
+              <button
+                type="button"
+                disabled={!processedChannels}
+                onClick={auditionSeam}
+                className="sfx-tp-icon-btn"
+                title="Test seam: play across the loop's join, from 1.2 s before the end (S)"
+                aria-label="Test seam"
+              >
+                <FoldHorizontal size={15} />
+              </button>
+            )}
 
             {stagePage === "edit" && (
               <button
