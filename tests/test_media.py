@@ -127,3 +127,21 @@ def test_planar_decode_and_encode_with_the_bundled_build(tmp_path: Path) -> None
         out = tmp_path / f"out.{fmt}"
         transcode_file(wav, out, EncodeSpec(format=fmt))  # type: ignore[arg-type]
         assert probe_audio(out).codec_name == codec
+
+
+@pytest.mark.parametrize(
+    ("stream", "codec", "expected"),
+    [
+        ({}, "pcm_s16le", (16, False)),
+        ({}, "pcm_s24be", (24, False)),
+        ({}, "pcm_f32le", (32, True)),
+        ({}, "pcm_u8", (8, False)),
+        ({"bits_per_raw_sample": "24"}, "flac", (24, False)),
+        ({}, "flac", None),
+        ({"bits_per_raw_sample": "16"}, "mp3", None),
+    ],
+)
+def test_ffprobe_bit_depth(stream: dict[str, str], codec: str, expected: object) -> None:
+    from featherfoley.decode import _ffprobe_depth
+
+    assert _ffprobe_depth(stream, codec) == expected

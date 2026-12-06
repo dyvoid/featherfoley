@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -138,7 +139,9 @@ class OutputFormat(BaseModel):
 
 class OutputFormatsResult(BaseModel):
     formats: list[OutputFormat]
-    default_bit_depth: int
+    default_bit_depth: int = Field(
+        description="Bit depth when the source has none (lossy) or it is unknown."
+    )
     default_bitrate_kbps: int
 
 
@@ -183,7 +186,11 @@ class OutputParams(BaseModel):
         description="Output format. Default: from the output file's extension, else wav.",
     )
     bit_depth: int | None = Field(
-        default=None, description="WAV 16, 24 or 32 (float); FLAC 16 or 24. Default 24."
+        default=None,
+        description=(
+            "WAV 16, 24 or 32 (float); FLAC 16 or 24. Default: the source's, or the nearest the "
+            "format takes (24 for a lossy source)."
+        ),
     )
     bitrate_kbps: int | None = Field(
         default=None, description="MP3, Ogg and Opus bitrate in kbps. Default 192."
@@ -210,25 +217,35 @@ def _encode_spec(p: OutputParams, default_format: str) -> EncodeSpec:
 
 
 def _render_to(
-    ctx: CommandContext, chain: ChainSpec, source_path: str, target: str, spec: EncodeSpec
+    ctx: CommandContext,
+    chain: ChainSpec,
+    source_path: str,
+    target: str,
+    spec: EncodeSpec,
+    depth_from_source: bool = False,
 ) -> tuple[float, int]:
     """Decode `source_path`, render `chain` over it and encode the result to `target`, which
-    must not exist; written through a temporary file, so a failure leaves nothing. Returns the
-    output's duration in seconds and its sample rate."""
+    must not exist; written through a temporary file, so a failure leaves nothing. With
+    `depth_from_source`, a lossless output takes the source's bit depth. Returns the output's
+    duration in seconds and its sample rate."""
     import soundfile as sf
 
-    from .decode import DecodeError, decode_audio_planar
+    from .decode import DecodeError, decode_audio_planar_probed
     from .export_metadata import SourceLink
     from .fx.chain import RenderError, clamp_region, render
     from .fx.store import FxStore
     from .scan import to_os_path
-    from .transcode import TranscodeError, transcode_file
+    from .transcode import TranscodeError, source_bit_depth, transcode_file
 
     cfg = ctx.config
     try:
-        audio, sr = decode_audio_planar(source_path, cfg.paths.ffmpeg, cfg.paths.ffprobe)
+        audio, probe = decode_audio_planar_probed(source_path, cfg.paths.ffmpeg, cfg.paths.ffprobe)
     except DecodeError as exc:
         raise CommandError("invalid_argument", f"Could not decode {source_path}: {exc}") from exc
+    sr = probe.sample_rate
+    depth = source_bit_depth(spec.format, probe.bit_depth, probe.float_samples)
+    if depth_from_source and depth is not None:
+        spec = replace(spec, bit_depth=depth)
     store = FxStore(cfg.studio.fx_cache_mb * 1024 * 1024)
     try:
         result = render(store, store.add_source(audio, sr), chain)
@@ -360,7 +377,7 @@ def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
         raise CommandError("invalid_argument", f"Already exists, not overwritten: {target}")
     if not os.path.isdir(to_os_path(os.path.dirname(target))):
         raise CommandError("not_found", f"Folder not found: {os.path.dirname(target)}")
-    duration, rate = _render_to(ctx, chain, source, target, spec)
+    duration, rate = _render_to(ctx, chain, source, target, spec, p.bit_depth is None)
     return FxRenderResult(
         file=RenderedFile(
             source=source,
@@ -473,7 +490,7 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
             source, fid = _source_path(ctx, ref)
             name = _unique_name(Path(source).stem + p.suffix + spec.extension, taken)
             target = os.path.join(dest, name)
-            duration, rate = _render_to(ctx, chain, source, target, spec)
+            duration, rate = _render_to(ctx, chain, source, target, spec, p.bit_depth is None)
             files.append(
                 RenderedFile(
                     source=source,

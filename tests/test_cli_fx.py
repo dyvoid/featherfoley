@@ -73,6 +73,28 @@ def test_fx_render_applies_the_chain(run: Any, library: dict[str, Any], tmp_path
     assert again.exit_code == 2  # never overwrites
 
 
+def test_fx_render_keeps_the_source_bit_depth_by_default(run: Any, tmp_path: Path) -> None:
+    src = tmp_path / "in16.wav"
+    sf.write(src, np.full((4800, 1), 0.25), 48000, subtype="PCM_16")
+    out = tmp_path / "out.wav"
+    _ok(run("fx", "render", str(_chain(tmp_path, GAIN_DOWN)), str(src), "-o", str(out)))
+    assert sf.info(str(out)).subtype == "PCM_16"
+    flac = tmp_path / "out.flac"
+    _ok(
+        run(
+            "fx",
+            "render",
+            str(_chain(tmp_path, GAIN_DOWN)),
+            str(src),
+            "-o",
+            str(flac),
+            "--bit-depth",
+            "24",
+        )
+    )
+    assert sf.info(str(flac)).subtype == "PCM_24"
+
+
 @pytest.mark.parametrize(
     ("args", "code"),
     [
@@ -243,11 +265,11 @@ def test_fx_apply_reports_unexpected_failures_per_file(
     real = commands_fx._render_to
     calls: list[str] = []
 
-    def flaky(ctx: Any, chain: Any, source: str, target: str, spec: Any) -> Any:
+    def flaky(ctx: Any, chain: Any, source: str, target: str, *rest: Any) -> Any:
         calls.append(source)
         if len(calls) == 1:
             raise OSError("disk full")
-        return real(ctx, chain, source, target, spec)
+        return real(ctx, chain, source, target, *rest)
 
     monkeypatch.setattr(commands_fx, "_render_to", flaky)
     rain = library["root"] / "Ambience" / "rain_roof.wav"

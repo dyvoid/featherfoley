@@ -232,6 +232,33 @@ def _supported_rate(fmt: str, rate: int) -> int:
     return min((r for r in rates if r >= rate), default=max(rates))
 
 
+def source_bit_depth(fmt: str, bit_depth: int | None, float_samples: bool) -> int | None:
+    """What "Source" bit depth means for `fmt`: the source's depth, or the nearest the format
+    takes above it (float and anything over 24 bits: 32 float where the format has it, else
+    its highest). None for lossy formats; the default depth for a lossy or unknown source."""
+    depths = BIT_DEPTHS.get(fmt)
+    if depths is None:
+        return None
+    if bit_depth is None:
+        return DEFAULT_BIT_DEPTH
+    if float_samples or bit_depth > 24:
+        return 32 if 32 in depths else max(depths)
+    return min((d for d in depths if d >= bit_depth), default=max(depths))
+
+
+def source_outputs(
+    sample_rate: int, bit_depth: int | None, float_samples: bool
+) -> dict[str, dict[str, int | None]]:
+    """Per format, the bit depth and sample rate "Source" turns into for this source."""
+    return {
+        fmt: {
+            "bit_depth": source_bit_depth(fmt, bit_depth, float_samples),
+            "sample_rate": _supported_rate(fmt, sample_rate),
+        }
+        for fmt in EXTENSIONS
+    }
+
+
 def transcode_file(
     src: str | Path,
     dst: str | Path,

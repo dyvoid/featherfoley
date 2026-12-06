@@ -982,7 +982,8 @@ FormatOpt = Annotated[
     typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default: from the name."),
 ]
 BitDepthOpt = Annotated[
-    int | None, typer.Option("--bit-depth", help="WAV 16/24/32 (float), FLAC 16/24. Default 24.")
+    int | None,
+    typer.Option("--bit-depth", help="WAV 16/24/32 (float), FLAC 16/24. Default: the source's."),
 ]
 BitrateOpt = Annotated[
     int | None, typer.Option("--bitrate", help="MP3, Ogg, Opus bitrate in kbps. Default 192.")
@@ -1047,7 +1048,8 @@ def cmd_fx_formats(as_json: JsonFlag = None, config_file: ConfigFile = None) -> 
             )
         console.print(table)
         console.print(
-            f"Defaults: {res.default_bit_depth}-bit, {res.default_bitrate_kbps} kbps, "
+            "Defaults: the source's bit depth (nearest the format takes; "
+            f"{res.default_bit_depth}-bit for a lossy source), {res.default_bitrate_kbps} kbps, "
             "the source's sample rate."
         )
 

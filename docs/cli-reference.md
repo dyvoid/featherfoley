@@ -315,7 +315,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `SOUND` (required) | A file_id, an indexed path or any audio file. |
 | `--output` / `-o` PATH (required) | The file to write; must not exist. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
-| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default 24. |
+| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
 | `--sample-rate` INT | Resample the output (Hz). |
 | `--no-index` | Do not index outputs written inside a library folder (they are by default). |
@@ -338,7 +338,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--recursive` / `-r` | Include subfolders of folders. |
 | `--suffix` STR | Added to each name before the extension. Default: `""`. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
-| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default 24. |
+| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
 | `--sample-rate` INT | Resample the output (Hz). |
 | `--no-index` | Do not index outputs written inside a library folder (they are by default). |
@@ -623,7 +623,7 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 `OutputFormatsResult`
 
 - `formats` (list of OutputFormat)
-- `default_bit_depth` (integer)
+- `default_bit_depth` (integer): Bit depth when the source has none (lossy) or it is unknown.
 - `default_bitrate_kbps` (integer)
 
 `PathEntry`

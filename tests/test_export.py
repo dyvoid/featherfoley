@@ -151,3 +151,27 @@ def test_output_formats_are_served_from_the_backend_tables(tmp_path: Path) -> No
     assert by_fmt["opus"]["sample_rates"] == list(FORMAT_SAMPLE_RATES["opus"])
     assert by_fmt["flac"]["sample_rates"] == list(SAMPLE_RATES)
     assert (res["default_bit_depth"], res["default_bitrate_kbps"]) == (24, 192)
+
+
+@pytest.mark.parametrize(
+    ("fmt", "depth", "is_float", "expected"),
+    [
+        ("wav", 16, False, 16),
+        ("wav", 24, False, 24),
+        ("wav", 8, False, 16),
+        ("wav", 20, False, 24),
+        ("wav", 32, False, 32),
+        ("wav", 32, True, 32),
+        ("wav", 64, True, 32),
+        ("flac", 32, True, 24),
+        ("flac", 16, False, 16),
+        ("wav", None, False, 24),
+        ("mp3", 24, False, None),
+    ],
+)
+def test_source_bit_depth_is_the_nearest_the_format_takes(
+    fmt: str, depth: int | None, is_float: bool, expected: int | None
+) -> None:
+    from featherfoley.transcode import source_bit_depth
+
+    assert source_bit_depth(fmt, depth, is_float) == expected

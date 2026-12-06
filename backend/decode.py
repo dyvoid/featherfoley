@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +28,10 @@ class ProbeInfo:
     sample_rate: int
     channels: int
     tags: dict[str, str] = field(default_factory=dict)
+    #: Bits per sample of a PCM or lossless stream; None for lossy or unknown.
+    bit_depth: int | None = None
+    #: The samples are floating point (bit_depth 32 or 64).
+    float_samples: bool = False
 
 
 @dataclass
@@ -75,6 +80,24 @@ _SF_CODECS: dict[str, str] = {
     "ALAC_24": "alac",
     "ALAC_32": "alac",
 }
+
+#: libsndfile subtypes as (bits per sample, floating point); lossy subtypes are absent.
+_SF_DEPTHS: dict[str, tuple[int, bool]] = {
+    "PCM_S8": (8, False),
+    "PCM_U8": (8, False),
+    "PCM_16": (16, False),
+    "PCM_24": (24, False),
+    "PCM_32": (32, False),
+    "FLOAT": (32, True),
+    "DOUBLE": (64, True),
+    "ALAC_16": (16, False),
+    "ALAC_20": (20, False),
+    "ALAC_24": (24, False),
+    "ALAC_32": (32, False),
+}
+
+#: Lossless codecs whose depth ffprobe reports as bits_per_raw_sample.
+_LOSSLESS_CODECS = frozenset({"flac", "alac", "wavpack", "ape", "tta"})
 
 #: Codec by extension when libsndfile cannot read the file (M4A, AAC, WMA). A WAV it cannot
 #: read is an unusual codec: "unknown", which the browser-transcode rules treat as unplayable.
@@ -157,6 +180,7 @@ def _probe_in_process(path: str | Path) -> ProbeInfo:
 
     if info is not None:
         endian = "be" if info.format in ("AIFF", "CAF") and info.endian != "LITTLE" else "le"
+        depth = _SF_DEPTHS.get(info.subtype)
         # FLAC reports its bit depth as the subtype (PCM_16); the codec is FLAC whatever it is.
         subtype = "FLAC" if info.format == "FLAC" else info.subtype
         codec = _SF_CODECS.get(subtype, subtype.lower()).format(e=endian)
@@ -165,6 +189,7 @@ def _probe_in_process(path: str | Path) -> ProbeInfo:
         duration_s = float(info.frames) / sample_rate if sample_rate > 0 else 0.0
     else:
         assert tag is not None
+        depth = None
         codec = _EXT_CODECS.get(ext, "unknown")
         sample_rate = int(tag.samplerate or TARGET_SAMPLE_RATE)
         channels = int(tag.channels or 1)
@@ -177,7 +202,23 @@ def _probe_in_process(path: str | Path) -> ProbeInfo:
         sample_rate=sample_rate if sample_rate > 0 else TARGET_SAMPLE_RATE,
         channels=max(1, channels),
         tags=_tinytag_tags(tag) if tag is not None else {},
+        bit_depth=depth[0] if depth else None,
+        float_samples=bool(depth and depth[1]),
     )
+
+
+def _ffprobe_depth(stream: dict[str, Any], codec: str) -> tuple[int, bool] | None:
+    """(bits per sample, floating point) of a PCM or lossless stream, else None."""
+    m = re.fullmatch(r"pcm_([suf])(\d+)(?:le|be)?(?:_planar)?", codec)
+    if m:
+        return int(m.group(2)), m.group(1) == "f"
+    if codec in _LOSSLESS_CODECS:
+        try:
+            bits = int(stream.get("bits_per_raw_sample") or 0)
+        except (TypeError, ValueError):
+            bits = 0
+        return (bits, False) if bits > 0 else None
+    return None
 
 
 def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> ProbeInfo:
@@ -244,6 +285,8 @@ def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> Prob
     except (TypeError, ValueError):
         channels = 1
 
+    depth = _ffprobe_depth(audio_stream, codec)
+
     tags: dict[str, str] = {}
     for source in (fmt.get("tags"), audio_stream.get("tags")):
         if isinstance(source, dict):
@@ -258,6 +301,8 @@ def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> Prob
         sample_rate=sample_rate,
         channels=channels,
         tags=tags,
+        bit_depth=depth[0] if depth else None,
+        float_samples=bool(depth and depth[1]),
     )
 
 
@@ -334,11 +379,22 @@ def decode_audio_planar(
     timeout_s: float = 600.0,
 ) -> tuple[npt.NDArray[np.float32], int]:
     """Every channel at the file's own rate, shaped (channels, frames), for the Studio."""
+    planar, probe = decode_audio_planar_probed(path, ffmpeg_bin, ffprobe_bin, timeout_s)
+    return planar, probe.sample_rate
+
+
+def decode_audio_planar_probed(
+    path: str | Path,
+    ffmpeg_bin: str = AUTO,
+    ffprobe_bin: str = AUTO,
+    timeout_s: float = 600.0,
+) -> tuple[npt.NDArray[np.float32], ProbeInfo]:
+    """`decode_audio_planar`, with the probe that describes the file (rate, bit depth)."""
     probe = probe_audio(path, ffprobe_bin=ffprobe_bin)
     channels = max(1, probe.channels)
     interleaved = _decode_f32(path, channels, probe.sample_rate, ffmpeg_bin, timeout_s)
     planar = np.ascontiguousarray(interleaved.reshape(-1, channels).T)
-    return planar, probe.sample_rate
+    return planar, probe
 
 
 def decode_file(

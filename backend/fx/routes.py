@@ -28,9 +28,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..config import Config
-from ..decode import DecodeError, decode_audio_planar
+from ..decode import DecodeError, ProbeInfo, decode_audio_planar_probed
 from ..scan import to_os_path
 from ..store import SfxStore
+from ..transcode import source_outputs
 from . import ffmpeg_filter
 from .chain import ChainSpec, RenderError, Superseded, render
 from .dsp import Audio, peak_of
@@ -65,12 +66,25 @@ class RenderBody(BaseModel):
     chain: ChainSpec
 
 
-def _source_json(src: Source) -> dict[str, Any]:
+def _source_json(src: Source, probe: ProbeInfo | None = None, name: str = "") -> dict[str, Any]:
+    """The registered source; `probe` (a decoded file) adds what it was stored as, and what
+    an export's "Source" bit depth and sample rate turn into per format."""
+    bit_depth = probe.bit_depth if probe else None
+    float_samples = bool(probe and probe.float_samples)
+    kind = Path(name).suffix.lstrip(".").upper()
     return {
         "source_id": src.id,
         "channels": int(src.audio.shape[0]),
         "frames": int(src.audio.shape[1]),
         "sample_rate": src.sample_rate,
+        "stored_as": {
+            # What the file was: its extension ("WAV", "MP3"); empty when unknown.
+            "kind": kind if probe and kind.isalnum() else "",
+            "sample_rate": src.sample_rate,
+            "bit_depth": bit_depth,
+            "float": float_samples,
+            "outputs": source_outputs(src.sample_rate, bit_depth, float_samples),
+        },
     }
 
 
@@ -101,12 +115,12 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         if str(row.get("status") or "ok") != "ok" or not os.path.isfile(to_os_path(path)):
             raise HTTPException(status_code=404, detail="Audio file missing on disk")
         try:
-            audio, sr = await run_in_threadpool(
-                decode_audio_planar, path, cfg.paths.ffmpeg, cfg.paths.ffprobe
+            audio, probe = await run_in_threadpool(
+                decode_audio_planar_probed, path, cfg.paths.ffmpeg, cfg.paths.ffprobe
             )
         except DecodeError as exc:
             raise HTTPException(status_code=422, detail=f"Could not decode: {exc}") from exc
-        return _source_json(fx_store.add_source(audio, sr))
+        return _source_json(fx_store.add_source(audio, probe.sample_rate), probe, path)
 
     async def _read_body(request: Request) -> bytes:
         """The request body, refused once it outgrows the Studio cache."""
@@ -136,8 +150,8 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
                 f.write(data)
             del data
             try:
-                audio, sr = await run_in_threadpool(
-                    decode_audio_planar, tmp, cfg.paths.ffmpeg, cfg.paths.ffprobe
+                audio, probe = await run_in_threadpool(
+                    decode_audio_planar_probed, tmp, cfg.paths.ffmpeg, cfg.paths.ffprobe
                 )
             except DecodeError as exc:
                 raise HTTPException(status_code=422, detail=f"Could not decode: {exc}") from exc
@@ -146,7 +160,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
                 os.remove(tmp)
             except OSError:
                 pass
-        return _source_json(fx_store.add_source(audio, sr))
+        return _source_json(fx_store.add_source(audio, probe.sample_rate), probe, name)
 
     @router.post("/sources/upload")
     async def fx_source_upload(

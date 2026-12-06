@@ -617,6 +617,31 @@ def test_api_file_source_is_decoded_by_ffmpeg(tmp_path: Path) -> None:
         assert float(audio[0].max()) == pytest.approx(0.5, abs=1e-3)
         assert float(audio[1].max()) == pytest.approx(0.2, abs=1e-3)
 
+    # What each file was stored as, and what "Source" becomes per export format.
+    def stored(path: Path) -> dict[str, Any]:
+        r = client.post(
+            "/api/fx/sources/file", params={"name": path.name}, content=path.read_bytes()
+        )
+        return dict(r.json()["stored_as"])
+
+    s24 = stored(wav)
+    assert (s24["kind"], s24["sample_rate"], s24["bit_depth"]) == ("WAV", 16000, 24)
+    assert s24["float"] is False
+    assert s24["outputs"]["flac"] == {"bit_depth": 24, "sample_rate": 16000}
+    assert s24["outputs"]["mp3"] == {"bit_depth": None, "sample_rate": 16000}
+    assert (stored(aiff)["kind"], stored(aiff)["outputs"]["wav"]["bit_depth"]) == ("AIFF", 16)
+    flt = tmp_path / "float.wav"
+    sf.write(flt, stereo.T, 44100, subtype="FLOAT")
+    f32 = stored(flt)
+    assert (f32["bit_depth"], f32["float"]) == (32, True)
+    assert f32["outputs"]["wav"]["bit_depth"] == 32 and f32["outputs"]["flac"]["bit_depth"] == 24
+    assert f32["outputs"]["opus"]["sample_rate"] == 48000  # Opus has no 44.1 kHz
+    ogg = tmp_path / "lossy.ogg"
+    sf.write(ogg, stereo.T, 16000, format="OGG", subtype="VORBIS")
+    lossy = stored(ogg)
+    assert (lossy["kind"], lossy["bit_depth"]) == ("OGG", None)
+    assert lossy["outputs"]["wav"]["bit_depth"] == 24  # no depth to keep: the default
+
     junk = client.post("/api/fx/sources/file", params={"name": "x.wav"}, content=b"not audio" * 50)
     assert junk.status_code == 422
     assert (
