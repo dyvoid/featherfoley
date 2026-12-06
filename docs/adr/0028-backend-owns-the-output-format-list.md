@@ -28,6 +28,14 @@ both ends, so the first and last samples no longer join.
    Split markers are scaled to the new rate. A loop whose rate the format cannot hold (Opus at
    44.1 kHz, MP3 above 48 kHz) moves to the format's nearest rate the same way, rather than
    leaving the change to the encoder.
+4. **"Source" bit depth and sample rate.** The probe reads each file's bit depth (and whether it
+   is float) from its header. When the Studio opens a sound, the backend answers with what it was
+   stored as and, per format, what "Source" turns into (`source_outputs` in
+   `backend/transcode.py`): the source's depth, else the nearest the format takes above it (float
+   or over 24 bits: 32 float in WAV, 24 in FLAC; a lossy or unknown source: the default depth),
+   and the source's rate, else the format's nearest. The web UI stores "Source" as null and sends
+   the resolved numbers; it does not resolve anything itself. CLI and MCP renders default to the
+   source's bit depth the same way.
 
 ## Consequences
 
