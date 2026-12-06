@@ -12,9 +12,9 @@ What to do next and why.
 Release v1.0.0: finish the open work below, then the release pass. v1 adds nothing beyond this
 list; every other [Roadmap](docs/ROADMAP.md) row waits until after it.
 
-Once the list is feature complete, two gates come first, in order, each with all its fixes done:
-a full UI audit (the impeccable skill, checked against [DESIGN](DESIGN.md)); then a full code
-review and tech-debt analysis.
+Once the list is feature complete, the release gates in
+[Git Strategy](docs/git-strategy.md#merging) come first: a UI audit, then a code review and
+tech-debt analysis, each with all its fixes.
 
 Release pass: CI green on all four jobs; the full Python and e2e suites pass on the Windows
 machine; a real-machine run of install, indexing, search with a cold model, every Studio page,

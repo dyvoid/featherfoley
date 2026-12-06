@@ -43,9 +43,11 @@ branch name is allowed from remote sessions.
 - **Landing includes cleanup**: delete the branch, local and remote, as part of the same step.
   Nothing is left behind for later.
 - **No squashing** -- each atomic commit is a meaningful unit; squashing destroys the audit trail
-- **Releases**: fast-forward `main` to `develop` (or to the release commit on it), then tag. Same
-  rules: no merge commits, no GitHub merge button. Fixes for a released version land on `develop`
-  first like any other work.
+- **Releases**: once a release's work is feature complete, two gates run in order, each finished
+  with all its fixes landed on `develop`: a full UI audit (the impeccable skill, checked against
+  [DESIGN](../DESIGN.md)), then a full code review and tech-debt analysis. Only then fast-forward
+  `main` to `develop` (or to the release commit on it), then tag. Same rules: no merge commits, no
+  GitHub merge button. Fixes for a released version land on `develop` first like any other work.
 
 ---
 
