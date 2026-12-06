@@ -189,7 +189,9 @@ def _probe_in_process(path: str | Path) -> ProbeInfo:
         duration_s = float(info.frames) / sample_rate if sample_rate > 0 else 0.0
     else:
         assert tag is not None
-        depth = None
+        # tinytag reports a depth only for lossless streams it reads (ALAC in M4A).
+        bits = getattr(tag, "bitdepth", None)
+        depth = (int(bits), False) if isinstance(bits, int) and bits > 0 else None
         codec = _EXT_CODECS.get(ext, "unknown")
         sample_rate = int(tag.samplerate or TARGET_SAMPLE_RATE)
         channels = int(tag.channels or 1)

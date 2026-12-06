@@ -145,3 +145,16 @@ def test_ffprobe_bit_depth(stream: dict[str, str], codec: str, expected: object)
     from featherfoley.decode import _ffprobe_depth
 
     assert _ffprobe_depth(stream, codec) == expected
+
+
+def test_an_alac_m4a_reports_its_bit_depth(tmp_path: Path) -> None:
+    from featherfoley.decode import _probe_in_process
+    from featherfoley.ffmpeg import bundled_ffmpeg
+
+    ff = bundled_ffmpeg()
+    if ff is None:
+        pytest.skip("no bundled ffmpeg")
+    out = tmp_path / "a.m4a"
+    cmd = [ff, "-v", "error", "-f", "lavfi", "-i", "sine=d=0.2", "-c:a", "alac"]
+    subprocess.run([*cmd, "-sample_fmt", "s16p", str(out)], check=True)
+    assert _probe_in_process(out).bit_depth == 16

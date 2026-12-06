@@ -79,7 +79,7 @@ def _source_json(src: Source, probe: ProbeInfo | None = None, name: str = "") ->
         "sample_rate": src.sample_rate,
         "stored_as": {
             # What the file was: its extension ("WAV", "MP3"); empty when unknown.
-            "kind": kind if probe and kind.isalnum() else "",
+            "kind": kind if probe and kind.isascii() and kind.isalnum() and len(kind) <= 5 else "",
             "sample_rate": src.sample_rate,
             "bit_depth": bit_depth,
             "float": float_samples,
