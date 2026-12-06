@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from .asyncio_noise import install_connection_lost_filter
 from .commands import COMMANDS, HTTP_STATUS, CommandContext, CommandError, run_command
 from .config import Config, load_config
 from .decode import decode_audio_pcm
@@ -512,6 +513,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        install_connection_lost_filter()
         yield
         # The model process ends with the server.
         engine.model.close()

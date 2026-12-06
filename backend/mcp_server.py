@@ -16,7 +16,8 @@ import inspect
 import json
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from importlib.metadata import version
 from typing import Annotated, Any, Literal
 
@@ -25,6 +26,7 @@ from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
+from .asyncio_noise import install_connection_lost_filter
 from .commands import COMMANDS, Command, CommandContext, CommandError
 from .config import Config, load_config
 from .dispatch import library_server, wait_for_index, with_indexed_outputs
@@ -161,12 +163,18 @@ def create_mcp_server(
         # No server answers searches for this library, so this process will (ADR 0024).
         ctx.engine.model.start_warm()
 
+    @asynccontextmanager
+    async def lifespan(_server: MCPServer[None]) -> AsyncIterator[None]:
+        install_connection_lost_filter()
+        yield
+
     server = MCPServer(
         name="FeatherFoley",
         title="FeatherFoley",
         description="Search, organize and process a local sound-effects library.",
         instructions=INSTRUCTIONS,
         version=version("featherfoley"),
+        lifespan=lifespan,
     )
     lock = threading.Lock()
     for name in tool_names(read_only):
