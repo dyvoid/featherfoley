@@ -16,8 +16,10 @@ presets on its `ModuleDef` where they save real work ([ADR 0022](docs/adr/0022-m
 
 ## Open work
 
-- Dynamics cards on long files: their gain-reduction trace runs on the main thread once the
-  settings settle (about 1 s per 10 min of stereo); move it to a Web Worker.
+- Move the browser's audio logic to the backend ([ADR 0029](docs/adr/0029-audio-logic-lives-on-the-backend.md)):
+  Variations, Split, Loop bake and seam, Trim silence, then the dynamics traces measured from
+  stages (this also takes their trace off the main thread). Browser copies remain only for the
+  core live indicators that ADR names.
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
   locally and scaled int16 from other machines ([ADR 0011](docs/adr/0011-backend-effects-chain.md)).
 - Browser memory: superseded renders are released, but the trim-view composites and the loop bake
