@@ -694,8 +694,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // The edited sound, rendered by the backend whenever source, shaper or eq change. One
   // render is in flight at a time and only the latest settings wait behind it, so a slider
   // drag updates as fast as renders come back.
-  /** The chain whose output is processedChannels: loop search asks the backend about it. */
-  const processedSpecRef = useRef<FxChainSpec>(DRY_CHAIN);
   const prevProcRef = useRef<{
     len: number;
     trimStartMs: number;
@@ -772,7 +770,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return; // a newer result is already showing
       }
       jobs.applied = seq;
-      processedSpecRef.current = chain;
       const newLen = channels[0]?.length ?? 0;
       const prev = prevProcRef.current;
       // An odd number of enabled Reverse modules plays the sound backwards.
@@ -1721,7 +1718,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         : "Scanning audio for loop starts matching your end marker…"
     );
 
-    const chain = processedChannels ? processedSpecRef.current : DRY_CHAIN;
+    const chain = (processedChannels && processedChainRef.current) || DRY_CHAIN;
     session
       .loopCandidates(
         chain,

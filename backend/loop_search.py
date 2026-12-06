@@ -105,7 +105,8 @@ class _Features:
 def mono_mix(audio: NDArray[np.floating]) -> NDArray[np.float32]:
     """Planar (channels, frames) audio as one channel."""
     a = np.asarray(audio)
-    return a[0].astype(np.float32) if a.shape[0] == 1 else a.mean(axis=0, dtype=np.float32)
+    mono = a[0].astype(np.float32) if a.shape[0] == 1 else a.mean(axis=0, dtype=np.float32)
+    return np.nan_to_num(mono, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def _hop_samples(frames: int, sample_rate: int, max_lag_s: float) -> int:
@@ -357,7 +358,11 @@ def find_loop_candidates(
     """
     mono = mono_mix(audio)
     total = len(mono)
-    end_fixed = None if mode == "pairs" else max(0, min(int(loop_end or total), total))
+    end_fixed = (
+        None
+        if mode == "pairs"
+        else max(0, min(total if loop_end is None else int(loop_end), total))
+    )
     span = total if end_fixed is None else end_fixed
     max_len = span if max_length_s < 0 else min(span, int(max_length_s * sample_rate))
     min_len = max(2, int(min_length))
