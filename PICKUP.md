@@ -9,24 +9,38 @@ What to do next and why.
 
 ## Next task
 
-FX batch 1 on the shared filter runner ([ADR 0016](docs/adr/0016-ffmpeg-filter-modules.md)):
-De-noise, Limiter (a module of its own, apart from the Clipper, with a live card on the shared
-dynamics parts like the Compressor's and the Gate's, ADR 0016 item 7), Bitcrusher. Each declares
-presets on its `ModuleDef` where they save real work ([ADR 0022](docs/adr/0022-module-presets.md)).
+Release v1.0.0: finish the open work below, then the release pass. v1 adds nothing beyond this
+list; every other [Roadmap](docs/ROADMAP.md) row waits until after it.
+
+Release pass: CI green on all four jobs; the full Python and e2e suites pass on the Windows
+machine; a real-machine run of install, indexing, search with a cold model, every Studio page,
+every export format (dither, bext/iXML, smpl loops in a sampler), CLI and MCP driven by an agent,
+and a LAN client; an index and `config.toml` from 0.2.0 open without loss or say what to do; the
+README, overview, Third-Party Notices and CLI reference are true (Linux is "should work": CI
+only); version 1.0.0 in `pyproject.toml` and `web/package.json`.
 
 ## Open work
 
-- Move the browser's audio logic to the backend ([ADR 0029](docs/adr/0029-audio-logic-lives-on-the-backend.md)):
-  Variations, Split, Loop bake and seam, Trim silence, then the dynamics traces measured from
-  stages (this also takes their trace off the main thread). Browser copies remain only for the
-  core live indicators that ADR names.
+v1, in this order:
+- CI: mypy in `tests/test_mcp.py`, the inspector waveform test in `declutter.spec.ts`, and the
+  cloud failures (L1, S5, P19) and flaky tests (S15, L4, D4, the P7 pills, loop candidates).
+- [ADR 0029](docs/adr/0029-audio-logic-lives-on-the-backend.md) steps 2 to 4: gain-reduction
+  traces measured on the backend (this also takes the trace off the main thread), static tables
+  and parity tests; Split; Loop bake and seam view, which fixes the seam scope on end-point drags
+  and adds loop search as a command for agents.
+- Limiter: a module of its own, apart from the Clipper, with a live card on the shared dynamics
+  parts ([ADR 0016](docs/adr/0016-ffmpeg-filter-modules.md) item 7). It sets the ceiling, so the
+  Clipper's overshoot of its threshold gets no separate fix.
+- Clipper card live preview, like the other cards.
+- Library match score: a strength indicator and a "no close matches" line in place of the raw
+  score, calibrated on test audio.
+- Exports: user tags, favorite and note follow the content-field rule (kept only when the length
+  is unchanged); check the code does this.
+
+After v1:
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
   locally and scaled int16 from other machines ([ADR 0011](docs/adr/0011-backend-effects-chain.md)).
-- Browser memory: superseded renders are released, but the trim-view composites and the loop bake
-  are still full copies.
-- The 4x-oversampled clipper overshoots its threshold by up to ~2 dB on full-band material.
-- e2e in the cloud container: L1 and S5 fail on `main` too; S15, L4, D4, P19, the P7 pills and
-  the loop-candidate test are flaky under full-suite load.
+- Browser memory: the trim-view composites are still full copies.
 
 ## Open questions
 
