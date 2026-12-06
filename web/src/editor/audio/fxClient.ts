@@ -6,6 +6,7 @@
  * back planar: float32 on this machine, or int16 scaled to the render's peak when the page is
  * served to another machine, which halves the transfer.
  */
+import type { StoredAs } from "./outputFormat";
 
 export interface FxModuleSpec {
   id: string;
@@ -36,6 +37,8 @@ export interface FxRender {
   info: Record<string, FxModuleInfo>;
   renderMs: number;
   renderedModules: number;
+  /** What the source file was stored as: the values an export's "Source" stands for. */
+  storedAs: StoredAs;
 }
 
 export type FxSourceRef =
@@ -48,6 +51,7 @@ interface SourceJson {
   channels: number;
   frames: number;
   sample_rate: number;
+  stored_as: StoredAs;
 }
 
 /** Thrown when the backend stopped this render because a newer one for the source started. */
@@ -205,6 +209,7 @@ export class FxSession {
         info: JSON.parse(h.get("X-Fx-Info") ?? "{}") as Record<string, FxModuleInfo>,
         renderMs: Number(h.get("X-Fx-Render-Ms") ?? 0),
         renderedModules: Number(h.get("X-Fx-Rendered-Modules") ?? 0),
+        storedAs: src.stored_as,
       };
     }
   }

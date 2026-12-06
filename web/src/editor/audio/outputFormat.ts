@@ -11,12 +11,33 @@ export type OutputFormat = "wav" | "flac" | "mp3" | "ogg" | "opus";
 
 export interface OutputSpec {
   format: OutputFormat;
-  /** WAV and FLAC; 32 means 32-bit float (WAV only). */
-  bitDepth: number;
+  /** WAV and FLAC; 32 means 32-bit float (WAV only). null is "Source": the source's depth,
+   * as `StoredAs.outputs` resolves it for the format. */
+  bitDepth: number | null;
   /** Lossy formats, kbps. */
   bitrate: number;
-  /** Resample to this rate (Hz); null keeps the source's. */
+  /** Resample to this rate (Hz); null is "Source": the source's rate, or the nearest the
+   * format takes (`StoredAs.outputs`). */
   sampleRate: number | null;
+}
+
+/** A spec with "Source" turned into numbers for one source: what is sent and encoded. */
+export interface ResolvedSpec extends Omit<OutputSpec, "bitDepth"> {
+  bitDepth: number;
+}
+
+/** What the Studio's source file was stored as, from the backend when it is registered;
+ * the values an export's "Source" options stand for. */
+export interface StoredAs {
+  /** The file's type, from its extension ("WAV", "MP3"); empty when unknown. */
+  kind: string;
+  sample_rate: number;
+  /** Bits per sample; null for a lossy or unknown source. */
+  bit_depth: number | null;
+  /** Floating-point samples. */
+  float: boolean;
+  /** Per format, the bit depth (null for lossy formats) and sample rate "Source" becomes. */
+  outputs: Record<OutputFormat, { bit_depth: number | null; sample_rate: number }>;
 }
 
 /** One format as the backend describes it. */
@@ -80,7 +101,7 @@ export function normalizeSpec(cat: FormatCatalog, spec: OutputSpec): OutputSpec 
   return {
     format: info.format,
     bitDepth:
-      depths.length > 0 && !depths.includes(spec.bitDepth)
+      spec.bitDepth !== null && depths.length > 0 && !depths.includes(spec.bitDepth)
         ? cat.default_bit_depth
         : spec.bitDepth,
     bitrate:
@@ -107,12 +128,31 @@ export function stripExtension(cat: FormatCatalog, name: string): string {
   return name;
 }
 
-export function describeSpec(cat: FormatCatalog, spec: OutputSpec): string {
+/** Turn "Source" into this source's values. Without what the source was stored as (audio
+ * made in the Studio), "Source" keeps the rate and takes the default bit depth. */
+export function resolveSpec(
+  cat: FormatCatalog,
+  spec: OutputSpec,
+  stored: StoredAs | null
+): ResolvedSpec {
+  const out = stored?.outputs[spec.format];
+  const rate = out && out.sample_rate !== stored?.sample_rate ? out.sample_rate : null;
+  return {
+    ...spec,
+    bitDepth: spec.bitDepth ?? out?.bit_depth ?? cat.default_bit_depth,
+    sampleRate: spec.sampleRate ?? rate,
+  };
+}
+
+/** "24-bit", "32-bit float". */
+export function bitDepthLabel(bits: number, float = bits === 32): string {
+  return float ? `${bits}-bit float` : `${bits}-bit`;
+}
+
+export function describeSpec(cat: FormatCatalog, spec: ResolvedSpec): string {
   const info = formatInfo(cat, spec.format);
   const quality = info.lossless
-    ? spec.bitDepth === 32
-      ? "32-bit float"
-      : `${spec.bitDepth}-bit`
+    ? bitDepthLabel(spec.bitDepth)
     : `${spec.bitrate} kbps`;
   const rate = spec.sampleRate ? `, ${spec.sampleRate / 1000} kHz` : "";
   return `${info.label} ${quality}${rate}`;
@@ -122,7 +162,7 @@ export function describeSpec(cat: FormatCatalog, spec: OutputSpec): string {
 export function uploadWav(
   channels: readonly Float32Array[],
   sampleRate: number,
-  spec: OutputSpec
+  spec: ResolvedSpec
 ): ArrayBuffer {
   const fmt: WavFormat =
     spec.format === "wav" && spec.bitDepth === 32 ? "float32" : "int24";
@@ -171,7 +211,7 @@ export function sourceParams(source: OutputSource): Record<string, string> {
 }
 
 /** Query parameters understood by library/save and /api/transcode. */
-export function specParams(cat: FormatCatalog, spec: OutputSpec): Record<string, string> {
+export function specParams(cat: FormatCatalog, spec: ResolvedSpec): Record<string, string> {
   const params: Record<string, string> = formatInfo(cat, spec.format).lossless
     ? { format: spec.format, bit_depth: String(spec.bitDepth) }
     : { format: spec.format, bitrate: String(spec.bitrate) };
@@ -186,7 +226,7 @@ export async function encodeForDownload(
   cat: FormatCatalog,
   channels: readonly Float32Array[],
   sampleRate: number,
-  spec: OutputSpec,
+  spec: ResolvedSpec,
   source: OutputSource,
   markers?: OutputMarker[]
 ): Promise<Blob> {

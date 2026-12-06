@@ -176,14 +176,33 @@ export class FxMock {
     private readonly hangLibrary: () => boolean
   ) {}
 
-  private add(src: Source): Record<string, unknown> {
+  /** `bitDepth`: a decoded file's (the mock's WAVs are 16-bit); null for uploaded audio. */
+  private add(src: Source, bitDepth: number | null = null): Record<string, unknown> {
     const id = `src${this.nextId++}`;
     this.sources.set(id, src);
+    const rate = src.sampleRate;
+    const nearest = (rates: number[]) =>
+      rates.includes(rate) ? rate : rates.find((r) => r >= rate) ?? rates[rates.length - 1];
+    const lossless = { bit_depth: bitDepth === null ? 24 : Math.max(16, bitDepth), sample_rate: rate };
     return {
       source_id: id,
       channels: src.channels.length,
       frames: src.channels[0]?.length ?? 0,
-      sample_rate: src.sampleRate,
+      sample_rate: rate,
+      // Mirrors the backend's `source_outputs` for the rates and depths the tests use.
+      stored_as: {
+        kind: bitDepth === null ? "" : "WAV",
+        sample_rate: rate,
+        bit_depth: bitDepth,
+        float: false,
+        outputs: {
+          wav: lossless,
+          flac: lossless,
+          mp3: { bit_depth: null, sample_rate: nearest([8000, 16000, 22050, 24000, 32000, 44100, 48000]) },
+          ogg: { bit_depth: null, sample_rate: rate },
+          opus: { bit_depth: null, sample_rate: nearest([8000, 16000, 24000, 48000]) },
+        },
+      },
     };
   }
 
@@ -200,11 +219,11 @@ export class FxMock {
 
     if (p === "/api/fx/sources/library") {
       if (this.hangLibrary()) return true; // leave the request pending
-      await json(this.add(parseWav(this.libraryAudio())));
+      await json(this.add(parseWav(this.libraryAudio()), 16));
       return true;
     }
     if (p === "/api/fx/sources/file") {
-      await json(this.add(parseWav(req.postDataBuffer() ?? Buffer.alloc(0))));
+      await json(this.add(parseWav(req.postDataBuffer() ?? Buffer.alloc(0)), 16));
       return true;
     }
     if (p === "/api/fx/sources/upload") {

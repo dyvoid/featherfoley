@@ -107,8 +107,10 @@ import {
   OutputMarker,
   OutputSource,
   OutputSpec,
+  resolveSpec,
   sourceParams,
   specParams,
+  StoredAs,
   storeOutputSpec,
   storeZipMulti,
   stripExtension,
@@ -452,6 +454,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
         : outputSpec,
     [splitAsOneFile, formats, outputSpec]
   );
+  /** What the source file was stored as: the values "Source" stands for; null for audio
+   * made in the Studio, or until the source is registered. */
+  const [storedAs, setStoredAs] = useState<StoredAs | null>(null);
+  const resolvedExport = useMemo(
+    () => (formats ? resolveSpec(formats, exportSpec, storedAs) : null),
+    [formats, exportSpec, storedAs]
+  );
+  const resolvedOutput = useMemo(
+    () => (formats ? resolveSpec(formats, outputSpec, storedAs) : null),
+    [formats, outputSpec, storedAs]
+  );
   const setSplitOneFile = useCallback(
     (on: boolean) => {
       if (!formats) {
@@ -639,6 +652,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         : { kind: "pcm", channels: source.channels, sampleRate: source.sampleRate };
     const session = new FxSession(ref);
     fxRef.current = session;
+    setStoredAs(null);
     if (source.kind === "derived") {
       show(source.channels, source.sampleRate);
     } else {
@@ -650,6 +664,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         .then((r) => {
           if (!controller.signal.aborted) {
             show(r.channels, r.sampleRate);
+            setStoredAs(r.storedAs);
           }
         })
         .catch((err) => {
@@ -2114,7 +2129,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const downloadOutput = useCallback(
     async (filename: string): Promise<boolean> => {
       const out = currentOutput();
-      if (!formats || !out || out.channels.length === 0) {
+      if (!formats || !resolvedExport || !out || out.channels.length === 0) {
         return false;
       }
       setStatusMsg(`Encoding ${filename}…`);
@@ -2124,7 +2139,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           formats,
           out.channels,
           sampleRate,
-          exportSpec,
+          resolvedExport,
           out.source,
           out.markers
         );
@@ -2142,13 +2157,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setDownloading(false);
       }
     },
-    [formats, currentOutput, sampleRate, exportSpec, reportError]
+    [formats, currentOutput, sampleRate, exportSpec, resolvedExport, reportError]
   );
 
   const saveOutputToLibrary = useCallback(
     async (name: string, overwrite: boolean): Promise<boolean> => {
       const out = currentOutput();
-      if (!formats || !saveFolder || !out || out.channels.length === 0) {
+      if (!formats || !resolvedExport || !saveFolder || !out || out.channels.length === 0) {
         return false;
       }
       const targetLabel = `${name}${extensionOf(formats, exportSpec)}`;
@@ -2161,12 +2176,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
       );
       try {
         const savedHit = await saveToLibraryFolder(
-          uploadWav(out.channels, sampleRate, exportSpec),
+          uploadWav(out.channels, sampleRate, resolvedExport),
           {
             folder: saveFolder,
             name,
             overwrite,
-            encode: specParams(formats, exportSpec),
+            encode: specParams(formats, resolvedExport),
             source: sourceParams(out.source),
             markers: out.markers,
           }
@@ -2193,6 +2208,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       currentOutput,
       sampleRate,
       exportSpec,
+      resolvedExport,
       onSavedToLibrary,
       reportError,
     ]
@@ -2205,7 +2221,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     savedTakeIdsRef.current = new Set();
   }, [saveFolder, outputSpec]);
   const saveTakesToLibrary = useCallback(async (): Promise<boolean> => {
-    if (!formats || !saveFolder || !multiOutputs || multiOutputs.length === 0) {
+    if (!formats || !resolvedOutput || !saveFolder || !multiOutputs || multiOutputs.length === 0) {
       return false;
     }
     setSavingBatch(true);
@@ -2224,12 +2240,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
           )})…`
         );
         const savedHit = await saveToLibraryFolder(
-          uploadWav(v.channels, v.sampleRate, outputSpec),
+          uploadWav(v.channels, v.sampleRate, resolvedOutput),
           {
             folder: saveFolder,
             name: v.name,
             overwrite: false,
-            encode: specParams(formats, outputSpec),
+            encode: specParams(formats, resolvedOutput),
             source: sourceParams(outputSource(v.start, false)),
           }
         );
@@ -2256,6 +2272,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     saveFolder,
     multiOutputs,
     outputSpec,
+    resolvedOutput,
     outputSource,
     onSavedToLibrary,
     reportError,
@@ -2263,7 +2280,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   /** Download every file, one by one or (zipName given) as one zip. */
   const downloadTakes = useCallback(async (zipFile: string | null): Promise<boolean> => {
-    if (!formats || !multiOutputs || multiOutputs.length === 0) {
+    if (!formats || !resolvedOutput || !multiOutputs || multiOutputs.length === 0) {
       return false;
     }
     setSavingBatch(true);
@@ -2277,7 +2294,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           formats,
           v.channels,
           v.sampleRate,
-          outputSpec,
+          resolvedOutput,
           outputSource(v.start, false)
         );
         const name = `${v.name}${extensionOf(formats, outputSpec)}`;
@@ -2295,13 +2312,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setStatusMsg(
           `Downloaded ${zipFile}: ${n} file${n === 1 ? "" : "s"} (${describeSpec(
             formats,
-            outputSpec
+            resolvedOutput
           )}, ${(zip.size / 1024 / 1024).toFixed(2)} MB)`
         );
         return true;
       }
       setStatusMsg(
-        `Downloaded ${done} file${done === 1 ? "" : "s"} (${describeSpec(formats, outputSpec)})`
+        `Downloaded ${done} file${done === 1 ? "" : "s"} (${describeSpec(formats, resolvedOutput)})`
       );
       return true;
     } catch (err) {
@@ -2314,7 +2331,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     } finally {
       setSavingBatch(false);
     }
-  }, [formats, multiOutputs, outputSpec, outputSource, reportError]);
+  }, [formats, multiOutputs, outputSpec, resolvedOutput, outputSource, reportError]);
 
   const openOutputDialog = useCallback(
     (mode: "save" | "download") => {

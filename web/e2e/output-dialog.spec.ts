@@ -119,6 +119,35 @@ test("the chosen format is remembered for the next dialog", async ({ app }) => {
   await expect(saveDialog(app).getByLabel("Filename")).toHaveValue(/\.ogg$/);
 });
 
+test("Source bit depth and rate become the source's values for the chosen format", async ({
+  app,
+  api,
+}) => {
+  // "Source" (null) is stored like any other choice; the mock's library WAV is 16-bit, 44.1 kHz.
+  await app.evaluate(() =>
+    window.localStorage.setItem(
+      "sfx.studio.outputSpec",
+      JSON.stringify({ format: "flac", bitDepth: null, bitrate: 192, sampleRate: null })
+    )
+  );
+  await openStudio(app);
+  await downloadButton(app).click();
+  const dlg = downloadDialog(app);
+  let download = app.waitForEvent("download");
+  await dlg.getByRole("button", { name: "Download", exact: true }).click();
+  await download;
+  const flac = api.callsTo("POST /api/transcode")[0];
+  expect(flac).toContain("bit_depth=16");
+  expect(flac).not.toContain("sample_rate=");
+
+  await downloadButton(app).click();
+  await pill(dlg, "Format", "Opus").click();
+  download = app.waitForEvent("download");
+  await dlg.getByRole("button", { name: "Download", exact: true }).click();
+  await download;
+  expect(api.callsTo("POST /api/transcode")[1]).toContain("sample_rate=48000"); // no 44.1 kHz
+});
+
 test.describe("format list not loaded", () => {
   test.use({ apiOptions: { formatsFailures: 1 } });
 
