@@ -73,6 +73,10 @@ Never claim a runtime, audio or visual result you did not observe; say what you 
 - Verify with `npm run build`; for keyboard, focus or dialog changes also `npm run test:e2e` and
   `typecheck:e2e`. Browser checks reuse `web/e2e/fixtures.ts` (typed mock of every `/api/*` route).
 
+## Handing off
+Hand off a branch for testing as a test link, not as "switch branches and restart": see
+[Test Links](docs/git-strategy.md#test-links).
+
 ## Review & fix rounds (multi-agent)
 - Cheaper subagents find and verify (reproduce, mark VERIFIED or SUSPECTED, propose a fix plan) and
   change nothing until the orchestrator approves the plan. The orchestrator reviews every diff and

@@ -51,6 +51,25 @@ branch name is allowed from remote sessions.
 
 ---
 
+## Test Links
+
+The user judges a branch by using it, so a thread hands a branch off as a link, never as "switch
+branches and restart". The user's checkout, running app, config and library are not touched.
+
+- **Where:** on a machine of the user's that is reachable. A cloud thread pushes the named branch
+  first, then serves it from there; a local thread serves its own branch.
+- **How:** `uv run --no-project python scripts/serve_worktree.py <branch>` (see the script's header).
+  It makes a worktree in a `featherfoley-test/` folder next to the checkout, builds it, and serves
+  it on port 8800 with a copy of the library index, so edits made while testing never reach the real
+  library. Run it as a background process and give the user `http://127.0.0.1:8800`.
+- **One at a time:** one test server runs at once. Stop yours (kill the process tree) before another
+  thread's starts, and when the user is done run the script with `--remove` to delete the worktree.
+- **Cold start:** the search model loads on start, so search works about a minute after the link
+  does. Say so in the handoff.
+- **Never** write pid, port or lock files for it, and never serve on the app's own port.
+
+---
+
 ## Commits
 
 One commit = one reviewable concern, not one task or prompt session. A session that touches several
