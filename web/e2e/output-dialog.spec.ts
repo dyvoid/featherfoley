@@ -6,7 +6,7 @@ import {
   expect,
   openDialogRow,
   openFromCreate,
-  openStudio,
+  openStudioEdited,
   renderSettled,
   saveCalls,
   saveDialog,
@@ -22,7 +22,7 @@ async function clearStoredFormat(page: Page): Promise<void> {
 
 test("choosing a format updates the filename and is sent with the save", async ({ app, api }) => {
   await clearStoredFormat(app);
-  await openStudio(app);
+  await openStudioEdited(app);
   await app.getByRole("button", { name: "Save to Library" }).click();
   const dlg = saveDialog(app);
   const name = dlg.getByLabel("Filename");
@@ -48,7 +48,7 @@ test("choosing a format updates the filename and is sent with the save", async (
 
 test("Download opens a dialog and downloads in the chosen format", async ({ app, api }) => {
   await clearStoredFormat(app);
-  await openStudio(app);
+  await openStudioEdited(app);
   await downloadButton(app).click();
   const dlg = downloadDialog(app);
   await expect(dlg).toBeVisible();
@@ -66,7 +66,7 @@ test("Download opens a dialog and downloads in the chosen format", async ({ app,
 
 test("a 16-bit WAV download is encoded by the backend, not the browser", async ({ app, api }) => {
   await clearStoredFormat(app);
-  await openStudio(app);
+  await openStudioEdited(app);
   await downloadButton(app).click();
   const dlg = downloadDialog(app);
   await openDialogRow(dlg, "Format");
@@ -82,7 +82,7 @@ test("a 16-bit WAV download is encoded by the backend, not the browser", async (
 
 test("a download names its library source and where it starts in it", async ({ app, api }) => {
   await clearStoredFormat(app);
-  await openStudio(app);
+  await openStudioEdited(app);
   const start = app.getByLabel("Trim start", { exact: true });
   await start.click();
   await app.keyboard.press("Control+a");
@@ -115,7 +115,7 @@ test("only an exported format is remembered; one picked and cancelled is forgott
   app,
 }) => {
   await clearStoredFormat(app);
-  await openStudio(app);
+  await openStudioEdited(app);
   const dlg = downloadDialog(app);
   await downloadButton(app).click();
   await openDialogRow(dlg, "Format");
@@ -155,7 +155,7 @@ test("Source bit depth and rate become the source's values for the chosen format
       JSON.stringify({ format: "flac", bitDepth: null, bitrate: 192, sampleRate: null })
     )
   );
-  await openStudio(app);
+  await openStudioEdited(app);
   await downloadButton(app).click();
   const dlg = downloadDialog(app);
   let download = app.waitForEvent("download");
@@ -180,7 +180,7 @@ test.describe("format list not loaded", () => {
   test.use({ apiOptions: { formatsFailures: 1 } });
 
   test("a failed load is reported, and Download loads it again and opens", async ({ app, api }) => {
-    await openStudio(app);
+    await openStudioEdited(app);
     await expect(app.getByRole("alert")).toContainText("Could not load the output formats");
     await downloadButton(app).click();
     await expect(downloadDialog(app)).toBeVisible();
@@ -193,7 +193,7 @@ test.describe("slow encode", () => {
 
   test("the dialog locks at once and shows a spinner only after a delay", async ({ app, api }) => {
     await clearStoredFormat(app);
-    await openStudio(app);
+    await openStudioEdited(app);
     await downloadButton(app).click();
     const dlg = downloadDialog(app);
     await openDialogRow(dlg, "Format");
@@ -227,7 +227,7 @@ test.describe("dialog width", () => {
     app,
   }) => {
     await clearStoredFormat(app);
-    await openStudio(app);
+    await openStudioEdited(app);
     const widthOf = async (dlg: ReturnType<typeof downloadDialog>) => {
       // Past the opening scale-in.
       await expect.poll(() => dlg.evaluate((e) => getComputedStyle(e).transform)).toBe("none");
@@ -258,7 +258,7 @@ test("Format, Files and Included start folded and show their current values", as
   api,
 }) => {
   await clearStoredFormat(app);
-  await openStudio(app);
+  await openStudioEdited(app);
   await app.getByRole("button", { name: "Save to Library" }).click();
   const dlg = saveDialog(app);
   const formatRow = dlg.getByRole("button", { name: /^Format/ });
@@ -288,7 +288,7 @@ test.describe("short window", () => {
     app,
   }) => {
     await clearStoredFormat(app);
-    await openStudio(app);
+    await openStudioEdited(app);
     await openFromCreate(app, "Split at pauses");
     await app.getByRole("button", { name: "Save to Library" }).click();
     const dlg = app.getByRole("dialog", { name: "Save pieces to library" });
@@ -316,7 +316,7 @@ test("the value matching the source is one option, preselected and named as the 
   app,
 }) => {
   await clearStoredFormat(app);
-  await openStudio(app);
+  await openStudioEdited(app);
   await downloadButton(app).click();
   const dlg = downloadDialog(app);
   await openDialogRow(dlg, "Format");

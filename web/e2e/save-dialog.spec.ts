@@ -8,7 +8,7 @@ import {
   holdKey,
   keydownPrevented,
   makeWav,
-  openStudio,
+  openStudioEdited,
   saveCalls,
   saveDialog,
   studioShell,
@@ -21,7 +21,7 @@ const replaceBox = (page: Page) => saveDialog(page).getByRole("checkbox");
 const dialogAlert = (page: Page) => saveDialog(page).getByRole("alert");
 
 async function openDialog(page: Page): Promise<void> {
-  await openStudio(page);
+  await openStudioEdited(page);
   await saveButton(page).click();
   await expect(saveDialog(page)).toBeVisible();
 }
@@ -118,7 +118,7 @@ test("D2 focus that is outside the dialog is pulled back in by Tab and Shift+Tab
 });
 
 test("D3 Escape closes only the dialog and returns focus to the opener", async ({ app }) => {
-  await openStudio(app);
+  await openStudioEdited(app);
   await saveButton(app).click();
   await expect(filename(app)).toBeFocused();
   await app.keyboard.press("Escape");
@@ -161,7 +161,7 @@ test("D5 holding Enter on the Save to Library button opens the dialog without al
   app,
   api,
 }) => {
-  await openStudio(app);
+  await openStudioEdited(app);
   await saveButton(app).focus();
   await holdKey(app, "Enter", 8);
   await expect(saveDialog(app)).toBeVisible();

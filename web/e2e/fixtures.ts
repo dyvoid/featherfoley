@@ -525,6 +525,13 @@ export async function addModule(page: Page, label: string): Promise<void> {
   await expect(moduleCard(page, label)).toBeVisible();
 }
 
+/** Open the Studio and make an edit, so Save to Library (disabled on an untouched sound) is available. */
+export async function openStudioEdited(page: Page): Promise<void> {
+  await openStudio(page);
+  await addModule(page, "Gain");
+  await expect(page.getByRole("button", { name: "Save to Library" })).toBeEnabled();
+}
+
 /** A module's card in the chain row, by its label. */
 export function moduleCard(page: Page, label: string): Locator {
   return studioShell(page).getByRole("region", { name: label, exact: true });

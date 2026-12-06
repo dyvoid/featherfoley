@@ -1100,3 +1100,12 @@ test.describe("Studio errors", () => {
     await expect(toast).toHaveCount(0);
   });
 });
+
+test("Save to Library is disabled until the sound is edited", async ({ app }) => {
+  await openStudio(app);
+  const save = app.getByRole("button", { name: "Save to Library" });
+  await expect(save).toBeDisabled();
+  await expect(app.getByRole("button", { name: "Download", exact: true })).toBeEnabled();
+  await addModule(app, "Gain");
+  await expect(save).toBeEnabled();
+});

@@ -2643,6 +2643,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     editedDoc !== EMPTY_CHAIN ||
     loopTouched ||
     variations.length > 0;
+  /** Save to Library only has something to write once the sound differs from its source. */
+  const saveHasEdits = dirty || page === "split";
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   // A layout effect: the app knows about the edit before the next key or click is handled,
@@ -2697,7 +2699,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         if (saveDlg || !processedChannels || e.repeat) {
           return;
         }
-        openOutputDialog(canSaveToLibrary ? "save" : "download");
+        openOutputDialog(canSaveToLibrary && saveHasEdits ? "save" : "download");
       };
       if (
         (tag === "input" && !nonTextInput) ||
@@ -3130,10 +3132,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
         {canSaveToLibrary && (
           <button
             type="button"
-            disabled={!ready || outputBusy}
+            disabled={!ready || outputBusy || !saveHasEdits}
             onClick={() => openOutputDialog("save")}
             className="ds-btn ds-btn-secondary"
-            title="Save into a library folder and index it immediately (Ctrl+S)"
+            title={
+              saveHasEdits
+                ? "Save into a library folder and index it immediately (Ctrl+S)"
+                : "Nothing to save yet: edit the sound first (Download still works)"
+            }
           >
             <Save size={14} />
             {live && (savingToLibrary || savingBatch) ? "Saving…" : "Save to Library"}

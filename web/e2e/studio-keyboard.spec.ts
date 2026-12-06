@@ -12,6 +12,7 @@ import {
   moduleCard,
   openPage,
   openStudio,
+  openStudioEdited,
   row,
   saveCalls,
   saveDialog,
@@ -369,7 +370,7 @@ test.describe("Studio, nothing focused", () => {
 
 test.describe("Studio, save chord (S5)", () => {
   test("S5 Ctrl+S and Cmd+S open the save dialog for a library file", async ({ app }) => {
-    await openStudio(app);
+    await openStudioEdited(app);
     await app.keyboard.press("Control+s");
     await expect(saveDialog(app)).toBeVisible();
     await app.keyboard.press("Escape");
@@ -382,7 +383,7 @@ test.describe("Studio, save chord (S5)", () => {
     app,
     api,
   }) => {
-    await openStudio(app);
+    await openStudioEdited(app);
     expect(await keydownPrevented(app, { key: "s", code: "KeyS", ctrlKey: true })).toBe(true);
     await expect(saveDialog(app)).toHaveCount(1);
     // Auto-repeat while the dialog is open: still blocked, no second dialog, no save.
@@ -439,7 +440,7 @@ test.describe("Studio, save chord (S5)", () => {
   });
 
   test("S5 the chord is matched on the typed key, not the physical key", async ({ app }) => {
-    await openStudio(app);
+    await openStudioEdited(app);
     // Another layout: the typed "o" sits on the physical S position -> not a save.
     expect(await keydownPrevented(app, { key: "o", code: "KeyS", ctrlKey: true })).toBe(false);
     await expect(saveDialog(app)).toHaveCount(0);
@@ -460,6 +461,7 @@ test.describe("Studio, save chord (S5)", () => {
   test("S5 a local file Ctrl+S opens Save with no folder chosen yet", async ({ app, api }) => {
     await dropFile(app, "Edit in Studio", "local.wav");
     await expect(studioShell(app)).toBeVisible();
+    await addModule(app, "Gain");
     await expect(app.locator(".sfx-editor-filename")).toHaveText("local.wav");
     await app.keyboard.press("Control+s");
     await expect(saveDialog(app)).toBeVisible();
@@ -601,6 +603,7 @@ test.describe("Studio, focused controls", () => {
   });
 
   test("S8 on a focused slider Space, C and Ctrl/Cmd+S still work", async ({ app }) => {
+    await addModule(app, "Gain");
     const gain = outputGain(app);
     await gain.focus();
     const before = await gain.inputValue();
@@ -697,6 +700,7 @@ test.describe("Studio, focused controls", () => {
   test("S10 typing in the dialog's filename field never switches module or fires shortcuts", async ({
     app,
   }) => {
+    await addModule(app, "Gain");
     await countLoopSearches(app);
     await app.keyboard.press("Control+s");
     const name = saveDialog(app).getByLabel("Filename");
