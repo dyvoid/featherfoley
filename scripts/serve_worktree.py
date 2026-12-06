@@ -35,7 +35,9 @@ def _run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
     exe = shutil.which(cmd[0])
     if exe is None:
         sys.exit(f"'{cmd[0]}' was not found on PATH.")
-    subprocess.run([exe, *cmd[1:]], cwd=cwd, env=env, check=True)
+    # The caller's activated venv (if any) is not the worktree's: uv would warn about the mismatch.
+    clean = {k: v for k, v in (env or os.environ).items() if k != "VIRTUAL_ENV"}
+    subprocess.run([exe, *cmd[1:]], cwd=cwd, env=clean, check=True)
 
 
 def _git(args: list[str], cwd: Path) -> str:
@@ -124,6 +126,7 @@ def main() -> None:
         "--remove", action="store_true", help="Delete the test worktree (drops its caches)."
     )
     args = ap.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
 
     if not args.branch and not args.remove:
         ap.error("a branch is required")
