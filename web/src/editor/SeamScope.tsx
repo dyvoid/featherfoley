@@ -166,9 +166,9 @@ export const SeamScope: React.FC<SeamScopeProps> = ({
 };
 
 interface VariationWaveCardCanvasProps {
-  peaks: Float32Array;
-  pitchCurve: Float32Array;
-  volumeCurve: Float32Array;
+  peaks: ArrayLike<number>;
+  pitchCurve: ArrayLike<number>;
+  volumeCurve: ArrayLike<number>;
   isActive: boolean;
   playheadRatio?: number | null;
 }

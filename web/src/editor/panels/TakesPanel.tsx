@@ -1,16 +1,26 @@
 import React from "react";
 import { Dices, Play, Replace, Square } from "lucide-react";
-import { GeneratedVariation } from "../audio/variations";
+import { FxTake } from "../audio/fxClient";
 import { VariationWaveCardCanvas } from "../SeamScope";
+
+/** A take on the Variations page. */
+export interface GeneratedVariation extends FxTake {
+  id: string;
+  /** Included in Save and Download (every new take starts selected). */
+  selected: boolean;
+}
 
 interface TakesPanelProps {
   variations: GeneratedVariation[];
   activeVarIdx: number;
   playingVarIdx: number | null;
   varPlayRatio: number | null;
-  takeCount: number;
+  /** Null until the default settings have loaded. */
+  takeCount: number | null;
   setTakeCount: (n: number) => void;
   canGenerate: boolean;
+  /** The backend is making takes: the whole batch, or the index of a re-rolled take. */
+  generating: "all" | number | null;
   /** The edit changed after these takes were generated. */
   stale: boolean;
   onGenerate: () => void;
@@ -48,20 +58,26 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
             min={1}
             max={12}
             step={1}
-            value={p.takeCount}
+            value={p.takeCount ?? ""}
+            disabled={p.takeCount === null}
             onChange={(e) => p.setTakeCount(Math.max(1, Math.min(12, Number(e.target.value) || 6)))}
             className="sfx-num-input ds-tnum"
             style={{ width: 56 }}
           />
           <button
             type="button"
-            disabled={!p.canGenerate}
+            disabled={!p.canGenerate || p.generating !== null}
+            aria-busy={p.generating === "all" || undefined}
             onClick={p.onGenerate}
             className="ds-btn ds-btn-primary ds-btn-sm"
             title="Generate the takes (G)"
           >
-            <Dices size={13} />
-            Generate
+            {p.generating === "all" ? (
+              <span className="ds-spinner sfx-btn-spinner" aria-hidden="true" />
+            ) : (
+              <Dices size={13} />
+            )}
+            {p.generating === "all" ? "Generating…" : "Generate"}
           </button>
         </div>
       </div>
@@ -69,7 +85,12 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
       {p.stale && (
         <div className="sfx-takes-stale" role="status">
           <span>The edit changed after these takes were made.</span>
-          <button type="button" onClick={p.onGenerate} className="ds-btn ds-btn-secondary ds-btn-sm">
+          <button
+            type="button"
+            disabled={p.generating !== null}
+            onClick={p.onGenerate}
+            className="ds-btn ds-btn-secondary ds-btn-sm"
+          >
             Regenerate
           </button>
         </div>
@@ -116,7 +137,7 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
                     <span className="sfx-var-take-title">Take {idx + 1}</span>
                   </label>
                   <span className="sfx-var-take-meta ds-tnum">
-                    {v.durationS.toFixed(2)} s · {signedSt(v.meanSemitones)} st
+                    {v.durationS.toFixed(2)} s · {signedSt(v.semitones)} st
                   </span>
                   <div className="sfx-var-take-actions">
                     <button
@@ -130,7 +151,8 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
                     </button>
                     <button
                       type="button"
-                      disabled={p.stale}
+                      disabled={p.stale || p.generating !== null}
+                      aria-busy={p.generating === idx || undefined}
                       onClick={() => p.onReroll(idx)}
                       className="sfx-var-mini-btn"
                       title={
@@ -140,7 +162,11 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
                       }
                       aria-label={`Re-roll take ${idx + 1}`}
                     >
-                      <Dices size={12} />
+                      {p.generating === idx ? (
+                        <span className="ds-spinner sfx-btn-spinner" aria-hidden="true" />
+                      ) : (
+                        <Dices size={12} />
+                      )}
                     </button>
                     <button
                       type="button"

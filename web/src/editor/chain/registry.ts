@@ -3,6 +3,8 @@
  * label and a JSON schema of its parameters. Generated cards build their controls from it.
  */
 
+import type { VariationSpec } from "../audio/fxClient";
+
 export interface ParamSchema {
   type?: "number" | "integer" | "boolean" | "string" | "object";
   title?: string;
@@ -54,6 +56,8 @@ export interface Registry {
   modules: ModuleDef[];
   /** The module picker's categories in display order. */
   categories: string[];
+  /** The Variations page's default settings. */
+  variation_defaults: VariationSpec;
 }
 
 let pending: Promise<Registry> | null = null;

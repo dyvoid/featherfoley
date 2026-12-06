@@ -41,6 +41,70 @@ export interface FxRender {
   storedAs: StoredAs;
 }
 
+/** How the takes of a Variations batch differ (backend/fx/variation_spec.py). */
+export interface VariationSpec {
+  mode: "foley" | "melodic";
+  count: number;
+  pitch_shift: number;
+  drift_amount: number;
+  volume_amount: number;
+  control_points: number;
+  link_pitch_and_volume: boolean;
+  tone_spread: number;
+  protect_start_pct: number;
+  protect_end_pct: number;
+  length_spread_pct: number;
+  preserve_formants: boolean;
+  attack_snap: number;
+}
+
+export interface VariationsRequest {
+  /** The chain whose output the takes are made from (the edit page's render). */
+  chain: FxChainSpec;
+  spec: VariationSpec;
+  /** The batch seed; the backend picks one when omitted. */
+  seed?: number;
+  /** Only these takes of the batch (a re-roll). */
+  indices?: number[];
+  /** Names are `<base_name>_var_01` and on. */
+  baseName: string;
+}
+
+/** One take, as the backend made it. */
+export interface FxTake {
+  index: number;
+  name: string;
+  /** The take's own seed (the batch seed and index make it). */
+  seed: number;
+  channels: Float32Array[];
+  sampleRate: number;
+  durationS: number;
+  /** Overall pitch shift in semitones. */
+  semitones: number;
+  /** Drift and volume curves in [-1, 1], and the first channel's peak envelope in [0, 1]. */
+  pitchCurve: number[];
+  volumeCurve: number[];
+  peaks: number[];
+}
+
+export interface FxVariations {
+  seed: number;
+  takes: FxTake[];
+}
+
+interface TakeJson {
+  index: number;
+  name: string;
+  seed: number;
+  channels: number;
+  frames: number;
+  scale: number;
+  semitones: number;
+  pitch_curve: number[];
+  volume_curve: number[];
+  peaks: number[];
+}
+
 export type FxSourceRef =
   | { kind: "library"; fileId: string }
   | { kind: "file"; file: File }
@@ -114,6 +178,41 @@ export function decodePlanar(
     out.push(ch);
   }
   return out;
+}
+
+/**
+ * A variations body: a little-endian uint32 byte length, that many bytes of JSON, then each
+ * take's planar audio in the JSON's order.
+ */
+export function decodeVariations(buf: ArrayBuffer): FxVariations {
+  const n = new DataView(buf).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as {
+    seed: number;
+    sample_rate: number;
+    format: FxFormat;
+    takes: TakeJson[];
+  };
+  let pos = 4 + n;
+  const bytes = head.format === "f32" ? 4 : 2;
+  const takes = head.takes.map((t): FxTake => {
+    const size = t.channels * t.frames * bytes;
+    // Copied out so each take is aligned for its typed arrays and owns its memory.
+    const part = buf.slice(pos, pos + size);
+    pos += size;
+    return {
+      index: t.index,
+      name: t.name,
+      seed: t.seed,
+      channels: decodePlanar(part, t.channels, t.frames, head.format, t.scale),
+      sampleRate: head.sample_rate,
+      durationS: t.frames / Math.max(1, head.sample_rate),
+      semitones: t.semitones,
+      pitchCurve: t.pitch_curve,
+      volumeCurve: t.volume_curve,
+      peaks: t.peaks,
+    };
+  });
+  return { seed: head.seed, takes };
 }
 
 export class FxSession {
@@ -233,6 +332,36 @@ export class FxSession {
       }
       const j = (await res.json()) as { start_frame: number; end_frame: number; frames: number };
       return { start: j.start_frame, end: j.end_frame, frames: j.frames };
+    }
+  }
+
+  /** Round-robin takes of `req.chain`'s output, made by the backend (backend/fx/variations.py). */
+  async variations(req: VariationsRequest, signal?: AbortSignal): Promise<FxVariations> {
+    for (let attempt = 0; ; attempt++) {
+      const src = await this.register(signal);
+      const res = await fetch(`/api/fx/variations?format=${this.format}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_id: src.source_id,
+          chain: req.chain,
+          spec: req.spec,
+          seed: req.seed ?? null,
+          indices: req.indices ?? null,
+          base_name: req.baseName,
+        }),
+        signal,
+      });
+      if (res.status === 404 && attempt === 0) {
+        // The backend dropped the source (cache budget, restart): register it again.
+        this.registering = null;
+        this.sourceId = null;
+        continue;
+      }
+      if (!res.ok) {
+        throw await failure(res);
+      }
+      return decodeVariations(await res.arrayBuffer());
     }
   }
 

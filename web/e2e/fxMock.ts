@@ -1,17 +1,17 @@
 // Mock of the backend effects chain (/api/fx/*, ADR 0011) for the e2e suite.
 //
 // The real modules are tested in tests/test_fx.py; this renders close enough for the UI
-// tests: exact gain, normalize, reverse, DC and fades, the app's own biquads for the EQ, the
+// tests: exact gain, normalize, reverse, DC and fades, the browser's EQ filter design applied here, the
 // soft clip curve without oversampling, and Pitch as a pass-through. Bodies are float32 (the
 // page runs on localhost).
 import type { Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { DEFAULT_EQ_SPEC, eqStages, type EqSpec } from "../src/editor/audio/eq";
 
 // The real registry, kept current by tests/test_fx.py (uv run python -m featherfoley.fx.snapshot).
 const registry: unknown = JSON.parse(
   readFileSync(new URL("./fxModules.json", import.meta.url), "utf-8")
 );
-import { applyEq, DEFAULT_EQ_SPEC, type EqSpec } from "../src/editor/audio/eq";
 
 interface Source {
   channels: Float32Array[];
@@ -75,6 +75,26 @@ function eqSpecOf(p: Record<string, unknown>): EqSpec {
   };
 }
 
+/** The EQ for the mock: the browser's filter design, applied here (test code only). */
+function applyEqMock(chs: Float32Array[], sr: number, spec: EqSpec): Float32Array[] {
+  const stages = eqStages(spec, sr);
+  return chs.map((ch) => {
+    const out = new Float32Array(ch);
+    for (const { b0, b1, b2, a1, a2 } of stages) {
+      let z1 = 0;
+      let z2 = 0;
+      for (let i = 0; i < out.length; i++) {
+        const x = out[i];
+        const y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        out[i] = y;
+      }
+    }
+    return out;
+  });
+}
+
 function fadeGain(curve: string, t: number, fadeIn: boolean): number {
   const u = fadeIn ? t : 1 - t;
   if (curve === "linear") return u;
@@ -125,7 +145,7 @@ function renderModule(
       return out;
     }
     case "eq":
-      return applyEq(chs, sr, eqSpecOf(p));
+      return applyEqMock(chs, sr, eqSpecOf(p));
     case "pitch":
       // Not shifted: the real module is tested in tests/test_fx.py; the length is kept, as there.
       return chs.map((ch) => ch.slice());
@@ -167,9 +187,52 @@ function renderModule(
   }
 }
 
+interface ChainJson {
+  region?: [number, number] | null;
+  modules?: ModuleSpec[];
+  output_gain_db?: number;
+  stop_after?: string | null;
+}
+
+function renderChain(
+  src: Source,
+  chain: ChainJson
+): { chs: Float32Array[]; info: Record<string, Record<string, number>> } {
+  const [r0, r1] = chain.region ?? [0, src.channels[0]?.length ?? 0];
+  let chs = src.channels.map((ch) => ch.slice(r0, r1));
+  const info: Record<string, Record<string, number>> = {};
+  const stopAfter = chain.stop_after ?? null;
+  for (const m of chain.modules ?? []) {
+    if (m.enabled === false) {
+      if (m.id === stopAfter) break;
+      continue;
+    }
+    const inPeak = peakOf(chs);
+    chs = renderModule(chs, src.sampleRate, m, info);
+    info[m.id] = { in_peak: inPeak, out_peak: peakOf(chs), ...info[m.id] };
+    if (m.id === stopAfter) break;
+  }
+  const out = stopAfter === null ? chain.output_gain_db ?? 0 : 0;
+  if (out !== 0) chs = scaled(chs, Math.pow(10, out / 20));
+  return { chs, info };
+}
+
+function planar(chs: Float32Array[]): Float32Array {
+  const frames = chs[0]?.length ?? 0;
+  const out = new Float32Array(frames * chs.length);
+  chs.forEach((ch, c) => out.set(ch, c * frames));
+  return out;
+}
+
 export class FxMock {
   readonly sources = new Map<string, Source>();
+  /** Every /api/fx/variations request: its seed, indices and take count. */
+  readonly variationsCalls: { seed: number | null; indices: number[] | null; count: number }[] =
+    [];
+  /** How long a variations request takes, to see the busy state. */
+  variationsDelayMs = 0;
   private nextId = 1;
+  private nextSeed = 1000;
 
   constructor(
     private readonly libraryAudio: () => Buffer,
@@ -254,39 +317,14 @@ export class FxMock {
       return true;
     }
     if (p === "/api/fx/render") {
-      const body = JSON.parse(req.postData() ?? "{}") as {
-        source_id: string;
-        chain: {
-          region?: [number, number] | null;
-          modules?: ModuleSpec[];
-          output_gain_db?: number;
-          stop_after?: string | null;
-        };
-      };
+      const body = JSON.parse(req.postData() ?? "{}") as { source_id: string; chain: ChainJson };
       const src = this.sources.get(body.source_id);
       if (!src) {
         await json({ detail: "source not found" }, 404);
         return true;
       }
-      const [r0, r1] = body.chain.region ?? [0, src.channels[0]?.length ?? 0];
-      let chs = src.channels.map((ch) => ch.slice(r0, r1));
-      const info: Record<string, Record<string, number>> = {};
-      const stopAfter = body.chain.stop_after ?? null;
-      for (const m of body.chain.modules ?? []) {
-        if (m.enabled === false) {
-          if (m.id === stopAfter) break;
-          continue;
-        }
-        const inPeak = peakOf(chs);
-        chs = renderModule(chs, src.sampleRate, m, info);
-        info[m.id] = { in_peak: inPeak, out_peak: peakOf(chs), ...info[m.id] };
-        if (m.id === stopAfter) break;
-      }
-      const out = stopAfter === null ? body.chain.output_gain_db ?? 0 : 0;
-      if (out !== 0) chs = scaled(chs, Math.pow(10, out / 20));
+      const { chs, info } = renderChain(src, body.chain);
       const frames = chs[0]?.length ?? 0;
-      const planar = new Float32Array(frames * chs.length);
-      chs.forEach((ch, c) => planar.set(ch, c * frames));
       await route.fulfill({
         status: 200,
         headers: {
@@ -300,7 +338,72 @@ export class FxMock {
           "X-Fx-Rendered-Modules": String(body.chain.modules?.length ?? 0),
           "X-Fx-Info": JSON.stringify(info),
         },
-        body: Buffer.from(planar.buffer),
+        body: Buffer.from(planar(chs).buffer),
+      });
+      return true;
+    }
+    if (p === "/api/fx/variations") {
+      // Takes are copies of the chain's output at slightly different gains: the generator itself
+      // is tested in tests/test_variations.py. The body follows backend/fx/routes.py.
+      const body = JSON.parse(req.postData() ?? "{}") as {
+        source_id: string;
+        chain: ChainJson;
+        spec: { count: number };
+        seed: number | null;
+        indices: number[] | null;
+        base_name: string;
+      };
+      const src = this.sources.get(body.source_id);
+      if (!src) {
+        await json({ detail: "source not found" }, 404);
+        return true;
+      }
+      if (this.variationsDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, this.variationsDelayMs));
+      }
+      const { chs } = renderChain(src, body.chain);
+      const seed = body.seed ?? this.nextSeed++;
+      const all = Array.from({ length: body.spec.count }, (_, i) => i);
+      const takes = (body.indices ?? all).map((i) => {
+        const audio = scaled(chs, 1 - 0.05 * i);
+        return {
+          audio,
+          json: {
+            index: i,
+            name: `${body.base_name}_var_${String(i + 1).padStart(2, "0")}`,
+            seed: seed + i,
+            channels: audio.length,
+            frames: audio[0]?.length ?? 0,
+            scale: 1,
+            semitones: 0.5 * (i - 2),
+            length_ratio: 1,
+            tone_db: [0, 0, 0],
+            pitch_curve: Array(64).fill(0),
+            volume_curve: Array(64).fill(0),
+            peaks: Array(64).fill(0.5),
+          },
+        };
+      });
+      this.variationsCalls.push({ seed: body.seed, indices: body.indices, count: body.spec.count });
+      const head = Buffer.from(
+        JSON.stringify({
+          seed,
+          sample_rate: src.sampleRate,
+          format: "f32",
+          takes: takes.map((t) => t.json),
+        }),
+        "utf-8"
+      );
+      const len = Buffer.alloc(4);
+      len.writeUInt32LE(head.length, 0);
+      await route.fulfill({
+        status: 200,
+        headers: { "Content-Type": "application/octet-stream" },
+        body: Buffer.concat([
+          len,
+          head,
+          ...takes.map((t) => Buffer.from(planar(t.audio).buffer)),
+        ]),
       });
       return true;
     }

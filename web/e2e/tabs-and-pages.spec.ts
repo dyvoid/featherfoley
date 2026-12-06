@@ -241,6 +241,30 @@ test.describe("Studio pages", () => {
     expect(saveCalls(api).every((c) => c.includes("loop=false"))).toBe(true);
   });
 
+  test("P3 the backend makes the takes; Generate is busy until they arrive", async ({
+    app,
+    api,
+  }) => {
+    api.fx.variationsDelayMs = 600;
+    await openStudio(app);
+    await openPage(app, "variations");
+    const generate = app.getByRole("button", { name: /^Generat/ });
+    await generate.click();
+    await expect(generate).toHaveText("Generating…");
+    await expect(generate).toBeDisabled();
+    await app.keyboard.press("g"); // ignored while a batch is being made
+    await expect(takeCards(app)).toHaveCount(6);
+    await expect(generate).toHaveText("Generate");
+    expect(api.fx.variationsCalls).toEqual([{ seed: null, indices: null, count: 6 }]);
+
+    // A re-roll asks for that one take of a batch the same size, under a new seed.
+    await app.getByRole("button", { name: "Re-roll take 3" }).click();
+    await expect(app.getByRole("button", { name: "Re-roll take 1" })).toBeDisabled();
+    await expect(app.getByRole("button", { name: "Re-roll take 1" })).toBeEnabled();
+    expect(api.fx.variationsCalls[1]).toEqual({ seed: null, indices: [2], count: 6 });
+    await expect(takeCards(app)).toHaveCount(6);
+  });
+
   test("P4 changing the edit after generating marks the takes stale", async ({ app }) => {
     await openStudio(app);
     await openPage(app, "variations");

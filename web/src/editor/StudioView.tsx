@@ -46,6 +46,7 @@ import {
   FxSession,
   FxSourceRef,
   FxSuperseded,
+  VariationSpec,
 } from "./audio/fxClient";
 import { measureSignalStats, SignalStats } from "./audio/levels";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
@@ -87,13 +88,6 @@ import {
 import { LoopCandidate, monoMix } from "./audio/search";
 import { deltaOf, reversedCopy } from "./audio/delta";
 import { StudioTransport, SWAP_CROSSFADE_S } from "./audio/transport";
-import {
-  DEFAULT_VARIATION_SPEC,
-  GeneratedVariation,
-  generateVariationBatch,
-  synthesizeVariation,
-  VariationSpec,
-} from "./audio/variations";
 import {
   describeSpec,
   downloadBlob,
@@ -138,6 +132,7 @@ import { SplitPanels } from "./panels/SplitPanels";
 import { TakesPanel } from "./panels/TakesPanel";
 import { EqCardHead, ToneEqPanels } from "./panels/ToneEqPanels";
 import { VariationControls } from "./panels/VariationControls";
+import { GeneratedVariation } from "./panels/TakesPanel";
 import {
   DerivedSource,
   originHit,
@@ -314,6 +309,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
         if (live) {
           setModuleDefs(reg.modules);
           setModuleCategories(reg.categories);
+          setVarDefaults(reg.variation_defaults);
+          setVarSpec((s) => s ?? reg.variation_defaults);
         }
       })
       .catch((err: unknown) => {
@@ -327,7 +324,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, []);
 
   // Variations page state
-  const [varSpec, setVarSpec] = useState<VariationSpec>(DEFAULT_VARIATION_SPEC);
+  /** The backend's default settings; null until the registry has loaded. */
+  const [varDefaults, setVarDefaults] = useState<VariationSpec | null>(null);
+  const [varSpec, setVarSpec] = useState<VariationSpec | null>(null);
+  /** Takes being made by the backend: the whole batch, or the index of a re-rolled take. */
+  const [generating, setGenerating] = useState<"all" | number | null>(null);
   const [variations, setVariations] = useState<GeneratedVariation[]>([]);
   /** The edited sound the current takes were generated from. */
   const [takesBasis, setTakesBasis] = useState<Float32Array[] | null>(null);
@@ -375,6 +376,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   >(null);
   /** The source region `processedChannels` was rendered from, and what its modules reported. */
   const [processedRegion, setProcessedRegion] = useState<[number, number] | null>(null);
+  /** The chain `processedChannels` is the output of: Variations asks the backend for takes of it. */
+  const processedChainRef = useRef<FxChainSpec | null>(null);
   /** What each module reported in the last render (levels, clip threshold, stereo), by id. */
   const [renderInfo, setRenderInfo] = useState<Record<string, FxModuleInfo>>({});
   /**
@@ -756,6 +759,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       seq: number,
       channels: Float32Array[],
       region: [number, number],
+      chain: FxChainSpec,
       done: ChainDoc,
       info: Record<string, FxModuleInfo>
     ) => {
@@ -775,6 +779,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         trimEndMs: done.trim.endMs,
         reversed,
       };
+      processedChainRef.current = chain;
       setProcessedChannels(channels);
       setProcessedRegion(region);
       setRenderInfo(info);
@@ -850,7 +855,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const region = job.chain.region ?? [0, frames];
     session
       .render(job.chain, jobs.controller.signal)
-      .then((r) => applyRender(job.seq, r.channels, region, job.doc, r.info))
+      .then((r) => applyRender(job.seq, r.channels, region, job.chain, job.doc, r.info))
       .catch((err) => {
         if (jobs.controller.signal.aborted || err instanceof FxSuperseded) {
           return;
@@ -883,7 +888,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         renderSpec.region === null
           ? sourceChannels.slice()
           : sourceChannels.map((ch) => ch.slice(region[0], region[1]));
-      applyRender(seq, chs, region, renderDoc, {});
+      applyRender(seq, chs, region, renderSpec, renderDoc, {});
       return;
     }
     jobs.next = { seq, chain: renderSpec, doc: renderDoc };
@@ -2504,9 +2509,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       playVariationOnce(v, idx);
       setStatusMsg(
         `Auditioning ${v.name} (${
-          v.meanSemitones >= 0
-            ? `+${v.meanSemitones.toFixed(1)}`
-            : v.meanSemitones.toFixed(1)
+          v.semitones >= 0 ? `+${v.semitones.toFixed(1)}` : v.semitones.toFixed(1)
         } st · ${v.durationS.toFixed(2)}s)`
       );
     },
@@ -2514,49 +2517,73 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
 
   const handleGenerateVariations = useCallback(() => {
-    if (!processedChannels || processedChannels.length === 0) {
+    const session = fxRef.current;
+    const chain = processedChainRef.current;
+    const basis = processedChannels;
+    if (!session || !chain || !basis || basis.length === 0 || !varSpec || generating !== null) {
       return;
     }
-    const batch = generateVariationBatch(
-      processedChannels,
-      sampleRate,
-      varSpec,
-      baseName
-    );
-    setVariations(batch);
-    setTakesBasis(processedChannels);
-    if (batch.length > 0) {
-      auditionVariation(batch[0], 0);
-      // On a short window the page scrolls: bring the new takes into view.
-      window.requestAnimationFrame(() =>
-        takesGridRef.current?.scrollIntoView({ block: "nearest" })
-      );
-    }
-    setStatusMsg(
-      `Generated ${batch.length} ${varSpec.mode} round-robin variations`
-    );
-  }, [processedChannels, sampleRate, varSpec, baseName, auditionVariation]);
+    const signal = renderJobs.current.controller.signal;
+    setGenerating("all");
+    session
+      .variations({ chain, spec: varSpec, baseName }, signal)
+      .then(({ takes }) => {
+        const batch = takes.map((t) => ({ ...t, id: `${t.seed}-${t.index}`, selected: true }));
+        setVariations(batch);
+        // The edit these takes were made from: when it changes, they are marked stale.
+        setTakesBasis(basis);
+        if (batch.length > 0) {
+          auditionVariation(batch[0], 0);
+          // On a short window the page scrolls: bring the new takes into view.
+          window.requestAnimationFrame(() =>
+            takesGridRef.current?.scrollIntoView({ block: "nearest" })
+          );
+        }
+        setStatusMsg(`Generated ${batch.length} ${varSpec.mode} round-robin variations`);
+      })
+      .catch((err: unknown) => {
+        if (!signal.aborted) {
+          reportError(`Generating takes failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      })
+      .finally(() => setGenerating(null));
+  }, [processedChannels, varSpec, generating, baseName, auditionVariation, reportError]);
 
   const handleRerollSingleVariation = useCallback(
     (idx: number) => {
-      if (!processedChannels || processedChannels.length === 0) {
+      const session = fxRef.current;
+      const chain = processedChainRef.current;
+      if (!session || !chain || !varSpec || generating !== null) {
         return;
       }
-      const fresh = synthesizeVariation(
-        processedChannels,
-        sampleRate,
-        varSpec,
-        idx,
-        baseName
-      );
-      setVariations((prev) =>
-        prev.map((item, i) =>
-          i === idx ? { ...fresh, selected: item.selected } : item
+      const signal = renderJobs.current.controller.signal;
+      setGenerating(idx);
+      // The same index of a batch of the same size under a new seed: one of that batch's pitch
+      // slots, picked by the new seed.
+      session
+        .variations(
+          { chain, spec: { ...varSpec, count: variations.length }, indices: [idx], baseName },
+          signal
         )
-      );
-      auditionVariation(fresh, idx);
+        .then(({ takes }) => {
+          const fresh = takes[0];
+          if (!fresh) {
+            return;
+          }
+          const take = { ...fresh, id: `${fresh.seed}-${fresh.index}`, selected: true };
+          setVariations((prev) =>
+            prev.map((item, i) => (i === idx ? { ...take, selected: item.selected } : item))
+          );
+          auditionVariation(take, idx);
+        })
+        .catch((err: unknown) => {
+          if (!signal.aborted) {
+            reportError(`Re-rolling the take failed: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        })
+        .finally(() => setGenerating(null));
     },
-    [processedChannels, sampleRate, varSpec, baseName, auditionVariation]
+    [varSpec, generating, variations.length, baseName, auditionVariation, reportError]
   );
 
   const toggleTakeSelected = useCallback((idx: number) => {
@@ -4060,22 +4087,25 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           </div>
                         </div>
                       </section>
-                      <VariationControls
-                        varSpec={varSpec}
-                        setVarSpec={setVarSpec}
-                        onReset={() =>
-                          setVarSpec((s) => ({ ...DEFAULT_VARIATION_SPEC, count: s.count }))
-                        }
-                      />
+                      {varSpec && varDefaults && (
+                        <VariationControls
+                          varSpec={varSpec}
+                          onChange={(patch) => setVarSpec((s) => (s ? { ...s, ...patch } : s))}
+                          onReset={() =>
+                            setVarSpec((s) => ({ ...varDefaults, count: s?.count ?? varDefaults.count }))
+                          }
+                        />
+                      )}
                     </div>
                     <TakesPanel
                       variations={variations}
                       activeVarIdx={activeVarIdx}
                       playingVarIdx={playingVarIdx}
                       varPlayRatio={varPlayRatio}
-                      takeCount={varSpec.count}
-                      setTakeCount={(n) => setVarSpec((s) => ({ ...s, count: n }))}
-                      canGenerate={Boolean(processedChannels)}
+                      takeCount={varSpec?.count ?? null}
+                      setTakeCount={(n) => setVarSpec((s) => (s ? { ...s, count: n } : s))}
+                      canGenerate={Boolean(processedChannels && varSpec)}
+                      generating={generating}
                       stale={variations.length > 0 && takesBasis !== processedChannels}
                       onGenerate={handleGenerateVariations}
                       onAudition={auditionVariation}

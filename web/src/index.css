@@ -1774,7 +1774,8 @@ body.sfx-resizing-x {
 }
 
 /* Busy spinner inside a small button, in the button's text color. */
-.ds-btn .sfx-btn-spinner {
+.ds-btn .sfx-btn-spinner,
+.sfx-var-mini-btn .sfx-btn-spinner {
   width: 12px;
   height: 12px;
   border-width: 2px;

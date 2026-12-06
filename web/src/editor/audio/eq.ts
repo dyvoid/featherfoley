@@ -1,7 +1,7 @@
 /**
  * The 5-band EQ in the browser: its settings, their limits, and the filter design. The Studio's
  * EQ module renders on the backend (backend/fx, ADR 0011); this is what the browser still needs:
- * response curves for the EQ graph, and the tone filter Variations applies per take. The
+ * response curves for the EQ graph, a core live indicator (ADR 0029). It never filters audio. The
  * coefficients must stay the same as backend/fx/dsp.py, which draws the same curves.
  */
 
@@ -112,7 +112,7 @@ export function zeroEqBand(spec: EqSpec, id: EqBandId): EqSpec {
   return { ...spec, [id]: { ...spec[id], gainDb: 0 } };
 }
 
-interface BiquadCoeffs {
+export interface BiquadCoeffs {
   b0: number;
   b1: number;
   b2: number;
@@ -207,19 +207,6 @@ function makePeaking(
   return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 };
 }
 
-function applyBiquadInPlace(buf: Float32Array, c: BiquadCoeffs): void {
-  const { b0, b1, b2, a1, a2 } = c;
-  let z1 = 0;
-  let z2 = 0;
-  for (let i = 0; i < buf.length; i++) {
-    const x = buf[i];
-    const y = b0 * x + z1;
-    z1 = b1 * x - a1 * y + z2;
-    z2 = b2 * x - a2 * y;
-    buf[i] = y;
-  }
-}
-
 function stagesResponseDb(
   stages: readonly BiquadCoeffs[],
   hz: number,
@@ -256,7 +243,7 @@ export function evaluateEqResponseDb(
   hz: number,
   sampleRate = 48000
 ): number {
-  return stagesResponseDb(buildEqStages(spec, sampleRate), hz, sampleRate);
+  return stagesResponseDb(eqStages(spec, sampleRate), hz, sampleRate);
 }
 
 /** The composite response at many frequencies, building the stages once. */
@@ -265,7 +252,7 @@ export function eqResponseCurveDb(
   freqsHz: ArrayLike<number>,
   sampleRate = 48000
 ): Float32Array {
-  const stages = buildEqStages(spec, sampleRate);
+  const stages = eqStages(spec, sampleRate);
   const out = new Float32Array(freqsHz.length);
   for (let i = 0; i < freqsHz.length; i++) {
     out[i] = stagesResponseDb(stages, freqsHz[i], sampleRate);
@@ -303,7 +290,7 @@ function toneStage(
  * Switched-off bands, and tone bands at 0 dB, add no stage, so the default
  * spec yields none and the source passes through untouched.
  */
-function buildEqStages(spec: EqSpec, sampleRate: number): BiquadCoeffs[] {
+export function eqStages(spec: EqSpec, sampleRate: number): BiquadCoeffs[] {
   const stages: BiquadCoeffs[] = [];
   if (!spec.on) {
     return stages;
@@ -342,24 +329,5 @@ export function eqBandResponseCurveDb(
 }
 
 export function isEqActive(eq: EqSpec): boolean {
-  return buildEqStages(eq, 48000).length > 0;
-}
-
-/**
- * Filter `channels` through the EQ; switched-off and flat bands add no stage, so a flat spec
- * returns copies of the input unchanged.
- */
-export function applyEq(
-  channels: readonly Float32Array[],
-  sampleRate: number,
-  spec: EqSpec
-): Float32Array[] {
-  const stages = buildEqStages(spec, sampleRate);
-  return channels.map((ch) => {
-    const out = new Float32Array(ch);
-    for (const stage of stages) {
-      applyBiquadInPlace(out, stage);
-    }
-    return out;
-  });
+  return eqStages(eq, 48000).length > 0;
 }

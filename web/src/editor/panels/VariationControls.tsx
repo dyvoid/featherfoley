@@ -1,11 +1,11 @@
 import React from "react";
 import { DsRange } from "../../components/DsRange";
-import { VariationSpec } from "../audio/variations";
+import { VariationSpec } from "../audio/fxClient";
 import { LabelWithTip } from "./LabelWithTip";
 
 interface VariationControlsProps {
   varSpec: VariationSpec;
-  setVarSpec: React.Dispatch<React.SetStateAction<VariationSpec>>;
+  onChange: (patch: Partial<VariationSpec>) => void;
   onReset: () => void;
 }
 
@@ -76,11 +76,13 @@ const SliderRow: React.FC<PercentRowProps> = ({
 /** Variations page: the two cards that shape how takes differ. */
 export const VariationControls: React.FC<VariationControlsProps> = ({
   varSpec,
-  setVarSpec,
+  onChange,
   onReset,
 }) => {
-  const set = <K extends keyof VariationSpec>(key: K) => (v: VariationSpec[K]) =>
-    setVarSpec((s) => ({ ...s, [key]: v }));
+  const set =
+    <K extends keyof VariationSpec>(key: K) =>
+    (v: VariationSpec[K]) =>
+      onChange({ [key]: v } as Partial<VariationSpec>);
   return (
     <>
       {/* Pitch, Drift & Volume */}
@@ -115,41 +117,41 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
           <SliderRow
             label="Pitch Shift"
             tip="Shifts the overall pitch of each take up or down (evenly spread across your takes so no two sound identical). Great for footsteps, impacts, and weapons."
-            value={varSpec.pitchShift}
+            value={varSpec.pitch_shift}
             max={100}
-            readout={`${varSpec.pitchShift}%`}
-            onChange={set("pitchShift")}
+            readout={`${varSpec.pitch_shift}%`}
+            onChange={set("pitch_shift")}
           />
           <SliderRow
             label="Pitch Drift"
             tip="Bends pitch and speed dynamically over time along a smooth curve (amber line) without changing the total length of the sound. Ideal for whooshes, creaks, vocals, and textures."
-            value={varSpec.driftAmount}
+            value={varSpec.drift_amount}
             max={100}
-            readout={`${varSpec.driftAmount}%`}
-            onChange={set("driftAmount")}
+            readout={`${varSpec.drift_amount}%`}
+            onChange={set("drift_amount")}
           />
           <SliderRow
             label="Volume Swell"
             tip="Varies the loudness contour over time (teal line) as well as the overall hit strength of each take."
-            value={varSpec.volumeAmount}
+            value={varSpec.volume_amount}
             max={100}
-            readout={`${varSpec.volumeAmount}%`}
-            onChange={set("volumeAmount")}
+            readout={`${varSpec.volume_amount}%`}
+            onChange={set("volume_amount")}
           />
           <SliderRow
             label="Curve Complexity"
             tip="Number of random inflection points along the Pitch Drift and Volume Swell curves (2 = slow gentle bend, 16 = fast wobbly movement)."
-            value={varSpec.controlPoints}
+            value={varSpec.control_points}
             min={2}
             max={16}
-            readout={`${varSpec.controlPoints} pts`}
-            onChange={set("controlPoints")}
+            readout={`${varSpec.control_points} pts`}
+            onChange={set("control_points")}
           />
           <div className="sfx-rack-row">
             <Check
-              checked={varSpec.linkPitchAndVolume}
+              checked={varSpec.link_pitch_and_volume}
               label="Link pitch & volume movement"
-              onToggle={() => set("linkPitchAndVolume")(!varSpec.linkPitchAndVolume)}
+              onToggle={() => set("link_pitch_and_volume")(!varSpec.link_pitch_and_volume)}
             />
           </div>
         </div>
@@ -173,26 +175,26 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
           <SliderRow
             label="Tone Variation"
             tip="Controls how much EQ color (brightness, warmth, and resonant body) varies per take. Harder hits are naturally brighter; set to 0% for zero EQ change."
-            value={varSpec.toneSpread}
+            value={varSpec.tone_spread}
             max={100}
-            readout={`${varSpec.toneSpread}%`}
-            onChange={set("toneSpread")}
+            readout={`${varSpec.tone_spread}%`}
+            onChange={set("tone_spread")}
           />
           <SliderRow
             label="Attack Punch"
             tip="Subtly varies the crispness and snap of the first 30ms of each take so rapid-fire footsteps or weapon hits never sound robotic ('machine-gun effect')."
-            value={varSpec.attackSnap}
+            value={varSpec.attack_snap}
             max={100}
-            readout={`${varSpec.attackSnap}%`}
-            onChange={set("attackSnap")}
+            readout={`${varSpec.attack_snap}%`}
+            onChange={set("attack_snap")}
           />
           <SliderRow
             label="Length Variation"
             tip="How much shorter or longer each take may be. The pitch does not change. Set to 0% when variations must stay locked to an exact animation length."
-            value={varSpec.lengthSpreadPct}
+            value={varSpec.length_spread_pct}
             max={25}
-            readout={`±${varSpec.lengthSpreadPct}%`}
-            onChange={set("lengthSpreadPct")}
+            readout={`±${varSpec.length_spread_pct}%`}
+            onChange={set("length_spread_pct")}
           />
 
           <div className="sfx-rack-row">
@@ -206,30 +208,30 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
                 min={0}
                 max={45}
                 step={1}
-                value={varSpec.protectStartPct}
-                onChange={(e) => set("protectStartPct")(Number(e.target.value))}
-                title={`Protect Start: ${varSpec.protectStartPct}%`}
+                value={varSpec.protect_start_pct}
+                onChange={(e) => set("protect_start_pct")(Number(e.target.value))}
+                title={`Protect Start: ${varSpec.protect_start_pct}%`}
               />
               <DsRange
                 aria-label="Protect End"
                 min={0}
                 max={45}
                 step={1}
-                value={varSpec.protectEndPct}
-                onChange={(e) => set("protectEndPct")(Number(e.target.value))}
-                title={`Protect End: ${varSpec.protectEndPct}%`}
+                value={varSpec.protect_end_pct}
+                onChange={(e) => set("protect_end_pct")(Number(e.target.value))}
+                title={`Protect End: ${varSpec.protect_end_pct}%`}
               />
               <span className="sfx-val-readout ds-tnum">
-                {varSpec.protectStartPct}% / {varSpec.protectEndPct}%
+                {varSpec.protect_start_pct}% / {varSpec.protect_end_pct}%
               </span>
             </div>
           </div>
 
           <div className="sfx-rack-row">
             <Check
-              checked={varSpec.preserveFormants}
+              checked={varSpec.preserve_formants}
               label="Preserve natural body when pitching (Formants)"
-              onToggle={() => set("preserveFormants")(!varSpec.preserveFormants)}
+              onToggle={() => set("preserve_formants")(!varSpec.preserve_formants)}
             />
           </div>
         </div>
