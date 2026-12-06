@@ -4787,3 +4787,29 @@ button.ds-check:focus-visible {
 .sfx-source-note {
   font-weight: 400;
 }
+
+.sfx-strength {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+.sfx-strength-bar {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--border-strong);
+}
+.sfx-strength-bar:nth-child(1) { height: 5px; }
+.sfx-strength-bar:nth-child(2) { height: 8px; }
+.sfx-strength-bar:nth-child(3) { height: 11px; }
+.sfx-strength-bar:nth-child(4) { height: 14px; }
+.sfx-strength-bar.on {
+  background: var(--accent-3-400);
+}
+
+.sfx-match-notice {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
+  border-bottom: 1px solid var(--border-subtle);
+}

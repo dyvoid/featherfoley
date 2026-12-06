@@ -39,6 +39,10 @@ export interface SearchHit {
   rrf_score: number;
   /** The best window matched audio; false when it is only the default first window. */
   has_match: boolean;
+  /** Match strength 0 (very weak) to 4 (strong); null for keyword and browse hits. */
+  match_level: number | null;
+  /** The match reaches two bars; null together with match_level. */
+  close_match: boolean | null;
   favorite: boolean;
   user_tags: string[];
   note: string;

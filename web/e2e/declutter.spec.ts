@@ -164,12 +164,12 @@ test.describe("library top bar", () => {
     await expect(app.locator(".sfx-inspector-head").getByText("Inspector")).toHaveCount(0);
   });
 
-  test("match percentage shows only for a text query", async ({ app, pageErrors }) => {
+  test("match strength shows only for a text query", async ({ app, pageErrors }) => {
     void pageErrors;
     await expect(row(app, 0).locator(".sfx-row-score")).toBeEmpty();
     await searchBox(app).fill("door");
     await searchBox(app).press("Enter");
-    await expect(row(app, 0).locator(".sfx-row-score")).toHaveText("40%");
+    await expect(row(app, 0).locator(".sfx-row-score .sfx-strength")).toHaveCount(1);
   });
 });
 
@@ -241,7 +241,7 @@ test.describe("similar sounds view", () => {
     await expect(chip).toContainText("Similar to snd2.wav");
     await expect(searchBox(app)).toHaveValue("");
     await expect(statusbar(app)).not.toContainText("Similar to");
-    await expect(row(app, 0).locator(".sfx-row-score")).toHaveText("40%");
+    await expect(row(app, 0).locator(".sfx-row-score .sfx-strength")).toHaveCount(1);
 
     await app.getByRole("button", { name: "Exit similarity view" }).click();
     await expect(chip).toHaveCount(0);

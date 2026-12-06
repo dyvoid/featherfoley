@@ -36,8 +36,6 @@ v1, in this order:
   parts ([ADR 0016](docs/adr/0016-ffmpeg-filter-modules.md) item 7). It sets the ceiling, so the
   Clipper's overshoot of its threshold gets no separate fix.
 - Clipper card live preview, like the other cards.
-- Library match score: a strength indicator and a "no close matches" line in place of the raw
-  score, calibrated on test audio.
 - Exports: user tags, favorite and note follow the content-field rule (kept only when the length
   is unchanged); check the code does this.
 

@@ -51,6 +51,7 @@ import { EmptyState } from "./components/EmptyState";
 import { ErrorToast } from "./components/ErrorToast";
 import { SetupPanel } from "./components/SetupPanel";
 import { MiniWaveform } from "./components/MiniWaveform";
+import { MatchStrength, hasNoCloseMatch } from "./components/MatchStrength";
 import { SpectrumMeter } from "./components/SpectrumMeter";
 import { KeyHints } from "./components/KeyHints";
 import { StudioEmpty } from "./editor/StudioEmpty";
@@ -333,7 +334,7 @@ interface ResultRowProps {
   isSelected: boolean;
   isRowPlaying: boolean;
   rowTime: number | null;
-  /** Show the match percentage (only for text and similarity results). */
+  /** Show the match strength (only for text and similarity results). */
   showMatch: boolean;
   rowRefs: React.MutableRefObject<(HTMLDivElement | null)[]>;
   actions: RowActions;
@@ -463,31 +464,27 @@ const ResultRow = React.memo(function ResultRow({
         className="sfx-row-score"
         title={
           showMatch
-            ? hit.clap_score !== null
-              ? "How closely this sound matches"
+            ? hit.match_level !== null
+              ? "How well this sound fits the search"
               : hit.bm25_score !== null
               ? "Matched on the file or folder name"
               : undefined
             : undefined
         }
       >
-        {showMatch && (
-          <span
-            style={{
-              fontSize: "var(--font-size-xs)",
-              color:
-                hit.clap_score !== null && hit.clap_score > 0.25
-                  ? "var(--text-secondary)"
-                  : "var(--text-tertiary)",
-            }}
-          >
-            {hit.clap_score !== null
-              ? `${(hit.clap_score * 100).toFixed(0)}%`
-              : hit.bm25_score !== null
-              ? "name match"
-              : "—"}
-          </span>
-        )}
+        {showMatch &&
+          (hit.match_level !== null ? (
+            <MatchStrength level={hit.match_level} />
+          ) : (
+            <span
+              style={{
+                fontSize: "var(--font-size-xs)",
+                color: "var(--text-tertiary)",
+              }}
+            >
+              {hit.bm25_score !== null ? "name match" : "—"}
+            </span>
+          ))}
       </div>
 
       <div className="sfx-row-actions">
@@ -2591,6 +2588,11 @@ export const App: React.FC = () => {
               </div>
             ) : (
               <>
+                {(isSimilarityView || committedQuery !== "") && hasNoCloseMatch(results) && (
+                  <div className="sfx-match-notice" role="status">
+                    No close matches, showing the nearest sounds
+                  </div>
+                )}
                 {results.map((hit, idx) => (
                   <ResultRow
                     key={`${hit.file_id}-${searchSeq}`}
