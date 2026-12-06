@@ -111,15 +111,33 @@ test("a download names its library source and where it starts in it", async ({ a
   expect(Number(loop.get("source_start_s"))).toBeGreaterThanOrEqual(1.25);
 });
 
-test("the chosen format is remembered for the next dialog", async ({ app }) => {
+test("only an exported format is remembered; one picked and cancelled is forgotten", async ({
+  app,
+}) => {
   await clearStoredFormat(app);
   await openStudio(app);
+  const dlg = downloadDialog(app);
   await downloadButton(app).click();
-  await openDialogRow(downloadDialog(app), "Format");
-  await pill(downloadDialog(app), "Format", "OGG").click();
+  await openDialogRow(dlg, "Format");
+  await pill(dlg, "Format", "Opus").click();
   await app.keyboard.press("Escape");
-  await expect(downloadDialog(app)).toHaveCount(0);
+  await expect(dlg).toHaveCount(0);
 
+  // Cancelled: the next dialog starts on WAV again.
+  await app.getByRole("button", { name: "Save to Library" }).click();
+  await expect(saveDialog(app).getByLabel("Filename")).toHaveValue(/\.wav$/);
+  await openDialogRow(saveDialog(app), "Format");
+  await expect(pill(saveDialog(app), "Format", "WAV")).toHaveAttribute("aria-pressed", "true");
+  await saveDialog(app).getByRole("button", { name: "Cancel" }).click();
+
+  // Downloaded as OGG: the next dialog starts on OGG.
+  await downloadButton(app).click();
+  await openDialogRow(dlg, "Format");
+  await pill(dlg, "Format", "OGG").click();
+  const download = app.waitForEvent("download");
+  await dlg.getByRole("button", { name: "Download", exact: true }).click();
+  await download;
+  await expect(dlg).toHaveCount(0);
   await app.getByRole("button", { name: "Save to Library" }).click();
   await openDialogRow(saveDialog(app), "Format");
   await expect(pill(saveDialog(app), "Format", "OGG")).toHaveAttribute("aria-pressed", "true");

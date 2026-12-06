@@ -437,9 +437,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (!formats) {
         return;
       }
+      // Kept for this dialog only; remembered once a save or download goes through.
       const spec = normalizeSpec(formats, next);
       setOutputSpecState(spec);
-      storeOutputSpec(spec);
       setSaveName((name) => (name ? withExtension(formats, name, spec) : name));
     },
     [formats]
@@ -2352,19 +2352,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (mode === "save" && !canSaveToLibrary) {
         return;
       }
+      // Every dialog starts from the last format actually exported: what was clicked in a
+      // dialog that was then cancelled is forgotten.
+      const start = normalizeSpec(formats, loadOutputSpec());
       if (multiOutputs) {
         if (multiOutputs.length === 0) {
           return;
         }
         const stem = `${stemBase}${page === "split" ? "_pieces" : "_takes"}`;
         setZipName(`${stem}.zip`);
-        setSaveName(`${stem}${extensionOf(formats, exportSpec)}`);
+        const ext = splitAsOneFile ? normalizeSpec(formats, { ...start, format: "wav" }) : start;
+        setSaveName(`${stem}${extensionOf(formats, ext)}`);
       } else {
         if (!outputChannels) {
           return;
         }
-        setSaveName(`${outputStem}${extensionOf(formats, outputSpec)}`);
+        setSaveName(`${outputStem}${extensionOf(formats, start)}`);
       }
+      setOutputSpecState(start);
       setSaveOverwrite(false);
       setErrMsg(null);
       savedTakeIdsRef.current = new Set();
@@ -2381,8 +2386,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       stemBase,
       outputChannels,
       outputStem,
-      outputSpec,
-      exportSpec,
+      splitAsOneFile,
     ]
   );
   useEffect(() => {
@@ -2423,10 +2427,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
           : await downloadOutput(`${stem}${extensionOf(formats, exportSpec)}`);
     }
     if (ok) {
+      storeOutputSpec(outputSpec);
       setSaveDlg(null);
     }
   }, [
     formats,
+    outputSpec,
     saveDlg,
     outputBusy,
     multiOutputs,
