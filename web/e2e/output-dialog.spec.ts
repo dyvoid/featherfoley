@@ -28,7 +28,8 @@ test("choosing a format updates the filename and is sent with the save", async (
   const name = dlg.getByLabel("Filename");
   await expect(name).toHaveValue(/\.wav$/);
   await openDialogRow(dlg, "Format");
-  await expect(pill(dlg, "Bit depth", "24-bit")).toHaveAttribute("aria-pressed", "true");
+  // Source is the default; the mock's library WAV is 16-bit, 44.1 kHz.
+  await expect(pill(dlg, "Bit depth", "Source (16-bit)")).toHaveAttribute("aria-pressed", "true");
 
   await pill(dlg, "Format", "FLAC").click();
   await expect(name).toHaveValue(/\.flac$/);
@@ -147,7 +148,10 @@ test("Source bit depth and rate become the source's values for the chosen format
   expect(flac).not.toContain("sample_rate=");
 
   await downloadButton(app).click();
+  await openDialogRow(dlg, "Format");
+  await expect(pill(dlg, "Bit depth", "Source (16-bit)")).toHaveAttribute("aria-pressed", "true");
   await pill(dlg, "Format", "Opus").click();
+  await expect(dlg.getByRole("button", { name: "Sample rate" })).toHaveText("Source (44.1 → 48 kHz)");
   download = app.waitForEvent("download");
   await dlg.getByRole("button", { name: "Download", exact: true }).click();
   await download;
@@ -241,7 +245,7 @@ test("Format, Files and Included start folded and show their current values", as
   const dlg = saveDialog(app);
   const formatRow = dlg.getByRole("button", { name: /^Format/ });
   await expect(formatRow).toHaveAttribute("aria-expanded", "false");
-  await expect(formatRow).toContainText("WAV · 24-bit · source rate");
+  await expect(formatRow).toContainText("WAV · 16-bit (source) · 44.1 kHz (source)");
   await expect(dlg.getByRole("group", { name: "Format" })).toHaveCount(0);
 
   await formatRow.click();

@@ -84,7 +84,7 @@ export function formatInfo(cat: FormatCatalog, format: OutputFormat): FormatInfo
 
 export const DEFAULT_OUTPUT_SPEC: OutputSpec = {
   format: "wav",
-  bitDepth: 24,
+  bitDepth: null,
   bitrate: 192,
   sampleRate: null,
 };

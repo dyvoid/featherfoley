@@ -5,10 +5,12 @@ import { DsSelect } from "../components/DsSelect";
 import { FolderTree } from "../components/FolderTree";
 import { FolderEntry } from "../types";
 import {
+  bitDepthLabel,
   extensionOf,
   FormatCatalog,
   formatInfo,
   OutputSpec,
+  StoredAs,
   stripExtension,
 } from "./audio/outputFormat";
 
@@ -36,6 +38,8 @@ interface OutputDialogProps {
   formats: FormatCatalog;
   outputSpec: OutputSpec;
   setOutputSpec: (spec: OutputSpec) => void;
+  /** What the source file was stored as, for the "Source" choices; null for audio made here. */
+  storedAs: StoredAs | null;
   folder: string;
   setFolder: (folder: string) => void;
   folders: FolderEntry[];
@@ -98,14 +102,38 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
     : !stripExtension(p.formats, p.fileName.trim());
   const folderMissing = toLibrary && !p.folder;
   const verb = toLibrary ? "Save" : "Download";
+  // "Source" names the value it stands for: the source's own, and what this format makes of it
+  // when that differs ("32-bit float → 24-bit", "44.1 → 48 kHz").
+  const out = p.storedAs?.outputs[p.outputSpec.format] ?? null;
+  const depthOut = out?.bit_depth ?? p.formats.default_bit_depth;
+  const depthIn = p.storedAs
+    ? p.storedAs.bit_depth !== null
+      ? bitDepthLabel(p.storedAs.bit_depth, p.storedAs.float)
+      : p.storedAs.kind
+    : "";
+  const sourceDepth =
+    depthIn && depthIn !== bitDepthLabel(depthOut)
+      ? `${depthIn} → ${bitDepthLabel(depthOut)}`
+      : bitDepthLabel(depthOut);
+  const rateIn = p.storedAs ? khz(p.storedAs.sample_rate) : "";
+  const rateOut = out ? khz(out.sample_rate) : "";
+  const sourceRate = !p.storedAs
+    ? ""
+    : rateIn === rateOut
+    ? `${rateIn} kHz`
+    : `${rateIn} → ${rateOut} kHz`;
   const formatSummary = [
     info.label,
     info.lossless
-      ? p.outputSpec.bitDepth === 32
-        ? "32 float"
-        : `${p.outputSpec.bitDepth}-bit`
+      ? p.outputSpec.bitDepth === null
+        ? `${bitDepthLabel(depthOut)} (source)`
+        : bitDepthLabel(p.outputSpec.bitDepth)
       : `${p.outputSpec.bitrate} kbps`,
-    p.outputSpec.sampleRate === null ? "source rate" : `${khz(p.outputSpec.sampleRate)} kHz`,
+    p.outputSpec.sampleRate !== null
+      ? `${khz(p.outputSpec.sampleRate)} kHz`
+      : out
+      ? `${rateOut} kHz (source)`
+      : "source rate",
   ].join(" · ");
   const confirmLabel = asZip
     ? `Download zip (${count} file${count === 1 ? "" : "s"})`
@@ -381,6 +409,16 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                 <>
                   <span className="ds-input-label">Bit depth</span>
                   <div className="ds-segmented" role="group" aria-label="Bit depth">
+                    <button
+                      type="button"
+                      aria-pressed={p.outputSpec.bitDepth === null}
+                      onClick={() => p.setOutputSpec({ ...p.outputSpec, bitDepth: null })}
+                      className={`ds-segmented-item ${
+                        p.outputSpec.bitDepth === null ? "active" : ""
+                      }`}
+                    >
+                      Source <span className="ds-tnum">({sourceDepth})</span>
+                    </button>
                     {qualityChoices.values.map((d) => (
                       <button
                         key={d}
@@ -426,10 +464,10 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                   p.setOutputSpec({ ...p.outputSpec, sampleRate: v === "source" ? null : Number(v) })
                 }
                 ariaLabel="Sample rate"
-                width={180}
+                width={230}
                 disabled={p.busy}
                 options={[
-                  { value: "source", label: "Source" },
+                  { value: "source", label: sourceRate ? `Source (${sourceRate})` : "Source" },
                   ...info.sample_rates.map((hz) => ({ value: String(hz), label: `${khz(hz)} kHz` })),
                 ]}
               />

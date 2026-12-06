@@ -4094,6 +4094,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           included={dialogIncluded}
           formats={formats}
           outputSpec={exportSpec}
+          storedAs={storedAs}
           setOutputSpec={setExportSpec}
           folder={saveFolder}
           setFolder={setSaveFolder}
