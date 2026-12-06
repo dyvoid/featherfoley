@@ -63,6 +63,10 @@ branches and restart". The user's checkout, running app, config and library are 
   branch, so the Python environment and node_modules are installed once and reused; it builds the
   web UI and serves it on port 8800 with a copy of the library index, so edits made while testing never reach the real
   library. Run it as a background process and give the user `http://127.0.0.1:8800`.
+- **Test it yourself first:** before handing the link over, drive the served branch in a browser on
+  that machine (Playwright against the test port, or the built-in browser) the way the user will:
+  mouse only, keyboard only, hover and leave, Escape from anywhere. Check the actual feature, and
+  attach screenshots. The user is left to judge look, feel and sound, not to find breakage.
 - **One at a time:** one test server runs at once. Stop yours (kill the process tree) when the
   user is done. Leave the worktree in place (it is the cache); `--remove` deletes it.
 - **Cold start:** the search model loads on start, so search works about a minute after the link
