@@ -224,6 +224,7 @@ backend/            Python package `featherfoley`
   indexer.py        Multi-worker CPU decode + GPU batch indexer with progressive commits
   store.py          LanceDB tables (files, chunks, user_data), browse pagination, and FTS/KNN queries
   search.py         Hybrid retrieval, inline query parser, RRF fusion, sort modes, similarity
+  loop_search.py    Loop suggestions for the Studio's Loop page (period and length from the source)
   api.py            FastAPI HTTP server, background index manager, HTTP Range streaming, transcode cache
   mcp_server.py     MCP adapter: the commands as MCP tools (`featherfoley mcp`)
   eval/harness.py   Evaluation harness (Recall@10/50, MRR, nDCG@20, variant comparison)
