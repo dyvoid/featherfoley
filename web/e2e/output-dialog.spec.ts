@@ -29,7 +29,7 @@ test("choosing a format updates the filename and is sent with the save", async (
   await expect(name).toHaveValue(/\.wav$/);
   await openDialogRow(dlg, "Format");
   // Source is the default; the mock's library WAV is 16-bit, 44.1 kHz.
-  await expect(pill(dlg, "Bit depth", "Source (16-bit)")).toHaveAttribute("aria-pressed", "true");
+  await expect(pill(dlg, "Bit depth", "16-bit (same as source)")).toHaveAttribute("aria-pressed", "true");
 
   await pill(dlg, "Format", "FLAC").click();
   await expect(name).toHaveValue(/\.flac$/);
@@ -70,7 +70,7 @@ test("a 16-bit WAV download is encoded by the backend, not the browser", async (
   await downloadButton(app).click();
   const dlg = downloadDialog(app);
   await openDialogRow(dlg, "Format");
-  await pill(dlg, "Bit depth", "16-bit").click();
+  await pill(dlg, "Bit depth", "16-bit (same as source)").click();
   const download = app.waitForEvent("download");
   await dlg.getByRole("button", { name: "Download", exact: true }).click();
   expect((await download).suggestedFilename()).toMatch(/\.wav$/);
@@ -149,9 +149,9 @@ test("Source bit depth and rate become the source's values for the chosen format
 
   await downloadButton(app).click();
   await openDialogRow(dlg, "Format");
-  await expect(pill(dlg, "Bit depth", "Source (16-bit)")).toHaveAttribute("aria-pressed", "true");
+  await expect(pill(dlg, "Bit depth", "16-bit (same as source)")).toHaveAttribute("aria-pressed", "true");
   await pill(dlg, "Format", "Opus").click();
-  await expect(dlg.getByRole("button", { name: "Sample rate" })).toHaveText("Source (44.1 → 48 kHz)");
+  await expect(dlg.getByRole("button", { name: "Sample rate" })).toHaveText("48 kHz (source: 44.1 kHz)");
   download = app.waitForEvent("download");
   await dlg.getByRole("button", { name: "Download", exact: true }).click();
   await download;
@@ -245,12 +245,12 @@ test("Format, Files and Included start folded and show their current values", as
   const dlg = saveDialog(app);
   const formatRow = dlg.getByRole("button", { name: /^Format/ });
   await expect(formatRow).toHaveAttribute("aria-expanded", "false");
-  await expect(formatRow).toContainText("WAV · 16-bit (source) · 44.1 kHz (source)");
+  await expect(formatRow).toContainText("WAV · 16-bit · 44.1 kHz");
   await expect(dlg.getByRole("group", { name: "Format" })).toHaveCount(0);
 
   await formatRow.click();
   await pill(dlg, "Format", "FLAC").click();
-  await pill(dlg, "Bit depth", "16-bit").click();
+  await pill(dlg, "Bit depth", "16-bit (same as source)").click();
   await dlg.getByRole("button", { name: "Sample rate" }).click();
   await dlg.getByRole("option", { name: "48 kHz" }).click();
   await formatRow.click();
@@ -292,4 +292,30 @@ test.describe("short window", () => {
     await body.evaluate((e) => e.scrollBy(0, 40));
     await expect(list).toHaveCount(0);
   });
+});
+
+test("the value matching the source is one option, preselected and named as the source", async ({
+  app,
+}) => {
+  await clearStoredFormat(app);
+  await openStudio(app);
+  await downloadButton(app).click();
+  const dlg = downloadDialog(app);
+  await openDialogRow(dlg, "Format");
+  const depths = dlg.getByRole("group", { name: "Bit depth" }).getByRole("button");
+  await expect(depths).toHaveText(["16-bit (same as source)", "24-bit", "32 float"]);
+  await expect(depths.first()).toHaveAttribute("aria-pressed", "true");
+  const rate = dlg.getByRole("button", { name: "Sample rate" });
+  await expect(rate).toHaveText("44.1 kHz (same as source)");
+  await rate.click();
+  await expect(app.getByRole("option", { name: /Source/ })).toHaveCount(0);
+  await expect(app.getByRole("option", { name: "44.1 kHz (same as source)" })).toHaveCount(1);
+  await app.keyboard.press("Escape");
+
+  // A fixed value stays picked; the source's own option goes back to following the source.
+  await depths.nth(1).click();
+  await expect(depths.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(depths.first()).toHaveAttribute("aria-pressed", "false");
+  await depths.first().click();
+  await expect(depths.first()).toHaveAttribute("aria-pressed", "true");
 });

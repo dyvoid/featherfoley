@@ -40,6 +40,8 @@ interface OutputDialogProps {
   setOutputSpec: (spec: OutputSpec) => void;
   /** What the source file was stored as, for the "Source" choices; null for audio made here. */
   storedAs: StoredAs | null;
+  /** The output's own sample rate (Hz): what "same as source" keeps without `storedAs`. */
+  soundRate: number;
   folder: string;
   setFolder: (folder: string) => void;
   folders: FolderEntry[];
@@ -102,38 +104,40 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
     : !stripExtension(p.formats, p.fileName.trim());
   const folderMissing = toLibrary && !p.folder;
   const verb = toLibrary ? "Save" : "Download";
-  // "Source" names the value it stands for: the source's own, and what this format makes of it
-  // when that differs ("32-bit float → 24-bit", "44.1 → 48 kHz").
+  // "Source" is not a choice of its own: the value the source becomes in this format (the same
+  // value when the format takes it) is preselected and says so. Picking it keeps following the
+  // source (null in the spec); any other value is fixed.
   const out = p.storedAs?.outputs[p.outputSpec.format] ?? null;
-  const depthOut = out?.bit_depth ?? p.formats.default_bit_depth;
+  const depthSrc = out?.bit_depth ?? p.formats.default_bit_depth;
   const depthIn = p.storedAs
     ? p.storedAs.bit_depth !== null
       ? bitDepthLabel(p.storedAs.bit_depth, p.storedAs.float)
       : p.storedAs.kind
     : "";
-  const sourceDepth =
-    depthIn && depthIn !== bitDepthLabel(depthOut)
-      ? `${depthIn} → ${bitDepthLabel(depthOut)}`
-      : bitDepthLabel(depthOut);
-  const rateIn = p.storedAs ? khz(p.storedAs.sample_rate) : "";
-  const rateOut = out ? khz(out.sample_rate) : "";
-  const sourceRate = !p.storedAs
+  const depthNote = !depthIn
     ? ""
-    : rateIn === rateOut
-    ? `${rateIn} kHz`
-    : `${rateIn} → ${rateOut} kHz`;
+    : depthIn === bitDepthLabel(depthSrc)
+    ? "same as source"
+    : `source: ${depthIn}`;
+  const depthPicked = p.outputSpec.bitDepth ?? depthSrc;
+  const rateSrc = out?.sample_rate ?? p.soundRate;
+  const rateNote = !p.storedAs
+    ? "same as source"
+    : p.storedAs.sample_rate === rateSrc
+    ? "same as source"
+    : `source: ${khz(p.storedAs.sample_rate)} kHz`;
+  const ratePicked = p.outputSpec.sampleRate ?? rateSrc;
+  const rateOptions = [...new Set([...info.sample_rates, rateSrc])]
+    .sort((x, y) => x - y)
+    .map((hz) =>
+      hz === rateSrc
+        ? { value: "source", label: `${khz(hz)} kHz (${rateNote})` }
+        : { value: String(hz), label: `${khz(hz)} kHz` }
+    );
   const formatSummary = [
     info.label,
-    info.lossless
-      ? p.outputSpec.bitDepth === null
-        ? `${bitDepthLabel(depthOut)} (source)`
-        : bitDepthLabel(p.outputSpec.bitDepth)
-      : `${p.outputSpec.bitrate} kbps`,
-    p.outputSpec.sampleRate !== null
-      ? `${khz(p.outputSpec.sampleRate)} kHz`
-      : out
-      ? `${rateOut} kHz (source)`
-      : "source rate",
+    info.lossless ? bitDepthLabel(depthPicked) : `${p.outputSpec.bitrate} kbps`,
+    `${khz(ratePicked)} kHz`,
   ].join(" · ");
   const confirmLabel = asZip
     ? `Download zip (${count} file${count === 1 ? "" : "s"})`
@@ -409,29 +413,26 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                 <>
                   <span className="ds-input-label">Bit depth</span>
                   <div className="ds-segmented" role="group" aria-label="Bit depth">
-                    <button
-                      type="button"
-                      aria-pressed={p.outputSpec.bitDepth === null}
-                      onClick={() => p.setOutputSpec({ ...p.outputSpec, bitDepth: null })}
-                      className={`ds-segmented-item ${
-                        p.outputSpec.bitDepth === null ? "active" : ""
-                      }`}
-                    >
-                      Source <span className="ds-tnum">({sourceDepth})</span>
-                    </button>
-                    {qualityChoices.values.map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        aria-pressed={p.outputSpec.bitDepth === d}
-                        onClick={() => p.setOutputSpec({ ...p.outputSpec, bitDepth: d })}
-                        className={`ds-segmented-item ds-tnum ${
-                          p.outputSpec.bitDepth === d ? "active" : ""
-                        }`}
-                      >
-                        {d === 32 ? "32 float" : `${d}-bit`}
-                      </button>
-                    ))}
+                    {qualityChoices.values.map((d) => {
+                      const isSrc = d === depthSrc;
+                      const on = depthPicked === d;
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() =>
+                            p.setOutputSpec({ ...p.outputSpec, bitDepth: isSrc ? null : d })
+                          }
+                          className={`ds-segmented-item ds-tnum ${on ? "active" : ""}`}
+                        >
+                          {d === 32 ? "32 float" : `${d}-bit`}
+                          {isSrc && depthNote && (
+                            <span className="sfx-source-note"> ({depthNote})</span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </>
               ) : (
@@ -459,17 +460,14 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                 Sample rate
               </span>
               <DsSelect
-                value={p.outputSpec.sampleRate === null ? "source" : String(p.outputSpec.sampleRate)}
+                value={ratePicked === rateSrc ? "source" : String(ratePicked)}
                 onChange={(v) =>
                   p.setOutputSpec({ ...p.outputSpec, sampleRate: v === "source" ? null : Number(v) })
                 }
                 ariaLabel="Sample rate"
                 width={230}
                 disabled={p.busy}
-                options={[
-                  { value: "source", label: sourceRate ? `Source (${sourceRate})` : "Source" },
-                  ...info.sample_rates.map((hz) => ({ value: String(hz), label: `${khz(hz)} kHz` })),
-                ]}
+                options={rateOptions}
               />
             </Disclosure>
             {multi && (

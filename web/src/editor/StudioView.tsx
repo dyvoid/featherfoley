@@ -4104,6 +4104,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           formats={formats}
           outputSpec={exportSpec}
           storedAs={storedAs}
+          soundRate={sampleRate}
           setOutputSpec={setExportSpec}
           folder={saveFolder}
           setFolder={setSaveFolder}
