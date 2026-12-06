@@ -118,6 +118,34 @@ interface SourceJson {
   stored_as: StoredAs;
 }
 
+/** A loop suggestion, in frames of the searched chain's output (ADR 0030). */
+export interface LoopCandidate {
+  start: number;
+  /** Exclusive. */
+  end: number;
+  /** Join quality in [0, 1]. */
+  score: number;
+  /** The length is the source's own repetition period. */
+  period: boolean;
+}
+
+export interface LoopSearchRequest {
+  /** pairs: start and end both free; fixed_end: keep loopEnd and find starts for it. */
+  mode: "pairs" | "fixed_end";
+  loopEnd?: number;
+  minLengthS: number;
+  /** Audio compared on each side of a join. */
+  windowMs: number;
+}
+
+export interface LoopSearchResult {
+  /** Length of the searched audio, to check it is still the one on screen. */
+  frames: number;
+  candidates: LoopCandidate[];
+  /** Why there are none, for the user. */
+  reason: string | null;
+}
+
 /** Thrown when the backend stopped this render because a newer one for the source started. */
 export class FxSuperseded extends Error {
   constructor() {
@@ -362,6 +390,39 @@ export class FxSession {
         throw await failure(res);
       }
       return decodeVariations(await res.arrayBuffer());
+    }
+  }
+
+  /** Loop suggestions for the output of `chain` (the backend renders it, usually from cache). */
+  async loopCandidates(
+    chain: FxChainSpec,
+    req: LoopSearchRequest,
+    signal?: AbortSignal
+  ): Promise<LoopSearchResult> {
+    for (let attempt = 0; ; attempt++) {
+      const src = await this.register(signal);
+      const res = await fetch("/api/fx/loop-candidates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_id: src.source_id,
+          chain,
+          mode: req.mode,
+          loop_end: req.loopEnd ?? null,
+          min_length_s: req.minLengthS,
+          window_ms: req.windowMs,
+        }),
+        signal,
+      });
+      if (res.status === 404 && attempt === 0) {
+        this.registering = null;
+        this.sourceId = null;
+        continue;
+      }
+      if (!res.ok) {
+        throw await failure(res);
+      }
+      return (await res.json()) as LoopSearchResult;
     }
   }
 

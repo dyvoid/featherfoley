@@ -194,6 +194,15 @@ interface ChainJson {
   stop_after?: string | null;
 }
 
+export interface LoopSearchBody {
+  source_id: string;
+  chain: ChainJson;
+  mode: "pairs" | "fixed_end";
+  loop_end: number | null;
+  min_length_s: number;
+  window_ms: number;
+}
+
 function renderChain(
   src: Source,
   chain: ChainJson
@@ -224,6 +233,32 @@ function planar(chs: Float32Array[]): Float32Array {
   return out;
 }
 
+/** Stand-in for the backend's loop search: up to four loops of shrinking length, spread over the
+ * sound, that respect the mode and the minimum length. Positions only; no audio analysis. */
+function mockLoopCandidates(
+  chs: Float32Array[],
+  sr: number,
+  body: LoopSearchBody
+): Record<string, unknown> {
+  const frames = chs[0]?.length ?? 0;
+  const minLen = Math.round(body.min_length_s * sr);
+  const candidates: Array<Record<string, unknown>> = [];
+  for (let k = 0; k < 4; k++) {
+    const len = Math.round(minLen + ((frames - minLen) * (3 - k)) / 5);
+    const end = body.mode === "fixed_end" ? body.loop_end ?? frames : frames - Math.round((k * sr) / 10);
+    const start = end - len;
+    if (start >= 0 && len >= minLen) {
+      candidates.push({ start, end, score: 0.9 - k * 0.1, period: false });
+    }
+  }
+  return {
+    frames,
+    sample_rate: sr,
+    candidates,
+    reason: candidates.length ? null : "The sound is shorter than the minimum loop length.",
+  };
+}
+
 export class FxMock {
   readonly sources = new Map<string, Source>();
   /** Every /api/fx/variations request: its seed, indices and take count. */
@@ -231,6 +266,8 @@ export class FxMock {
     [];
   /** How long a variations request takes, to see the busy state. */
   variationsDelayMs = 0;
+  /** Every loop search request, in order. */
+  readonly loopSearches: LoopSearchBody[] = [];
   private nextId = 1;
   private nextSeed = 1000;
 
@@ -405,6 +442,17 @@ export class FxMock {
           ...takes.map((t) => Buffer.from(planar(t.audio).buffer)),
         ]),
       });
+      return true;
+    }
+    if (p === "/api/fx/loop-candidates") {
+      const body = JSON.parse(req.postData() ?? "{}") as LoopSearchBody;
+      this.loopSearches.push(body);
+      const src = this.sources.get(body.source_id);
+      if (!src) {
+        await json({ detail: "source not found" }, 404);
+        return true;
+      }
+      await json(mockLoopCandidates(renderChain(src, body.chain).chs, src.sampleRate, body));
       return true;
     }
     await json({ detail: "Not found" }, 404);

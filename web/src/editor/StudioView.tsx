@@ -47,6 +47,7 @@ import {
   FxSourceRef,
   FxSuperseded,
   VariationSpec,
+  LoopCandidate,
 } from "./audio/fxClient";
 import { measureSignalStats, SignalStats } from "./audio/levels";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
@@ -85,7 +86,6 @@ import {
   SeamMetrics,
   snapToZeroCrossing,
 } from "./audio/loopdsp";
-import { LoopCandidate, monoMix } from "./audio/search";
 import { deltaOf, reversedCopy } from "./audio/delta";
 import { StudioTransport, SWAP_CROSSFADE_S } from "./audio/transport";
 import {
@@ -140,7 +140,6 @@ import {
   StudioSource,
   StudioStatus,
 } from "./studioSource";
-import type { SearchMessage } from "./workers/search.worker";
 
 /** The edit page is the base; Loop, Variations and Split are made from its output. */
 export type StudioPage = "edit" | "loop" | "variations" | "split";
@@ -214,7 +213,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** The edit page's header stays in view above the sheet, so the sheet opens below it. */
   const editHeaderRef = useRef<HTMLElement | null>(null);
   const transportRef = useRef<StudioTransport | null>(null);
-  const searchWorkerRef = useRef<Worker | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const takesGridRef = useRef<HTMLDivElement | null>(null);
   const bakeTimerRef = useRef<number>(0);
@@ -253,7 +252,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [searchWindowMs, setSearchWindowMs] = useState<number>(400);
   const [searchModePref, setSearchModePref] = useState<LoopSearchMode>("auto");
   const [searching, setSearching] = useState<boolean>(false);
-  const [searchProgress, setSearchProgress] = useState<number>(0);
   const [candidates, setCandidates] = useState<LoopCandidate[]>([]);
   const [candIndex, setCandIndex] = useState<number>(-1);
 
@@ -611,7 +609,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   useEffect(() => {
     return () => {
-      searchWorkerRef.current?.terminate();
+      searchAbortRef.current?.abort();
       window.clearTimeout(bakeTimerRef.current);
       const activeVar = varSourceRef.current;
       varSourceRef.current = null;
@@ -692,6 +690,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // The edited sound, rendered by the backend whenever source, shaper or eq change. One
   // render is in flight at a time and only the latest settings wait behind it, so a slider
   // drag updates as fast as renders come back.
+  /** The chain whose output is processedChannels: loop search asks the backend about it. */
+  const processedSpecRef = useRef<FxChainSpec>(DRY_CHAIN);
   const prevProcRef = useRef<{
     len: number;
     trimStartMs: number;
@@ -768,6 +768,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return; // a newer result is already showing
       }
       jobs.applied = seq;
+      processedSpecRef.current = chain;
       const newLen = channels[0]?.length ?? 0;
       const prev = prevProcRef.current;
       // An odd number of enabled Reverse modules plays the sound backwards.
@@ -1690,18 +1691,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const runLoopSearch = useCallback(() => {
     const chs = processedChannels ?? sourceChannels;
-    if (!chs || chs.length === 0) {
+    const session = fxRef.current;
+    if (!chs || chs.length === 0 || !session) {
       return;
     }
-    searchWorkerRef.current?.terminate();
-    const worker = new Worker(
-      new URL("./workers/search.worker.ts", import.meta.url),
-      { type: "module" }
-    );
-    searchWorkerRef.current = worker;
-
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     setSearching(true);
-    setSearchProgress(0);
 
     const fileLen = chs[0].length;
     const isEndNearEof = loopEnd >= fileLen - Math.round(0.05 * sampleRate);
@@ -1718,42 +1715,51 @@ export const StudioView: React.FC<StudioViewProps> = ({
         : "Scanning audio for loop starts matching your end marker…"
     );
 
-    worker.onmessage = (e: MessageEvent<SearchMessage>) => {
-      const msg = e.data;
-      if (msg.type === "progress") {
-        setSearchProgress(Math.min(1, msg.value));
-      } else {
-        setSearching(false);
-        setSearchProgress(1);
-        const found = msg.candidates;
-        setCandidates(found);
-        if (found.length === 0) {
+    const chain = processedChannels ? processedSpecRef.current : DRY_CHAIN;
+    session
+      .loopCandidates(
+        chain,
+        {
+          mode: pairMode ? "pairs" : "fixed_end",
+          loopEnd: pairMode ? undefined : loopEnd,
+          minLengthS: minLoopSec || 1.5,
+          windowMs: searchWindowMs || 400,
+        },
+        controller.signal
+      )
+      .then((res) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (res.frames !== fileLen) {
+          // The edit changed while the search ran; its positions point into other audio.
+          setCandidates([]);
+          setCandIndex(-1);
+          setStatusMsg("The sound changed during the search. Find loops again.");
+          return;
+        }
+        setCandidates(res.candidates);
+        if (res.candidates.length === 0) {
           setCandIndex(-1);
           setStatusMsg(
-            "No loop points found — try reducing min loop length or window size."
+            res.reason ?? "No loop points found. Try a shorter minimum loop length."
           );
           return;
         }
-        applyCandidate(0, found);
-      }
-    };
-
-    const pcm = monoMix(chs);
-    worker.postMessage(
-      {
-        pcm,
-        sampleRate,
-        pairMode,
-        options: {
-          loopEnd,
-          minLoopLength:
-            Math.round(minLoopSec * sampleRate) || Math.round(sampleRate * 1.5),
-          windowMs: searchWindowMs || 400,
-          topN: 8,
-        },
-      },
-      [pcm.buffer]
-    );
+        applyCandidate(0, res.candidates);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        reportError(`Loop search failed: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        if (searchAbortRef.current === controller) {
+          searchAbortRef.current = null;
+          setSearching(false);
+        }
+      });
   }, [
     processedChannels,
     sourceChannels,
@@ -1763,6 +1769,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     minLoopSec,
     searchWindowMs,
     applyCandidate,
+    reportError,
   ]);
 
   const resetLoop = useCallback(() => {
@@ -3505,12 +3512,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
               <div
                 className="sfx-editor-search-progress"
                 role="progressbar"
-                aria-valuenow={Math.round(searchProgress * 100)}
+                aria-label="Finding loops"
               >
-                <div
-                  className="sfx-editor-search-progress-fill"
-                  style={{ transform: `scaleX(${searchProgress})` }}
-                />
+                <div className="sfx-editor-search-progress-fill" />
               </div>
             )}
           </div>

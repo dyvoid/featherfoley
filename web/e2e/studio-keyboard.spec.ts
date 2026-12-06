@@ -58,22 +58,22 @@ async function dropFile(page: Page, target: string, name: string): Promise<void>
   await zone.dispatchEvent("drop", { dataTransfer: dt });
 }
 
-/** Count `new Worker(...)` calls from now on (the loop finder spawns one per run). */
-async function countWorkers(page: Page): Promise<void> {
+/** Count loop searches sent to the backend from now on (one per run of the loop finder). */
+async function countLoopSearches(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const w = window as unknown as { __workers: number; Worker: typeof Worker };
-    w.__workers = 0;
-    const Orig = w.Worker;
-    w.Worker = class extends Orig {
-      constructor(...args: ConstructorParameters<typeof Worker>) {
-        super(...args);
-        w.__workers += 1;
+    const w = window as unknown as { __loopSearches: number; fetch: typeof fetch };
+    w.__loopSearches = 0;
+    const orig = w.fetch.bind(window);
+    w.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input instanceof Request ? input.url : input).includes("/api/fx/loop-candidates")) {
+        w.__loopSearches += 1;
       }
+      return orig(input, init);
     };
   });
 }
-const workerCount = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __workers: number }).__workers);
+const loopSearchCount = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __loopSearches: number }).__loopSearches);
 
 test.describe("Studio, nothing focused", () => {
   test.beforeEach(async ({ app }) => {
@@ -279,10 +279,10 @@ test.describe("Studio, nothing focused", () => {
   });
 
   test("S6 F runs the loop search", async ({ app }) => {
-    await countWorkers(app);
+    await countLoopSearches(app);
     await openPage(app, "loop");
     await app.keyboard.press("f");
-    await expect.poll(() => workerCount(app)).toBe(1);
+    await expect.poll(() => loopSearchCount(app)).toBe(1);
     // The search completes and reports something.
     await expect(statusbar(app)).not.toContainText(/Scanning audio/, { timeout: 15_000 });
   });
@@ -327,7 +327,7 @@ test.describe("Studio, nothing focused", () => {
       { key: "Home", code: "Home", metaKey: true },
       { key: "z", code: "KeyZ", altKey: true },
     ];
-    await countWorkers(app);
+    await countLoopSearches(app);
     for (const c of chords) {
       expect(await keydownPrevented(app, c), JSON.stringify(c)).toBe(false);
     }
@@ -336,7 +336,7 @@ test.describe("Studio, nothing focused", () => {
     await expect(trimStart(app)).toHaveValue(atMs(0));
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await expect(saveDialog(app)).toHaveCount(0);
-    expect(await workerCount(app)).toBe(0);
+    expect(await loopSearchCount(app)).toBe(0);
 
     // Real keyboard too.
     await app.keyboard.press("Control+2");
@@ -542,7 +542,7 @@ test.describe("Studio, focused controls", () => {
   }) => {
     const start = trimStart(app);
     await start.click();
-    await countWorkers(app);
+    await countLoopSearches(app);
     await app.keyboard.press("Control+a");
     await app.keyboard.type("1.25");
     await app.keyboard.press("Enter");
@@ -583,7 +583,7 @@ test.describe("Studio, focused controls", () => {
     await app.keyboard.press("Enter");
     await expect(end).toHaveValue("10.000s");
     // Typing never fired shortcuts (S10).
-    expect(await workerCount(app)).toBe(0);
+    expect(await loopSearchCount(app)).toBe(0);
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
   });
 
@@ -665,7 +665,7 @@ test.describe("Studio, focused controls", () => {
     const input = await gainValueField(app);
     await expect(input).toBeFocused();
     await app.keyboard.press("Control+a");
-    await countWorkers(app);
+    await countLoopSearches(app);
     await app.keyboard.type("1234");
     await expect(input).toHaveValue("1234");
     await app.keyboard.type("f", { delay: 0 });
@@ -676,7 +676,7 @@ test.describe("Studio, focused controls", () => {
     await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await expect(saveDialog(app)).toHaveCount(0);
-    expect(await workerCount(app)).toBe(0);
+    expect(await loopSearchCount(app)).toBe(0);
     await expect(statusbar(app)).not.toContainText("Active handle");
   });
 
@@ -697,7 +697,7 @@ test.describe("Studio, focused controls", () => {
   test("S10 typing in the dialog's filename field never switches module or fires shortcuts", async ({
     app,
   }) => {
-    await countWorkers(app);
+    await countLoopSearches(app);
     await app.keyboard.press("Control+s");
     const name = saveDialog(app).getByLabel("Filename");
     await expect(name).toBeFocused();
@@ -706,7 +706,7 @@ test.describe("Studio, focused controls", () => {
     await expect(name).toHaveValue("s1f2 3e4 [x]");
     await expect(tab(app, "Edit")).toHaveAttribute("aria-selected", "true");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
-    expect(await workerCount(app)).toBe(0);
+    expect(await loopSearchCount(app)).toBe(0);
     await expect(saveDialog(app)).toBeVisible();
   });
 

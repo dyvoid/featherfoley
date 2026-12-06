@@ -2,7 +2,7 @@ import React from "react";
 import { Wand2 } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
 import { BakeMode, FadeCurve } from "../audio/loopdsp";
-import { LoopCandidate } from "../audio/search";
+import { LoopCandidate } from "../audio/fxClient";
 import { SeamScope } from "../SeamScope";
 import { LabelWithTip } from "./LabelWithTip";
 
@@ -230,7 +230,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
         <div className="sfx-rack-row">
           <LabelWithTip
             label="Search window (ms)"
-            tip="How far the scanner searches around each promising point."
+            tip="How much audio on each side of a loop's join is compared."
           />
           <div className="sfx-rack-control-inline">
             <input
