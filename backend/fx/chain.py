@@ -145,7 +145,7 @@ def run_module(m: PreparedModule, audio: Audio, sample_rate: int) -> tuple[Audio
     if isinstance(m.params, MixParams):
         out = dsp.mix_dry_wet(audio, out, m.params.mix_pct / 100.0, result.latency_frames)
     info: ModuleInfo = {"in_peak": dsp.peak_of(audio), "out_peak": dsp.peak_of(out)}
-    if m.definition.changes_level:
+    if m.definition.mix:
         change = dsp.level_change_db(audio, out, sample_rate)
         if change is not None and math.isfinite(change):
             info["level_change_db"] = change
@@ -230,7 +230,21 @@ def module_trace(store: FxStore, source: Source, chain: ChainSpec) -> ModuleTrac
         raise ValueError(f"{definition.label} has no gain-reduction trace")
     if not spec.enabled:
         raise ValueError(f"module {target!r} is off")
-    out = render(store, source, chain)
+    # The module alone: its output before the Mix (ADR 0031), so the trace shows what the module
+    # does whatever the blend after it.
+    wet = chain.model_copy(
+        update={
+            "modules": [
+                (
+                    m.model_copy(update={"params": {**m.params, "mix_pct": 100.0}})
+                    if m.id == target and definition.mix
+                    else m
+                )
+                for m in chain.modules
+            ]
+        }
+    )
+    out = render(store, source, wet)
     # With the module bypassed, the output through it is its input: the same stage keys as
     # everything before it, so this is a cache hit.
     bypassed = chain.model_copy(
@@ -242,6 +256,6 @@ def module_trace(store: FxStore, source: Source, chain: ChainSpec) -> ModuleTrac
         }
     )
     inp = render(store, source, bypassed)
-    prepared = next(m for m in prepare(chain) if m.spec.id == target)
+    prepared = next(m for m in prepare(wet) if m.spec.id == target)
     trace = definition.trace(inp.audio, out.audio, source.sample_rate, prepared.params)
     return ModuleTrace(prepared, trace, source.sample_rate)

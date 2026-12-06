@@ -4406,7 +4406,8 @@ button.ds-check:focus-visible {
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-3);
-  min-width: 64px;
+  /* A whole-pixel width, the same on every card: the knob with its value, and "−120.0 dB". */
+  width: 88px;
   padding-left: var(--space-3);
   border-left: var(--border-width) solid var(--border-subtle);
 }

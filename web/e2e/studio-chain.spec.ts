@@ -379,8 +379,8 @@ test.describe("Studio chain", () => {
     await setKnob(app, "Pitch", "Semitones", "-5");
     await setKnob(app, "Pitch", "Fine", "25");
     await expect(card).toContainText("-4.75 st · ×0.760");
-    await renderSettled(app);
-    await expect(card.getByRole("img", { name: /^Level change / })).not.toHaveAccessibleName(/–/);
+    // Pitch has no Mix, so no edge strip.
+    await expect(card.locator(".sfx-mix-strip")).toHaveCount(0);
   });
 
   test("P12 drag a row to reorder the chain", async ({ app }) => {
@@ -500,46 +500,57 @@ test.describe("Studio chain", () => {
     ).toHaveCount(1);
   });
 
-  test("P13 cards show the level change, its peaks on hover; Normalize its applied gain", async ({ app }) => {
+  test("P13 Normalize shows its applied gain and no edge strip", async ({ app }) => {
     await addModule(app, "Normalize");
     const card = moduleCard(app, "Normalize");
-    const level = card.getByRole("img", { name: /^Level change / });
     // The mocked sine peaks at -12.2 dBFS; Normalize lifts it to -1.0.
-    await expect(level).toHaveText("+11.2 dB");
     await expect(card).toContainText("Applied +11.2 dB");
-    // Level modules have no Mix.
-    await expect(card.getByRole("slider", { name: "Mix" })).toHaveCount(0);
+    await expect(card.locator(".sfx-mix-strip")).toHaveCount(0);
+  });
+
+  test("P13 the edge strip: Mix and the level change on processing modules only", async ({ app }) => {
+    for (const l of ["Gain", "Fades", "Reverse", "Utility", "Clipper", "EQ"]) await addModule(app, l);
+    for (const l of ["Gain", "Fades", "Reverse", "Utility"]) {
+      await expect(moduleCard(app, l).locator(".sfx-mix-strip")).toHaveCount(0);
+    }
+    for (const l of ["Clipper", "EQ"]) {
+      const strip = moduleCard(app, l).locator(".sfx-mix-strip");
+      await expect(strip.getByRole("slider", { name: "Mix" })).toHaveCount(1);
+      await expect(moduleCard(app, l).getByRole("slider", { name: "Mix" })).toHaveCount(1);
+      await expect(strip.getByRole("img", { name: /^Level change / })).toHaveCount(1);
+    }
+    await renderSettled(app);
+    const clip = moduleCard(app, "Clipper");
+    const level = clip.getByRole("img", { name: /^Level change / });
+    await expect(level).toHaveText(/^\u2212\d+\.\d dB$/);
     // Hover shows the peaks; leaving hides them. Keyboard focus shows them; Escape hides them.
     await level.hover();
     const bubble = app.getByRole("tooltip");
-    await expect(bubble).toContainText("Peak in -12.2 dBFS, out -1.0 dBFS");
+    await expect(bubble).toContainText("Peak in -12.2 dBFS, out");
     await app.mouse.move(0, 0);
     await expect(bubble).toHaveCount(0);
     await level.focus();
     await expect(bubble).toContainText("Peak in -12.2 dBFS");
     await app.keyboard.press("Escape");
     await expect(bubble).toHaveCount(0);
-    await expect(card).toBeVisible();
-  });
-
-  test("P13 the edge strip: Mix on processing modules, none on Reverse", async ({ app }) => {
-    for (const l of ["Clipper", "Reverse", "Pitch", "EQ"]) await addModule(app, l);
-    for (const l of ["Clipper", "EQ"]) {
-      const card = moduleCard(app, l);
-      await expect(card.locator(".sfx-mix-strip").getByRole("slider", { name: "Mix" })).toHaveCount(1);
-      await expect(card.getByRole("slider", { name: "Mix" })).toHaveCount(1);
-    }
-    await expect(moduleCard(app, "Pitch").getByRole("slider", { name: "Mix" })).toHaveCount(0);
-    await expect(moduleCard(app, "Pitch").getByRole("img", { name: /^Level change / })).toHaveCount(1);
-    await expect(moduleCard(app, "Reverse").locator(".sfx-mix-strip")).toHaveCount(0);
     // Mix 0 is the dry sound: no level change. The card keeps its width as the number changes.
-    await renderSettled(app);
-    const clip = moduleCard(app, "Clipper");
     const width = (await clip.boundingBox())!.width;
     await setKnob(app, "Clipper", "Mix", "0");
     await renderSettled(app);
-    await expect(clip.getByRole("img", { name: /^Level change / })).toHaveText("±0.0 dB");
+    await expect(level).toHaveText("\u00b10.0 dB");
     expect((await clip.boundingBox())!.width).toBeCloseTo(width, 0);
+  });
+
+  test("P13 Mix is a blend after the module: the Compressor's curve ignores it", async ({ app }) => {
+    await addModule(app, "Compressor");
+    const curve = moduleCard(app, "Compressor").locator(".sfx-graph-curve");
+    const before = await curve.getAttribute("points");
+    await setKnob(app, "Compressor", "Mix", "40");
+    await expect(moduleCard(app, "Compressor").getByRole("slider", { name: "Mix" })).toHaveAttribute(
+      "aria-valuenow",
+      "40"
+    );
+    expect(await curve.getAttribute("points")).toBe(before);
   });
 
   test("P13 the Clipper draws its curve and gives its threshold", async ({ app }) => {
@@ -859,10 +870,10 @@ test.describe("Compressor card", () => {
     expect(Number(await meter.getAttribute("aria-valuenow"))).toBe(before);
     release();
     await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeGreaterThan(before + 3);
-    // At Mix 0% nothing is compressed.
+    // The meter shows the compressor alone: the Mix after it does not change what it takes off.
+    const reduction = await meter.getAttribute("aria-valuetext");
     await setKnob(app, "Compressor", "Mix", "0");
-    await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
-    await setKnob(app, "Compressor", "Mix", "100");
+    await expect(meter).toHaveAttribute("aria-valuetext", reduction ?? "");
     await setKnob(app, "Compressor", "Threshold", "0");
     await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
   });
@@ -959,11 +970,17 @@ test.describe("Compressor card", () => {
     const trigger = card.getByRole("button", { name: /^Presets/ });
     await trigger.click();
     const menu = card.getByRole("menu", { name: "Compressor presets" });
-    const m = (await menu.boundingBox())!;
     const t = (await trigger.boundingBox())!;
+    // The menu's opening transition scales it: measure once it has settled.
+    await expect
+      .poll(async () => {
+        const b = (await menu.boundingBox())!;
+        return Math.abs(b.x + b.width - (t.x + t.width));
+      })
+      .toBeLessThan(2);
+    const m = (await menu.boundingBox())!;
     expect(m.y).toBeGreaterThanOrEqual(0);
     expect(m.y + m.height).toBeLessThanOrEqual(560);
-    expect(Math.abs(m.x + m.width - (t.x + t.width))).toBeLessThan(2);
     // Every item can be clicked: none is hidden under the card row's edge.
     await menu.getByRole("menuitem", { name: "Parallel" }).click();
     await expect(trigger).toHaveText("Parallel");

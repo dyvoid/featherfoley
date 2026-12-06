@@ -373,7 +373,6 @@ MODULES: dict[str, ModuleDef] = {
             NoParams,
             _reverse,
             category="Shape",
-            changes_level=False,
         ),
         ModuleDef(
             "utility",

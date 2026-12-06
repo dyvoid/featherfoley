@@ -20,8 +20,6 @@ export interface CompressorSettings {
   kneeDb: number;
   /** The makeup applied: Auto makeup's when it is on, else the Makeup knob's. */
   makeupDb: number;
-  /** 0..1, the compressed share of the output. */
-  mix: number;
 }
 
 const num = (m: ChainModule, k: string, fallback: number): number => {
@@ -39,7 +37,6 @@ export function compressorSettings(m: ChainModule): CompressorSettings {
     ratio,
     kneeDb,
     makeupDb: auto ? autoMakeupDb(thresholdDb, ratio, kneeDb) : num(m, "makeup_db", 0),
-    mix: Math.min(1, Math.max(0, num(m, "mix_pct", 100) / 100)),
   };
 }
 
@@ -59,15 +56,8 @@ export function autoMakeupDb(thresholdDb: number, ratio: number, kneeDb: number)
   return Math.min(reduction * AUTO_MAKEUP_SHARE, COMP_MAX_MAKEUP_DB);
 }
 
-/** How the Mix turns the compressor's gain into what is taken off the sound (dB, <= 0). */
-export function mixedGainDb(gainDb: number, mix: number): number {
-  const g = mix * 10 ** (gainDb / 20) + (1 - mix);
-  return g > 1e-9 ? 20 * Math.log10(g) : -180;
-}
-
-/** Output level (dB) for a steady input level (dB): the transfer curve. Makeup applies to the
- * compressed part of the Mix only, as in the backend (out = in * (gain * makeup * mix + 1 - mix)). */
+/** Output level (dB) for a steady input level (dB): the transfer curve. The module's own
+ * curve: the Mix after it is a blend, not part of the compressor (ADR 0031). */
 export function transferDb(levelDb: number, s: CompressorSettings): number {
-  const wet = staticGainDb(levelDb, s.thresholdDb, s.ratio, s.kneeDb) + s.makeupDb;
-  return levelDb + mixedGainDb(wet, s.mix);
+  return levelDb + staticGainDb(levelDb, s.thresholdDb, s.ratio, s.kneeDb) + s.makeupDb;
 }

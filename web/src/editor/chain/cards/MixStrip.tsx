@@ -1,7 +1,7 @@
 /**
- * The strip on a module card's right edge (ADR 0031): the module's Mix knob at the top, where
- * the module has one, and the level change it makes at the bottom. The same component in the
- * same place on every card, so neither lives among a card's own controls.
+ * The strip on the right edge of a card whose module has a Mix (ADR 0031): the Mix knob at the
+ * top and the level change the module makes at the bottom. The same component in the same place
+ * on every such card, so neither lives among a card's own controls.
  */
 
 import React from "react";
@@ -11,9 +11,9 @@ import { dbfs, ParamKnob, type CardProps } from "./params";
 
 export const MIX_KEY = "mix_pct";
 
-/** Whether a module's card gets the strip at all. */
+/** Whether a module's card gets the strip. */
 export function hasStrip(def: CardProps["def"]): boolean {
-  return def.mix || def.changes_level;
+  return def.mix;
 }
 
 /** A signed level change, one decimal: "+1.2", "−3.4", "±0.0". */
@@ -56,7 +56,7 @@ const LevelChange: React.FC<{ enabled: boolean; info: FxModuleInfo | undefined }
 
 export const MixStrip: React.FC<CardProps> = (p) => (
   <div className="sfx-mix-strip">
-    {p.def.mix && <ParamKnob p={p} k={MIX_KEY} />}
-    {p.def.changes_level && <LevelChange enabled={p.module.enabled} info={p.info} />}
+    <ParamKnob p={p} k={MIX_KEY} />
+    <LevelChange enabled={p.module.enabled} info={p.info} />
   </div>
 );

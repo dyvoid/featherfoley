@@ -34,21 +34,23 @@ de-esser or a compressor with makeup, while the sound clearly gets quieter or lo
    filter's blend switched off. The filter's blend was the same linear formula, so saved chains
    and presets (Parallel is Mix 40 %) keep their sound with no version bump or migration; a
    test holds the two equal.
-6. **Every module that can change the level reports the change** (`level_change_db` in the
+6. **Every module with a Mix reports the level change it makes** (`level_change_db` in the
    render's module info, next to `in_peak`/`out_peak`): the RMS of the output against the RMS
    of the input, both over the blocks where the input is not silent (`dsp.level_change_db`,
    block length and gates in `dsp.LEVEL_*`). Silence and the stretches far under the loudest
-   part are left out so they do not water the number down. `ModuleDef(changes_level=False)`
-   opts a module out (Reverse). It is measured after the Mix, so it is what the next module
-   receives.
+   part are left out so they do not water the number down. It is measured after the Mix, so it
+   is what the next module receives. Mix and the level change go together: on processors the
+   level change is a side effect the controls don't state, while on level, fade, order and
+   pitch modules the controls already say it (Gain, Normalize's applied gain) or it says
+   nothing useful.
+7. **A card's live indicators show the module alone.** The Mix is a blend after the module,
+   so no browser-side curve or meter folds it in.
 
 ## Consequences
 
-- The Studio shows the Mix and the level change in one place on every card that has them
-  (`chain/cards/MixStrip.tsx`), driven by the registry's `mix` and `changes_level` flags; no
-  card declares its own Mix knob.
-- A module's live indicators (the dynamics cards' curves and reduction traces) show the
-  processed part only, except the Compressor's, which already folded its Mix into the curve.
+- The Studio shows the Mix and the level change in one strip on every card whose module has a
+  Mix (`chain/cards/MixStrip.tsx`), driven by the registry's `mix` flag; no card declares its
+  own Mix knob.
 - A module with internal latency only has to report it; it must still return a sound of the
   input's length.
 - Blending an EQ or a clipper with its dry sound is a parallel blend, not a gentler setting:

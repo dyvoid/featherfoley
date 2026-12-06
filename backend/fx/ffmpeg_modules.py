@@ -158,16 +158,14 @@ def _compressor(x: dsp.Audio, sr: int, p: CompressorParams) -> Processed:
 
 
 def compressor_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: CompressorParams) -> traces.Trace:
-    """What the compressor took off per hop, with the Mix's dry part added back and before
-    makeup (a fixed gain): the measured output / input, unmixed from the filter's
-    out = in * (gain * makeup * mix + 1 - mix). The level is the detector's kind (RMS or peak)
-    of the channel-averaged input."""
+    """What the compressor took off per hop, before makeup (a fixed gain): the measured output /
+    input over makeup. `y` is the compressor's own output, before the Mix (chain.module_trace).
+    The level is the detector's kind (RMS or peak) of the channel-averaged input."""
     hop = traces.trace_hop(sr)
     total = traces.gain_per_hop(np.asarray(y, np.float64), np.asarray(x, np.float64), hop)
-    dry = 1.0 - p.mix_pct / 100.0
     makeup = dsp.db_to_factor(_compressor_makeup_db(p))
-    # Only measured hops are unmixed; the rest then keep the previous hop's gain.
-    mixed = traces.hold((total - dry) / makeup + dry)
+    # Only measured hops are divided; the rest then keep the previous hop's gain.
+    mixed = traces.hold(total / makeup)
     a = traces.averaged_abs(x)
     if p.detection == "rms":
         level = traces.rms_level_db(a, hop, sr)

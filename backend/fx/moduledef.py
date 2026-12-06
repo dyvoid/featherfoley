@@ -111,13 +111,11 @@ class ModuleDef:
     #: removes or adds). Only for modules where that difference means something on its own;
     #: not for level, length, order or pitch changes, whose difference is the whole sound.
     delta: bool = False
-    #: A Mix control blends the processed sound with the dry one after this module (ADR 0031).
-    #: Its parameter model must subclass MixParams. Only where a blend is a different sound,
-    #: not just less of the same change (a level, a fade) or a meaningless one (an order).
+    #: A Mix control blends the processed sound with the dry one after this module, and the
+    #: render reports the level change it makes (ADR 0031). Its parameter model must subclass
+    #: MixParams. Only for processors, where a blend is a different sound and the level change
+    #: is a side effect the controls don't state; not for level, fade, order or pitch modules.
     mix: bool = False
-    #: The module can change the level, so its card shows the level change. False only for
-    #: modules that never do (playing the sound backwards).
-    changes_level: bool = True
     #: migrations[v] turns version-v params into version v+1 params.
     migrations: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = field(default_factory=dict)
     #: Named settings offered in the card's Presets menu, in menu order (ADR 0022). Only for
@@ -169,7 +167,6 @@ class ModuleDef:
             "trace": self.trace is not None,
             "tables": self.tables,
             "mix": self.mix,
-            "changes_level": self.changes_level,
             "params": self.params.model_json_schema(),
             "presets": [{"name": p.name, "params": self.preset_params(p)} for p in self.presets],
         }

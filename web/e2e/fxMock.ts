@@ -7,7 +7,7 @@
 import type { Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { DEFAULT_EQ_SPEC, eqStages, type EqSpec } from "../src/editor/audio/eq";
-import { compressorSettings, mixedGainDb, staticGainDb } from "../src/editor/chain/compressor";
+import { compressorSettings, staticGainDb } from "../src/editor/chain/compressor";
 import { gateSettings, gateStaticGainDb } from "../src/editor/chain/gate";
 import type { ChainModule } from "../src/editor/chain/model";
 
@@ -206,10 +206,9 @@ export interface LoopSearchBody {
   window_ms: number;
 }
 
-/** Modules with a Mix stage and modules that report a level change, from the real registry. */
-const DEFS = (registry as { modules: { type: string; mix: boolean; changes_level: boolean }[] }).modules;
+/** Modules with a Mix stage (and so a level change), from the real registry. */
+const DEFS = (registry as { modules: { type: string; mix: boolean }[] }).modules;
 const MIXED = new Set(DEFS.filter((d) => d.mix).map((d) => d.type));
-const LEVEL = new Set(DEFS.filter((d) => d.changes_level).map((d) => d.type));
 
 function meanSquare(chs: Float32Array[]): number {
   let sum = 0;
@@ -242,7 +241,7 @@ function renderChain(
     const level: Record<string, number> = {};
     // Whole-sound RMS: the backend leaves silent stretches out, which the mocked sine has none of.
     const [pin, pout] = [meanSquare(dry), meanSquare(chs)];
-    if (LEVEL.has(m.type) && pin > 0) level.level_change_db = 10 * Math.log10(Math.max(pout / pin, 1e-30));
+    if (MIXED.has(m.type) && pin > 0) level.level_change_db = 10 * Math.log10(Math.max(pout / pin, 1e-30));
     info[m.id] = { in_peak: peakOf(dry), out_peak: peakOf(chs), ...level, ...info[m.id] };
     if (m.id === stopAfter) break;
   }
@@ -280,7 +279,7 @@ function mockTrace(
     levelDb[h] = level;
     if (m.type === "compressor") {
       const s = compressorSettings(mod);
-      gainDb[h] = mixedGainDb(staticGainDb(level, s.thresholdDb, s.ratio, s.kneeDb), s.mix);
+      gainDb[h] = staticGainDb(level, s.thresholdDb, s.ratio, s.kneeDb);
     } else if (m.type === "gate") {
       gainDb[h] = gateStaticGainDb(level, gateSettings(mod));
     } else {

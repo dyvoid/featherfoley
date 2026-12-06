@@ -889,16 +889,18 @@ def test_level_change_is_rms_over_the_non_silent_parts() -> None:
     assert dsp.level_change_db(x, silent, SR) < -200
 
 
-def test_cards_get_the_level_change_but_not_for_reverse() -> None:
+def test_only_modules_with_a_mix_report_the_level_change() -> None:
     x = _noise()
     store = FxStore(1 << 30)
     res = render(
         store,
         store.add_source(x, SR),
-        _chain(_mod("g", "gain", gain_db=-6.0), _mod("r", "reverse")),
+        _chain(_mod("g", "gain", gain_db=-6.0), _mod("c", "clipper", reduction_db=6.0)),
     )
-    assert res.info["g"]["level_change_db"] == pytest.approx(-6.0, abs=0.01)
-    assert "level_change_db" not in res.info["r"]
+    assert "level_change_db" not in res.info["g"]
+    c = res.info["c"]
+    expected = 20 * math.log10(c["out_peak"] / c["in_peak"])
+    assert c["level_change_db"] < 0 and c["level_change_db"] > expected - 0.01
 
 
 def test_run_module_lines_the_dry_sound_up_with_a_lagging_module() -> None:
@@ -923,4 +925,6 @@ def test_a_module_cannot_declare_mix_without_its_parameter() -> None:
     from featherfoley.fx.moduledef import ModuleDef
 
     with pytest.raises(ValueError, match="mix"):
-        ModuleDef("x", 1, "X", "", MODULES["gain"].params, MODULES["gain"].process, "Level", mix=True)
+        ModuleDef(
+            "x", 1, "X", "", MODULES["gain"].params, MODULES["gain"].process, "Level", mix=True
+        )

@@ -112,17 +112,15 @@ def test_compressor_trace_is_the_measured_gain_without_makeup() -> None:
     assert t.min_gain_db <= settled and t.gain_db[t.min_at] == t.min_gain_db
 
 
-def test_compressor_trace_takes_the_mix_into_account() -> None:
-    x = _tone(-6.0)
-    full = _trace("compressor", x, threshold_db=-30.0)
-    half = _trace("compressor", x, threshold_db=-30.0, mix_pct=50.0)
-    dry = _trace("compressor", x, threshold_db=-30.0, mix_pct=0.0)
-    assert dry.min_gain_db == pytest.approx(0.0, abs=0.01)
-    # Half the signal compressed: out = in * (g / 2 + 1 / 2), before makeup.
-    g = 10 ** (float(np.median(full.gain_db[500:])) / 20)
-    assert float(np.median(half.gain_db[500:])) == pytest.approx(
-        20 * math.log10(g / 2 + 0.5), abs=0.2
-    )
+@pytest.mark.parametrize("kind", ["compressor", "gate", "de_esser"])
+def test_a_trace_shows_the_module_alone_whatever_the_mix(kind: str) -> None:
+    """The Mix is a blend after the module (ADR 0031): it does not change what the module's
+    trace says it takes off."""
+    x = _tone(-6.0) if kind != "gate" else _tone(-60.0)
+    full = _trace(kind, x)
+    for mix in (50.0, 0.0):
+        t = _trace(kind, x, mix_pct=mix)
+        assert np.allclose(t.gain_db, full.gain_db, atol=1e-4)
 
 
 def test_compressor_silence_is_no_reduction_even_with_makeup() -> None:
