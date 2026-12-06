@@ -64,6 +64,18 @@ class SearchConfig(BaseModel):
     default_k: int = 30
     vector_weight: float = 1.0
     keyword_weight: float = 1.0
+    #: Raw similarity cutoffs for 1, 2, 3 and 4 match bars. Text search and Find similar score on
+    #: different scales (audio against audio runs much higher), so each has its own set.
+    text_match_steps: list[float] = Field(default_factory=lambda: [0.10, 0.20, 0.30, 0.40])
+    similar_match_steps: list[float] = Field(default_factory=lambda: [0.30, 0.50, 0.65, 0.78])
+
+    @model_validator(mode="after")
+    def _steps_ascend(self) -> SearchConfig:
+        for name in ("text_match_steps", "similar_match_steps"):
+            steps: list[float] = getattr(self, name)
+            if len(steps) != 4 or any(a >= b for a, b in zip(steps, steps[1:], strict=False)):
+                raise ValueError(f"search.{name} must be four ascending values")
+        return self
 
 
 class ServerConfig(BaseModel):

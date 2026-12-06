@@ -285,6 +285,16 @@ def test_hybrid_search_filters_and_similarity(tmp_path: Path) -> None:
     sim_hits = engine.find_similar(compute_file_id(w1), k=5)
     assert len(sim_hits) == 2
     assert not any(h.has_match for h in sim_hits)  # whole files, no segment
+    # Strength comes from each kind of search's own cutoffs; keyword and browse hits have none.
+    assert all(h.match_level is None and h.close_match is None for h in hits_kw)
+    assert all(h.match_level is not None for h in sim_hits)
+    cfg.search.similar_match_steps = [-2.0, -1.5, -1.0, -0.5]
+    assert {h.match_level for h in engine.find_similar(compute_file_id(w1), k=5)} == {4}
+    assert all(h.close_match for h in engine.find_similar(compute_file_id(w1), k=5))
+    cfg.search.text_match_steps = [5.0, 6.0, 7.0, 8.0]
+    hybrid = engine.search("wooden floor creak", k=10, mode="hybrid")
+    assert {h.match_level for h in hybrid if h.clap_score is not None} == {0}
+    assert not any(h.close_match for h in hybrid if h.clap_score is not None)
     assert all(h.file_id != compute_file_id(w1) for h in sim_hits)
 
     # Eval harness check
@@ -454,6 +464,28 @@ def test_config_rejects_invalid_search_and_embedding_values() -> None:
     from featherfoley.config import load_config
 
     assert load_config("config.example.toml").search.rrf_k == 60
+    for bad in ([0.1, 0.2, 0.3], [0.1, 0.3, 0.2, 0.4], [0.1, 0.1, 0.2, 0.3]):
+        with pytest.raises(ValidationError):
+            SearchConfig(text_match_steps=bad)
+        with pytest.raises(ValidationError):
+            SearchConfig(similar_match_steps=bad)
+
+
+def test_match_level_counts_cutoffs_reached() -> None:
+    from featherfoley.search import CLOSE_MATCH_LEVEL, match_level
+
+    steps = [0.10, 0.20, 0.30, 0.40]
+    assert [match_level(s, steps) for s in (-0.2, 0.0, 0.10, 0.19, 0.20, 0.35, 0.40, 0.9)] == [
+        0,
+        0,
+        1,
+        1,
+        2,
+        3,
+        4,
+        4,
+    ]
+    assert CLOSE_MATCH_LEVEL == 2
 
 
 def test_indexer_offline_root_is_not_marked_missing(tmp_path: Path) -> None:

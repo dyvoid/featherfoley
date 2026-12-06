@@ -69,6 +69,11 @@ class SearchHit:
     #: The best window came from matching audio (a CLAP chunk). False when it is only the
     #: default first window: browsing, keyword-only hits, file-level similarity.
     has_match: bool = False
+    #: Match strength, 0 (very weak) to 4 (strong), from `clap_score` and the cutoffs in the
+    #: `[search]` config. None when the hit has no audio score (keyword or browse results).
+    match_level: int | None = None
+    #: `match_level` reaches `CLOSE_MATCH_LEVEL`. None together with `match_level`.
+    close_match: bool | None = None
     favorite: bool = False
     user_tags: list[str] = field(default_factory=list)
     note: str = ""
@@ -98,10 +103,21 @@ class SearchHit:
             "bm25_score": round(self.bm25_score, 4) if self.bm25_score is not None else None,
             "rrf_score": round(self.rrf_score, 6),
             "has_match": self.has_match,
+            "match_level": self.match_level,
+            "close_match": self.close_match,
             "favorite": self.favorite,
             "user_tags": self.user_tags,
             "note": self.note,
         }
+
+
+#: The lowest match level that counts as a close match (two bars).
+CLOSE_MATCH_LEVEL = 2
+
+
+def match_level(score: float, steps: Sequence[float]) -> int:
+    """Number of cutoffs in `steps` that `score` reaches: 0 (below the first) to len(steps)."""
+    return sum(1 for step in steps if score >= step)
 
 
 def parse_query(raw_query: str, base_filters: SearchFilters | None = None) -> ParsedQuery:
@@ -400,6 +416,7 @@ class SearchEngine:
                     bm25_score=bm25_score,
                     rrf_score=final_score,
                     has_match=chunk_info is not None,
+                    match_steps=self.config.search.text_match_steps,
                 )
             )
 
@@ -514,6 +531,7 @@ class SearchEngine:
                     bm25_score=None,
                     rrf_score=sim,
                     has_match=False,
+                    match_steps=self.config.search.similar_match_steps,
                 )
             )
         return hits
@@ -529,6 +547,7 @@ class SearchEngine:
         bm25_score: float | None,
         rrf_score: float,
         has_match: bool,
+        match_steps: Sequence[float] | None = None,
     ) -> SearchHit:
         path_str = str(f_row["path"])
         p = Path(path_str)
@@ -538,6 +557,11 @@ class SearchEngine:
         except Exception:
             tags_dict = {}
 
+        level = (
+            match_level(clap_score, match_steps)
+            if clap_score is not None and match_steps is not None
+            else None
+        )
         return SearchHit(
             file_id=str(f_row["file_id"]),
             path=path_str,
@@ -566,6 +590,8 @@ class SearchEngine:
             bm25_score=bm25_score,
             rrf_score=rrf_score,
             has_match=has_match,
+            match_level=level,
+            close_match=level >= CLOSE_MATCH_LEVEL if level is not None else None,
             favorite=u_rec.favorite,
             user_tags=u_rec.user_tags,
             note=u_rec.note,

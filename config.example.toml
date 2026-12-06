@@ -24,6 +24,12 @@ vector_candidates = 300
 keyword_candidates = 100
 rrf_k = 60
 default_k = 30
+# Raw similarity needed for 1, 2, 3 and 4 match bars next to a result. Text search and
+# Find similar score on different scales, so each has its own four cutoffs (ascending).
+# Two bars or more counts as a close match; when no result reaches two bars the list says so.
+# Raise a value to make that many bars harder to earn, lower it to make them easier.
+text_match_steps = [0.10, 0.20, 0.30, 0.40]
+similar_match_steps = [0.30, 0.50, 0.65, 0.78]
 
 [server]
 # "0.0.0.0" serves the UI to other machines on your LAN (no auth; trusted networks only).
