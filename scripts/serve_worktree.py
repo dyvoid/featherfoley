@@ -1,11 +1,12 @@
 """Serve a branch as a test build next to the running app, without touching the checkout.
 
     uv run --no-project python scripts/serve_worktree.py <branch> [--port 8800] [--refresh]
-    uv run --no-project python scripts/serve_worktree.py <branch> --remove
+    uv run --no-project python scripts/serve_worktree.py --remove
 
-Creates a git worktree for <branch> beside the checkout (in `featherfoley-test/`, a sibling of the
-checkout folder), syncs its Python environment and builds its web UI, then serves it in the
-foreground on --port. Stop it with Ctrl-C (or by killing the process tree it was started as).
+Uses one git worktree beside the checkout (in `featherfoley-test/`, a sibling of the checkout
+folder), created on first use and moved to <branch> on every later run, so its Python environment
+and node_modules are installed once and reused. It syncs the Python environment, builds the web
+UI, then serves it in the foreground on --port. Stop it with Ctrl-C (or by killing the process tree it was started as).
 
 The checkout's own config, running app and library data are only read. The test build gets a
 generated config (`featherfoley-test/config.toml`: a copy of the checkout's config.toml with its
@@ -116,15 +117,19 @@ def _prepare_config(root: Path, test_dir: Path, port: int, refresh: bool) -> Pat
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("branch", help="Branch to serve (local, or fetched from origin).")
+    ap.add_argument("branch", nargs="?", help="Branch to serve (local, or fetched from origin).")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--refresh", action="store_true", help="Recopy the library index.")
-    ap.add_argument("--remove", action="store_true", help="Remove the branch's worktree and stop.")
+    ap.add_argument(
+        "--remove", action="store_true", help="Delete the test worktree (drops its caches)."
+    )
     args = ap.parse_args()
 
+    if not args.branch and not args.remove:
+        ap.error("a branch is required")
     root = _checkout_root()
     test_dir = root.parent / "featherfoley-test"
-    worktree = test_dir / "wt" / re.sub(r"[^A-Za-z0-9._-]+", "-", args.branch)
+    worktree = test_dir / "wt"
 
     if args.remove:
         if worktree.exists():
@@ -135,17 +140,23 @@ def main() -> None:
     if _port_in_use(args.port):
         sys.exit(f"Port {args.port} is in use: another test server (or the app) is running there.")
 
+    has_local = (
+        subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{args.branch}"],
+            cwd=root,
+            stdout=subprocess.DEVNULL,
+        ).returncode
+        == 0
+    )
+    ref = args.branch if has_local else f"origin/{args.branch}"
+    # Detached: the worktree never claims the branch, so the checkout can still use it.
     if not worktree.exists():
         worktree.parent.mkdir(parents=True, exist_ok=True)
-        has_local = (
-            subprocess.run(
-                ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{args.branch}"], cwd=root
-            ).returncode
-            == 0
-        )
-        ref = args.branch if has_local else f"origin/{args.branch}"
-        # Detached: the worktree never claims the branch, so the checkout can still use it.
         _git(["worktree", "add", "--detach", str(worktree), ref], root)
+    else:
+        # The one worktree is reused: its .venv and node_modules stay, so a switch only costs
+        # the difference (uv and npm are no-ops when the lockfiles did not change).
+        _git(["checkout", "--detach", "--force", ref], worktree)
 
     config = _prepare_config(root, test_dir, args.port, args.refresh)
     env = {**os.environ, "FEATHERFOLEY_CONFIG": str(config)}
