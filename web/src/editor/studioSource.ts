@@ -1,4 +1,5 @@
 import { SearchHit } from "../types";
+import type { StoredAs } from "./audio/outputFormat";
 
 /** A rendered loop or take that replaced the Studio's file ("Replace source"). */
 export interface DerivedSource {
@@ -9,6 +10,9 @@ export interface DerivedSource {
   sampleRate: number;
   /** The library file the work started from: preselects its folder and lends its user data. */
   origin: SearchHit | null;
+  /** What the file it was made from was stored as, so "Source" still means that file's
+   * values; null when unknown. */
+  storedAs: StoredAs | null;
 }
 
 /** What a Studio session edits. Fixed for the session's lifetime. */

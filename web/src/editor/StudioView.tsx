@@ -652,7 +652,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         : { kind: "pcm", channels: source.channels, sampleRate: source.sampleRate };
     const session = new FxSession(ref);
     fxRef.current = session;
-    setStoredAs(null);
+    setStoredAs(source.kind === "derived" ? source.storedAs : null);
     if (source.kind === "derived") {
       show(source.channels, source.sampleRate);
     } else {
@@ -2561,9 +2561,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
       stopVariationPlayback();
       transportRef.current?.stop();
       setIsPlaying(false);
-      onReplaceSource({ kind: "derived", name, channels: [...channels], sampleRate: sr, origin });
+      onReplaceSource({
+        kind: "derived",
+        name,
+        channels: [...channels],
+        sampleRate: sr,
+        origin,
+        // Its per-format values hold only at the rate they were worked out for.
+        storedAs: storedAs?.sample_rate === sr ? storedAs : null,
+      });
     },
-    [origin, onReplaceSource, stopVariationPlayback]
+    [origin, storedAs, onReplaceSource, stopVariationPlayback]
   );
 
   // ----- Status for the app: tab label and the guards around replacing work -----
