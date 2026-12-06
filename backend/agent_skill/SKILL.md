@@ -115,6 +115,15 @@ refuses (exit 2), `apply` adds " (2)". Outputs written inside a library folder a
 away, so they are searchable (`--no-index` skips that): the result's `in_library` says whether
 they were, and `indexed` holds what indexing did. An empty chain converts the format only.
 
+## Round-robin takes
+
+`featherfoley variations generate <file_id or file> --to <folder> -n 6 --json` writes takes of one
+sound that differ a little in pitch, movement, loudness, tone and length (`<name>_var_01` and on),
+for sounds that play many times. `--length 0` keeps every take as long as the source; `--mode
+melodic` keeps tonal sounds in key; `--chain chain.json` processes the sound first. The result's
+`seed` with the same sound and settings makes the same takes again; another seed makes new ones.
+Output formats and indexing work as for `fx render`.
+
 ## Deliver files
 
 ```

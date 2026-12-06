@@ -8,11 +8,18 @@
 - POST /api/fx/sources/{id}/silence                  the [start, end) frames that drop the silence
                                                      at both ends (Trim silence)
 - POST /api/fx/render?format=f32|i16  {source_id, chain}  render; planar audio in the body
-- GET /api/fx/modules                                the module registry with param schemas
+- POST /api/fx/variations?format=f32|i16 {source_id, chain, spec, seed, indices, base_name}
+                                                     round-robin takes of the chain's output
+- GET /api/fx/modules                                the module registry with param schemas,
+                                                     and the Variations defaults
 
 Render bodies are planar little-endian: every frame of channel 0, then channel 1, and so on.
 `f32` is float32. `i16` is int16 scaled to the render's peak (X-Fx-Scale): the value is
 sample * scale / 32767, so levels above full scale survive at half the bytes of float32.
+
+A variations body is a little-endian uint32 byte length, that many bytes of UTF-8 JSON (the
+batch seed and each take's frames, scale and description), then each take's planar audio in
+the order the JSON lists them.
 """
 
 from __future__ import annotations
@@ -40,6 +47,9 @@ from .dsp import Audio, peak_of
 from .modules import describe_registry
 from .region import detect_silence
 from .store import FxStore, Source
+from .variation_spec import MAX_TAKES, VariationSpec
+from .variations import generate as generate_variations
+from .variations import new_seed, take_name
 
 MAX_CHANNELS = 32
 MIN_SAMPLE_RATE = 1000
@@ -67,6 +77,18 @@ class RenderBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_id: str = Field(min_length=1)
     chain: ChainSpec
+
+
+class VariationsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: str = Field(min_length=1)
+    chain: ChainSpec
+    spec: VariationSpec = VariationSpec()
+    #: The batch seed; a new one when omitted. The response gives the one used.
+    seed: int | None = Field(default=None, ge=0, le=0xFFFFFFFF)
+    #: Only these takes of the batch (a re-roll); all of them when omitted.
+    indices: list[int] | None = Field(default=None, max_length=MAX_TAKES)
+    base_name: str = Field(default="take", max_length=255)
 
 
 def _source_json(src: Source, probe: ProbeInfo | None = None, name: str = "") -> dict[str, Any]:
@@ -226,5 +248,56 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             "Cache-Control": "no-store",
         }
         return Response(content=payload, media_type="application/octet-stream", headers=headers)
+
+    @router.post("/variations")
+    def fx_variations(body: VariationsBody, format: Literal["f32", "i16"] = "f32") -> Response:
+        src = fx_store.get_source(body.source_id)
+        if src is None:
+            raise HTTPException(status_code=404, detail="source not found")
+        if body.chain.stop_after is not None:
+            raise HTTPException(status_code=422, detail="takes are made from the whole chain")
+        if body.indices and max(body.indices) >= body.spec.count or min(body.indices or [0]) < 0:
+            raise HTTPException(status_code=422, detail="take indices must be within the count")
+        seed = new_seed() if body.seed is None else body.seed
+        try:
+            # No generation: this must not stop, or be stopped by, the Studio's own renders.
+            result = render(fx_store, src, body.chain)
+            takes = generate_variations(
+                result.audio, result.sample_rate, body.spec, seed, body.indices
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RenderError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        parts: list[bytes] = []
+        described: list[dict[str, Any]] = []
+        for t in takes:
+            payload, s = encode_audio(t.audio, format)
+            parts.append(payload)
+            described.append(
+                {
+                    "index": t.index,
+                    "name": take_name(body.base_name, t.index),
+                    "seed": t.seed,
+                    "channels": int(t.audio.shape[0]),
+                    "frames": int(t.audio.shape[1]),
+                    "scale": s,
+                    "semitones": t.semitones,
+                    "length_ratio": t.length_ratio,
+                    "tone_db": list(t.tone_db),
+                    "pitch_curve": t.pitch_curve,
+                    "volume_curve": t.volume_curve,
+                    "peaks": t.peaks,
+                }
+            )
+        head = json.dumps(
+            {"seed": seed, "sample_rate": result.sample_rate, "format": format, "takes": described},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return Response(
+            content=b"".join([len(head).to_bytes(4, "little"), head, *parts]),
+            media_type="application/octet-stream",
+            headers={"Cache-Control": "no-store"},
+        )
 
     return router

@@ -347,6 +347,41 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--sample-rate` INT | Resample the output (Hz). |
 | `--no-index` | Do not index outputs written inside a library folder (they are by default). |
 
+### `variations generate`
+
+`featherfoley variations generate SOUND [OPTIONS]`
+
+Make round-robin takes of one sound, one file each (<name>_var_01 and on). Settings left out keep their defaults; existing files are kept (a new name gets " (2)").
+
+Runs `variations_generate` (always runs here). JSON result: `VariationsResult`.
+
+Then runs `index_files` (changes the library; goes through the server serving it when one runs, else runs here).
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--to` PATH (required) | The folder to write the takes into. |
+| `--count` / `-n` INT | Takes in a batch. Default 6. |
+| `--mode` STR | foley: free pitch and movement. melodic: stays in key (detunes at low pitch settings, snaps to scale steps at high ones). Default foley. |
+| `--pitch` FLOAT | Spread of each take's overall pitch (%). Default 35. |
+| `--drift` FLOAT | Pitch bending over time within a take (%). Default 25. |
+| `--volume` FLOAT | Loudness contour and hit strength spread (%). Default 20. |
+| `--points` INT | Bends in the drift and volume curves. Default 5. |
+| `--unlink` | The volume moves on its own, not with the pitch drift. |
+| `--tone` FLOAT | Tone (brightness, body, resonance) spread (%). Default 35. |
+| `--attack` FLOAT | Spread of the first ~30 ms's snap (%). Default 35. |
+| `--length` FLOAT | Length spread, pitch unchanged (%); 0 keeps it. Default 8. |
+| `--protect-start` FLOAT | Share of the start kept free of drift and swell (%). Default 15. |
+| `--protect-end` FLOAT | Share of the end kept free of drift and swell (%). Default 10. |
+| `--no-formants` | Leave the tone shift that comes with a pitch shift. |
+| `--seed` INT | Batch seed: the same sound, settings and seed give the same takes. |
+| `--chain` PATH | A chain JSON file run over the sound first. |
+| `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
+| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
+| `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
+| `--sample-rate` INT | Resample the output (Hz). |
+| `--no-index` | Do not index outputs written inside a library folder (they are by default). |
+
 ### `skill install`
 
 `featherfoley skill install [AGENT] [OPTIONS]`
@@ -729,6 +764,27 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 
 - `count` (integer)
 - `sounds` (list of UserDataEntry): The sounds' user data after the change.
+
+`VariationFile`
+
+- `source` (string)
+- `source_file_id` (string or null): Set when the source is in the library.
+- `target` (string or null): The file written; null when this one failed.
+- `duration_s` (number or null)
+- `sample_rate` (integer or null)
+- `error` (string or null): Why this file failed.
+- `take` (integer): The take's number in the batch, from 1.
+- `semitones` (number): The take's overall pitch shift.
+- `length_ratio` (number): Take length / source length.
+
+`VariationsResult`
+
+- `destination` (string)
+- `seed` (integer): The batch seed; pass it again to make the same takes.
+- `count` (integer): Files written.
+- `files` (list of VariationFile)
+- `in_library` (boolean): The destination is inside a library root, so `index_files` can index it.
+- `indexed` (IndexFilesResult or null): Set when the CLI indexed the outputs right away.
 
 ## Effect modules
 

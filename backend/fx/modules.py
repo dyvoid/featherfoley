@@ -408,5 +408,12 @@ MODULES: dict[str, ModuleDef] = {
 
 
 def describe_registry() -> dict[str, Any]:
-    """Every module's type, version and parameter schema, as GET /api/fx/modules returns it."""
-    return {"categories": list(CATEGORIES), "modules": [m.describe() for m in MODULES.values()]}
+    """Every module's type, version and parameter schema, as GET /api/fx/modules returns it, with
+    the Variations page's default settings (the Studio has no other copy of them)."""
+    from .variation_spec import VariationSpec
+
+    return {
+        "categories": list(CATEGORIES),
+        "modules": [m.describe() for m in MODULES.values()],
+        "variation_defaults": VariationSpec().model_dump(),
+    }

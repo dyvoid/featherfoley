@@ -40,9 +40,9 @@ log = logging.getLogger(__name__)
 #: part of fx_render and fx_apply.
 NOT_TOOLS = frozenset({"index", "eval", "index_files"})
 #: Commands that write files on this machine without changing the library.
-WRITES_FILES = frozenset({"fx_render", "fx_apply", "export"})
+WRITES_FILES = frozenset({"fx_render", "fx_apply", "variations_generate", "export"})
 #: Commands whose outputs inside a library folder are indexed afterwards, as the CLI does.
-INDEXES_OUTPUTS = frozenset({"fx_render", "fx_apply"})
+INDEXES_OUTPUTS = frozenset({"fx_render", "fx_apply", "variations_generate"})
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -74,7 +74,8 @@ loudness (lufs_integrated), loop_score, tags_summary and filename, and offer the
 list. `favorite`, `tag` and `note` change the user's library data: only when asked. `fx_modules`
 lists the effect modules; `fx_render` and `fx_apply` take a chain as a JSON object (`{"version":
 1, "modules": [{"id": "a", "type": "normalize", "version": 1, "params": {"peak_dbfs": -1}}]}`)
-and write new files, never over existing ones. Paths are on the machine running FeatherFoley:
+and write new files, never over existing ones; `variations_generate` writes round-robin takes of
+one sound. Paths are on the machine running FeatherFoley:
 give absolute paths. A failed call returns {"error": {"code", "message"}}; the message says what
 to do."""
 

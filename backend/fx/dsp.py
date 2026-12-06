@@ -117,7 +117,7 @@ def reverse(x: Audio) -> Audio:
 # ----- Fades -----
 
 
-def _fade_in_gain(curve: FadeCurve, t: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+def fade_in_gain(curve: FadeCurve, t: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
     if curve == "linear":
         return t
     if curve == "equal-power":
@@ -125,7 +125,7 @@ def _fade_in_gain(curve: FadeCurve, t: npt.NDArray[np.float64]) -> npt.NDArray[n
     return (1 - np.cos(t * math.pi)) / 2
 
 
-def _fade_out_gain(curve: FadeCurve, t: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+def fade_out_gain(curve: FadeCurve, t: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
     if curve == "linear":
         return 1 - t
     if curve == "equal-power":
@@ -140,12 +140,12 @@ def fades(x: Audio, sample_rate: int, in_ms: float, out_ms: float, curve: FadeCu
     n_in = min(n, max(0, ms_to_samples(in_ms, sample_rate)))
     if n_in > 1:
         t = (np.arange(n_in, dtype=np.float64) + 0.5) / n_in
-        g = _fade_in_gain(curve, t)
+        g = fade_in_gain(curve, t)
         out[:, :n_in] = (out[:, :n_in].astype(np.float64) * g).astype(np.float32)
     n_out = min(n, max(0, ms_to_samples(out_ms, sample_rate)))
     if n_out > 1:
         t = (np.arange(n_out, dtype=np.float64) + 0.5) / n_out
-        g = _fade_out_gain(curve, t)
+        g = fade_out_gain(curve, t)
         tail = out[:, n - n_out :].astype(np.float64) * g
         out[:, n - n_out :] = tail.astype(np.float32)
     return out

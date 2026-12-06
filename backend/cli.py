@@ -53,10 +53,17 @@ from .commands import (
     StatusResult,
     UserDataResult,
 )
-from .commands_fx import FxApplyResult, FxModulesResult, FxRenderResult, OutputFormatsResult
+from .commands_fx import (
+    FxApplyResult,
+    FxModulesResult,
+    FxRenderResult,
+    OutputFormatsResult,
+    VariationsResult,
+)
 from .config import Config, ConfigNotFoundError, load_config
 from .dispatch import run as _run
 from .dispatch import wait_for_index, with_indexed_outputs
+from .fx.variation_spec import VariationSpec
 from .search_types import SearchMode
 
 app = typer.Typer(
@@ -1171,6 +1178,148 @@ def cmd_fx_apply(
             "recursive": recursive,
             "suffix": suffix,
             "trim_silence": trim_silence,
+            "format": fmt,
+            "bit_depth": bit_depth,
+            "bitrate_kbps": bitrate,
+            "sample_rate": sample_rate,
+        },
+        as_json,
+        config_file,
+        render,
+        then=None if no_index else with_indexed_outputs,
+    )
+
+
+# --- Variations ---------------------------------------------------------------------------------
+
+variations_app = typer.Typer(
+    help="Round-robin takes: copies of one sound that differ a little each time it plays.",
+    no_args_is_help=True,
+)
+app.add_typer(variations_app, name="variations")
+
+_SPEC = VariationSpec.model_fields
+
+
+def _spec_help(field: str) -> str:
+    return f"{_SPEC[field].description} Default {_SPEC[field].default}."
+
+
+@variations_app.command("generate")
+@_runs("variations_generate", "index_files")
+def cmd_variations_generate(
+    sound: Annotated[
+        str,
+        typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False),
+    ],
+    to: Annotated[Path, typer.Option("--to", help="The folder to write the takes into.")],
+    count: Annotated[
+        int | None, typer.Option("--count", "-n", help=_spec_help("count"), show_default=False)
+    ] = None,
+    mode: Annotated[
+        str | None, typer.Option("--mode", help=_spec_help("mode"), show_default=False)
+    ] = None,
+    pitch: Annotated[
+        float | None, typer.Option("--pitch", help=_spec_help("pitch_shift"), show_default=False)
+    ] = None,
+    drift: Annotated[
+        float | None,
+        typer.Option("--drift", help=_spec_help("drift_amount"), show_default=False),
+    ] = None,
+    volume: Annotated[
+        float | None,
+        typer.Option("--volume", help=_spec_help("volume_amount"), show_default=False),
+    ] = None,
+    points: Annotated[
+        int | None,
+        typer.Option("--points", help=_spec_help("control_points"), show_default=False),
+    ] = None,
+    unlink: Annotated[
+        bool,
+        typer.Option("--unlink", help="The volume moves on its own, not with the pitch drift."),
+    ] = False,
+    tone: Annotated[
+        float | None, typer.Option("--tone", help=_spec_help("tone_spread"), show_default=False)
+    ] = None,
+    attack: Annotated[
+        float | None,
+        typer.Option("--attack", help=_spec_help("attack_snap"), show_default=False),
+    ] = None,
+    length: Annotated[
+        float | None,
+        typer.Option("--length", help=_spec_help("length_spread_pct"), show_default=False),
+    ] = None,
+    protect_start: Annotated[
+        float | None,
+        typer.Option("--protect-start", help=_spec_help("protect_start_pct"), show_default=False),
+    ] = None,
+    protect_end: Annotated[
+        float | None,
+        typer.Option("--protect-end", help=_spec_help("protect_end_pct"), show_default=False),
+    ] = None,
+    no_formants: Annotated[
+        bool,
+        typer.Option("--no-formants", help="Leave the tone shift that comes with a pitch shift."),
+    ] = False,
+    seed: Annotated[
+        int | None,
+        typer.Option(
+            "--seed",
+            help="Batch seed: the same sound, settings and seed give the same takes.",
+            show_default=False,
+        ),
+    ] = None,
+    chain: Annotated[
+        Path | None,
+        typer.Option("--chain", help="A chain JSON file run over the sound first."),
+    ] = None,
+    fmt: Annotated[
+        str | None, typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default wav.")
+    ] = None,
+    bit_depth: BitDepthOpt = None,
+    bitrate: BitrateOpt = None,
+    sample_rate: SampleRateOpt = None,
+    no_index: NoIndexOpt = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Make round-robin takes of one sound, one file each (<name>_var_01 and on). Settings left
+    out keep their defaults; existing files are kept (a new name gets " (2)")."""
+    given: dict[str, Any] = {
+        "count": count,
+        "mode": mode,
+        "pitch_shift": pitch,
+        "drift_amount": drift,
+        "volume_amount": volume,
+        "control_points": points,
+        "link_pitch_and_volume": False if unlink else None,
+        "tone_spread": tone,
+        "attack_snap": attack,
+        "length_spread_pct": length,
+        "protect_start_pct": protect_start,
+        "protect_end_pct": protect_end,
+        "preserve_formants": False if no_formants else None,
+    }
+
+    def render(res: VariationsResult) -> None:
+        console.print(
+            f"[bold green]Wrote {res.count} take(s)[/bold green] to {escape(res.destination)} "
+            f"(seed {res.seed})"
+        )
+        for f in res.files:
+            console.print(
+                f"  {escape(Path(f.target or '').name)}  {f.duration_s:.2f} s  "
+                f"{f.semitones:+.2f} st"
+            )
+
+    _execute(
+        "variations_generate",
+        {
+            "sound": _absolute_reference(sound),
+            "destination": os.path.abspath(to),
+            "chain": os.path.abspath(chain) if chain else None,
+            "spec": {k: v for k, v in given.items() if v is not None},
+            "seed": seed,
             "format": fmt,
             "bit_depth": bit_depth,
             "bitrate_kbps": bitrate,

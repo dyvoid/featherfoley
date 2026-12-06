@@ -985,5 +985,20 @@
         }
       ]
     }
-  ]
+  ],
+  "variation_defaults": {
+    "mode": "foley",
+    "count": 6,
+    "pitch_shift": 35,
+    "drift_amount": 25,
+    "volume_amount": 20,
+    "control_points": 5,
+    "link_pitch_and_volume": true,
+    "tone_spread": 35,
+    "protect_start_pct": 15,
+    "protect_end_pct": 10,
+    "length_spread_pct": 8,
+    "preserve_formants": true,
+    "attack_snap": 35
+  }
 }

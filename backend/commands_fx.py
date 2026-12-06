@@ -27,6 +27,7 @@ from .commands import (
     CommandError,
     command,
 )
+from .fx.variation_spec import VariationSpec
 
 if TYPE_CHECKING:
     from .fx.chain import ChainSpec
@@ -235,52 +236,51 @@ class RegionParams(BaseModel):
         return self
 
 
-def _render_to(
-    ctx: CommandContext,
-    chain: ChainSpec,
-    source_path: str,
-    target: str,
-    spec: EncodeSpec,
-    region: RegionParams,
-    depth_from_source: bool = False,
-) -> tuple[float, int]:
-    """Decode `source_path`, render `chain` over it and encode the result to `target`, which
-    must not exist; written through a temporary file, so a failure leaves nothing. With
-    `depth_from_source`, a lossless output takes the source's bit depth. Returns the output's
-    duration in seconds and its sample rate."""
-    import soundfile as sf
-
+def _decode(ctx: CommandContext, source_path: str) -> tuple[Any, Any]:
+    """The sound at `source_path` as planar float32, and what ffprobe found about it."""
     from .decode import DecodeError, decode_audio_planar_probed
-    from .export_metadata import SourceLink
-    from .fx.chain import RenderError, clamp_region, render
-    from .fx.region import resolve_region
-    from .fx.store import FxStore
-    from .scan import to_os_path
-    from .transcode import TranscodeError, source_bit_depth, transcode_file
 
     cfg = ctx.config
     try:
-        audio, probe = decode_audio_planar_probed(source_path, cfg.paths.ffmpeg, cfg.paths.ffprobe)
+        return decode_audio_planar_probed(source_path, cfg.paths.ffmpeg, cfg.paths.ffprobe)
     except DecodeError as exc:
         raise CommandError("invalid_argument", f"Could not decode {source_path}: {exc}") from exc
-    sr = probe.sample_rate
+
+
+def _source_depth(spec: EncodeSpec, probe: Any, depth_from_source: bool) -> EncodeSpec:
+    """With `depth_from_source`, a lossless output takes the source's bit depth."""
+    from .transcode import source_bit_depth
+
     depth = source_bit_depth(spec.format, probe.bit_depth, probe.float_samples)
     if depth_from_source and depth is not None:
-        spec = replace(spec, bit_depth=depth)
-    try:
-        span = resolve_region(audio, sr, region.start, region.end, region.trim_silence)
-    except ValueError as exc:
-        raise CommandError("invalid_argument", f"{Path(source_path).name}: {exc}") from exc
-    if span is not None:
-        chain = chain.model_copy(update={"region": span})
-    store = FxStore(cfg.studio.fx_cache_mb * 1024 * 1024)
-    try:
-        result = render(store, store.add_source(audio, sr), chain)
-    except RenderError as exc:
-        raise CommandError("failed", f"{Path(source_path).name}: {exc}") from exc
-    audio_frames = int(audio.shape[-1])
-    del audio, store
+        return replace(spec, bit_depth=depth)
+    return spec
 
+
+def _run_chain(ctx: CommandContext, chain: ChainSpec, audio: Any, sr: int, name: str) -> Any:
+    """`chain` rendered over `audio`."""
+    from .fx.chain import RenderError, render
+    from .fx.store import FxStore
+
+    store = FxStore(ctx.config.studio.fx_cache_mb * 1024 * 1024)
+    try:
+        return render(store, store.add_source(audio, sr), chain).audio
+    except RenderError as exc:
+        raise CommandError("failed", f"{name}: {exc}") from exc
+
+
+def _write_audio(
+    ctx: CommandContext, audio: Any, sr: int, target: str, spec: EncodeSpec, source: Any
+) -> tuple[float, int]:
+    """Encode `audio` to `target`, which must not exist; written through a temporary file, so
+    a failure leaves nothing. `source` (a SourceLink) says where it comes from, for the
+    exported metadata. Returns the output's duration in seconds and its sample rate."""
+    import soundfile as sf
+
+    from .scan import to_os_path
+    from .transcode import TranscodeError, transcode_file
+
+    cfg = ctx.config
     os_target = to_os_path(target)
     # Both temporaries sit next to the target: same drive (the render can be GBs; the system temp
     # drive may be small), and the final rename stays atomic. RF64 has no 4 GB limit.
@@ -288,17 +288,9 @@ def _render_to(
     wav_tmp = f"{os_target}.{os.getpid()}.render.tmp"
     out_tmp = f"{os_target}.{os.getpid()}.partial"
     try:
-        sf.write(wav_tmp, result.audio.T, result.sample_rate, subtype="FLOAT", format="RF64")
-        # A reversed output is not a stretch of the source: its place in it is unknown.
-        reversed_ = sum(m.enabled and m.type == "reverse" for m in chain.modules) % 2 == 1
-        start = clamp_region(chain.region, audio_frames)[0]
+        sf.write(wav_tmp, audio.T, sr, subtype="FLOAT", format="RF64")
         transcode_file(
-            wav_tmp,
-            out_tmp,
-            spec,
-            cfg.paths.ffmpeg,
-            dither=cfg.output.dither,
-            source=SourceLink(path=source_path, start_s=None if reversed_ else start / sr),
+            wav_tmp, out_tmp, spec, cfg.paths.ffmpeg, dither=cfg.output.dither, source=source
         )
         # A hard link, not a rename: os.rename replaces an existing target silently on POSIX.
         # os.link refuses one atomically on every OS, even one that appeared while this file
@@ -314,9 +306,43 @@ def _render_to(
         for leftover in (wav_tmp, out_tmp):
             with suppress(OSError):
                 os.remove(leftover)
-    frames = result.audio.shape[1]
-    out_rate = spec.sample_rate or result.sample_rate
-    return round(frames / result.sample_rate, 3), out_rate
+    frames = audio.shape[1]
+    out_rate = spec.sample_rate or sr
+    return round(frames / sr, 3), out_rate
+
+
+def _render_to(
+    ctx: CommandContext,
+    chain: ChainSpec,
+    source_path: str,
+    target: str,
+    spec: EncodeSpec,
+    region: RegionParams,
+    depth_from_source: bool = False,
+) -> tuple[float, int]:
+    """Decode `source_path`, render `chain` over it and encode the result to `target` (see
+    `_write_audio`). With `depth_from_source`, a lossless output takes the source's bit depth."""
+    from .export_metadata import SourceLink
+    from .fx.chain import clamp_region
+    from .fx.region import resolve_region
+
+    audio, probe = _decode(ctx, source_path)
+    sr = probe.sample_rate
+    spec = _source_depth(spec, probe, depth_from_source)
+    try:
+        span = resolve_region(audio, sr, region.start, region.end, region.trim_silence)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", f"{Path(source_path).name}: {exc}") from exc
+    if span is not None:
+        chain = chain.model_copy(update={"region": span})
+    out = _run_chain(ctx, chain, audio, sr, Path(source_path).name)
+    audio_frames = int(audio.shape[-1])
+    del audio
+    # A reversed output is not a stretch of the source: its place in it is unknown.
+    reversed_ = sum(m.enabled and m.type == "reverse" for m in chain.modules) % 2 == 1
+    start = clamp_region(chain.region, audio_frames)[0]
+    link = SourceLink(path=source_path, start_s=None if reversed_ else start / sr)
+    return _write_audio(ctx, out, sr, target, spec, link)
 
 
 def _source_path(ctx: CommandContext, ref: str) -> tuple[str, str | None]:
@@ -558,6 +584,107 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
         files=files,
         in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
         warnings=[f"{failed} of {len(files)} files failed; see their error."] if failed else [],
+    )
+
+
+# --- variations_generate ------------------------------------------------------------------------
+
+
+class VariationsParams(OutputParams):
+    sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
+    destination: str = Field(
+        min_length=1, description="The folder to write the takes into (created if needed)."
+    )
+    chain: str | dict[str, Any] | None = Field(
+        default=None,
+        description="A chain file's path, or the chain itself, run over the sound first: the "
+        "takes are made from its output.",
+    )
+    spec: VariationSpec = Field(
+        default_factory=VariationSpec, description="How the takes differ; count is how many."
+    )
+    seed: int | None = Field(
+        default=None,
+        ge=0,
+        le=0xFFFFFFFF,
+        description="The batch seed: the same sound, spec and seed give the same takes. "
+        "Default: a new one (the result gives it).",
+    )
+
+
+class VariationFile(RenderedFile):
+    take: int = Field(description="The take's number in the batch, from 1.")
+    semitones: float = Field(description="The take's overall pitch shift.")
+    length_ratio: float = Field(description="Take length / source length.")
+
+
+class VariationsResult(BaseModel):
+    destination: str
+    seed: int = Field(description="The batch seed; pass it again to make the same takes.")
+    count: int = Field(description="Files written.")
+    files: list[VariationFile]
+    in_library: bool = Field(
+        description="The destination is inside a library root, so `index_files` can index it."
+    )
+    indexed: IndexFilesResult | None = Field(
+        default=None, description="Set when the CLI indexed the outputs right away."
+    )
+
+
+@command("variations_generate", VariationsParams, VariationsResult)
+def variations_generate(ctx: CommandContext, p: VariationsParams) -> VariationsResult:
+    """Make round-robin takes of one sound: copies that differ a little in pitch, movement,
+    loudness, tone and length, one file each, named <name>_var_01 and on."""
+    from .commands import _unique_name
+    from .export_metadata import SourceLink
+    from .fx.variations import generate, new_seed, take_name
+    from .scan import to_os_path
+
+    chain = load_chain(p.chain) if p.chain is not None else None
+    spec = _encode_spec(p, "wav")
+    source, fid = _source_path(ctx, p.sound)
+    dest = os.path.abspath(p.destination)
+    os_dest = to_os_path(dest)
+    if os.path.exists(os_dest) and not os.path.isdir(os_dest):
+        raise CommandError("invalid_argument", f"Not a folder: {dest}")
+
+    audio, probe = _decode(ctx, source)
+    sr = probe.sample_rate
+    spec = _source_depth(spec, probe, p.bit_depth is None)
+    if chain is not None:
+        audio = _run_chain(ctx, chain, audio, sr, Path(source).name)
+    seed = new_seed() if p.seed is None else p.seed
+    takes = generate(audio, sr, p.spec, seed)
+    del audio
+
+    os.makedirs(os_dest, exist_ok=True)
+    taken = {n.lower() for n in os.listdir(os_dest)}
+    files: list[VariationFile] = []
+    for t in takes:
+        name = _unique_name(take_name(Path(source).stem, t.index) + spec.extension, taken)
+        target = os.path.join(dest, name)
+        # A take keeps the source's description, but it is not a stretch of it.
+        link = SourceLink(path=source, start_s=None)
+        duration, rate = _write_audio(ctx, t.audio, sr, target, spec, link)
+        files.append(
+            VariationFile(
+                source=source,
+                source_file_id=fid,
+                target=target,
+                duration_s=duration,
+                sample_rate=rate,
+                take=t.index + 1,
+                semitones=round(t.semitones, 3),
+                length_ratio=round(t.length_ratio, 4),
+            )
+        )
+        ctx.log(f"[{t.index + 1}/{len(takes)}] {name}")
+    return VariationsResult(
+        destination=dest,
+        seed=seed,
+        count=len(files),
+        files=files,
+        in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
     )
 
 

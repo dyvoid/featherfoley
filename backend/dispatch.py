@@ -153,7 +153,7 @@ def index_outputs(targets: list[str], ctx: CommandContext) -> tuple[IndexFilesRe
 
 
 def with_indexed_outputs(result: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
-    """An fx_render or fx_apply result, with the outputs it wrote into the library indexed."""
+    """An fx_render, fx_apply or variations_generate result, with the outputs it wrote into the library indexed."""
     if not result.in_library:
         return result, execution
     files = [result.file] if hasattr(result, "file") else result.files

@@ -4,8 +4,7 @@ WSOLA (waveform-similarity overlap-add): the sound is resampled, which moves its
 length together, then stretched back to its length without changing the pitch again. The
 stretch copies Hann-windowed frames from the input; each frame's read position may move a
 little (±10 ms) to where the input best continues the previous frame, so overlaps stay in
-phase. The same algorithm as the Variations generator's stretch
-(web/src/editor/audio/timeStretch.ts), with every offset searched and frame centres mapped.
+phase. The Variations generator (`variations.py`) uses the same stretch for its length spread.
 
 Measured on test signals (ADR 0011): harmonic tones and chords stay clean at ±12 semitones,
 and clicks keep their length and land within ~10 ms of their place.
