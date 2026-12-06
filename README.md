@@ -230,8 +230,7 @@ backend/            Python package `featherfoley`
 web/                React + TypeScript + Vite + dyvoided.2 design system SPA
   src/components/   MiniWaveform, SpectrumMeter, DetailPanel, FolderTree, DsSelect/DsRange
   src/editor/       Studio: StudioView, EditorWaveform, SeamScope, the chain UI (chain/),
-                    the backend client (audio/fxClient), loop / split DSP and
-                    the loop-search Web Worker
+                    the backend client (audio/fxClient), loop / split DSP
   e2e/              Playwright tests against a mocked API (the Keyboard Contract)
 tests/              Unit and integration test suite
 docs/               Architecture, ADRs, roadmap, and git workflow

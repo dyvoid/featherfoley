@@ -46,6 +46,9 @@ After v1:
 
 ## Open questions
 
+- Loop search ([ADR 0030](docs/adr/0030-loop-search-on-the-backend.md)) still gives one-shots
+  with a long decaying tail (low-scoring) suggestions.
+
 - The search model runs in its own process and an idle unload ends it ([ADR
   0024](docs/adr/0024-search-model-lifecycle.md)), so each reload pays the torch import too. If
   that wait is too long on a Windows CPU machine, the fix is a faster model-process start, not
