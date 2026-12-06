@@ -253,6 +253,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [searchModePref, setSearchModePref] = useState<LoopSearchMode>("auto");
   const [searching, setSearching] = useState<boolean>(false);
   const [candidates, setCandidates] = useState<LoopCandidate[]>([]);
+  /** Why the last loop search came back empty, shown where its suggestions would be. */
+  const [noLoopsReason, setNoLoopsReason] = useState<string | null>(null);
   const [candIndex, setCandIndex] = useState<number>(-1);
 
   // Edit page state
@@ -796,6 +798,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setLoopStart(0);
         setLoopEnd(newLen);
         setCandidates([]);
+        setNoLoopsReason(null);
         setCandIndex(-1);
       }
     },
@@ -1699,6 +1702,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const controller = new AbortController();
     searchAbortRef.current = controller;
     setSearching(true);
+    setNoLoopsReason(null);
 
     const fileLen = chs[0].length;
     const isEndNearEof = loopEnd >= fileLen - Math.round(0.05 * sampleRate);
@@ -1733,17 +1737,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
         }
         if (res.frames !== fileLen) {
           // The edit changed while the search ran; its positions point into other audio.
+          const msg = "The sound changed during the search. Find loops again.";
           setCandidates([]);
           setCandIndex(-1);
-          setStatusMsg("The sound changed during the search. Find loops again.");
+          setNoLoopsReason(msg);
+          setStatusMsg(msg);
           return;
         }
         setCandidates(res.candidates);
         if (res.candidates.length === 0) {
+          const msg = res.reason ?? "Try a shorter minimum loop length.";
           setCandIndex(-1);
-          setStatusMsg(
-            res.reason ?? "No loop points found. Try a shorter minimum loop length."
-          );
+          setNoLoopsReason(msg);
+          setStatusMsg(`No loops found. ${msg}`);
           return;
         }
         applyCandidate(0, res.candidates);
@@ -1779,6 +1785,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setFadeCurve(DEFAULT_LOOP_CURVE);
     setBakeMode("auto");
     setCandidates([]);
+    setNoLoopsReason(null);
     setCandIndex(-1);
     setStatusMsg("The whole sound loops again");
   }, [processedChannels]);
@@ -4032,6 +4039,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     }}
                     onResetLoop={resetLoop}
                     candidates={candidates}
+                    noLoopsReason={noLoopsReason}
                     candIndex={candIndex}
                     onApplyCandidate={(idx) => applyCandidate(idx)}
                     onClearCandidates={() => {

@@ -63,7 +63,9 @@ test.describe("Studio, loop search on the backend", () => {
     await openPage(app, "loop");
     await app.getByLabel("Min loop length (s)").fill("10");
     await app.getByRole("button", { name: /Find Loops/ }).click();
-    await expect(app.getByText("The sound is shorter than the minimum loop length.")).toBeVisible();
+    // Said where the suggestions would be, not only in the status bar.
+    const none = app.locator(".sfx-candidate-none");
+    await expect(none).toHaveText("No loops found. The sound is shorter than the minimum loop length.");
     await expect(app.locator(".sfx-candidate-chip")).toHaveCount(0);
   });
 });

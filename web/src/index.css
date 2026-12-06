@@ -2141,6 +2141,15 @@ body.sfx-resizing-x {
   padding: 6px 0;
 }
 
+.sfx-candidate-none {
+  color: var(--text-secondary);
+}
+
+.sfx-candidate-none strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .sfx-candidate-chip {
   display: inline-flex;
   align-items: center;

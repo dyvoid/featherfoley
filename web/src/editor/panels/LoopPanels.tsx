@@ -22,6 +22,8 @@ interface LoopPanelsProps {
   onToggleSnap: () => void;
   onResetLoop: () => void;
   candidates: LoopCandidate[];
+  /** Why the last search found nothing; null before a search or when it found loops. */
+  noLoopsReason: string | null;
   candIndex: number;
   onApplyCandidate: (idx: number) => void;
   onClearCandidates: () => void;
@@ -248,7 +250,11 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
 
         {/* Candidate chips */}
         <div className="sfx-candidate-grid">
-          {p.candidates.length === 0 ? (
+          {p.candidates.length === 0 && p.noLoopsReason ? (
+            <div className="sfx-candidate-empty sfx-candidate-none" role="status">
+              <strong>No loops found.</strong> {p.noLoopsReason}
+            </div>
+          ) : p.candidates.length === 0 ? (
             <div className="sfx-candidate-empty">
               Click <strong>Find Loops</strong> (or press <kbd className="sfx-kbd">F</kbd>) to
               scan for phase-aligned loop regions.
