@@ -529,6 +529,8 @@ export async function addModule(page: Page, label: string): Promise<void> {
 export async function openStudioEdited(page: Page): Promise<void> {
   await openStudio(page);
   await addModule(page, "Gain");
+  // The edit triggers a backend render; a save started while it is pending races it.
+  await renderSettled(page);
   await expect(page.getByRole("button", { name: "Save to Library" })).toBeEnabled();
 }
 

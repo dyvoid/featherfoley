@@ -148,7 +148,8 @@ test.describe("slow save", () => {
   }) => {
     await openDialog(app);
     await app.keyboard.press("Enter");
-    await expect(saveDialog(app).getByRole("button", { name: "Saving…" })).toBeDisabled();
+    // An edited sound renders before the request goes out, so the label reads "Save" for a moment.
+    await expect(saveDialog(app).getByRole("button", { name: /^Save(ing…)?$/ })).toBeDisabled();
     await app.keyboard.press("Enter");
     await app.keyboard.press("Enter");
     await expect(saveDialog(app)).toHaveCount(0);
