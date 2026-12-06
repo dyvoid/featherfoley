@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -146,7 +147,7 @@ def run_module(m: PreparedModule, audio: Audio, sample_rate: int) -> tuple[Audio
     info: ModuleInfo = {"in_peak": dsp.peak_of(audio), "out_peak": dsp.peak_of(out)}
     if m.definition.changes_level:
         change = dsp.level_change_db(audio, out, sample_rate)
-        if change is not None:
+        if change is not None and math.isfinite(change):
             info["level_change_db"] = change
     return out, {**info, **result.info}
 

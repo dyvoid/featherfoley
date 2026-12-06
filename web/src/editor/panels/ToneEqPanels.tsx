@@ -86,7 +86,7 @@ export const ToneEqPanels: React.FC<ToneEqPanelsProps> = ({
     []
   );
   const getClip = useCallback(
-    () => rootRef.current?.closest<HTMLElement>(".sfx-module-card-body") ?? null,
+    () => rootRef.current?.closest<HTMLElement>(".sfx-module-card-main") ?? null,
     []
   );
 

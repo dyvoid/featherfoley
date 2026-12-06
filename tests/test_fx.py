@@ -899,3 +899,28 @@ def test_cards_get_the_level_change_but_not_for_reverse() -> None:
     )
     assert res.info["g"]["level_change_db"] == pytest.approx(-6.0, abs=0.01)
     assert "level_change_db" not in res.info["r"]
+
+
+def test_run_module_lines_the_dry_sound_up_with_a_lagging_module() -> None:
+    from featherfoley.fx.chain import PreparedModule, run_module
+    from featherfoley.fx.moduledef import MixParams, ModuleDef, Processed
+
+    def late(x: F32, sr: int, p: MixParams) -> Processed:
+        out = np.zeros_like(x)
+        out[:, 3:] = x[:, :-3]
+        return Processed(out, latency_frames=3)
+
+    d = ModuleDef("late", 1, "Late", "", MixParams, late, category="Tone", mix=True)
+    x = np.zeros((2, 16), dtype=np.float32)
+    x[:, 4] = 1.0
+    out, info = run_module(PreparedModule(_mod("l", "eq"), d, MixParams(mix_pct=50)), x, SR)
+    assert out.shape == x.shape
+    assert np.allclose(out[:, 7], 1.0) and np.count_nonzero(out) == 2
+    assert info["level_change_db"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_module_cannot_declare_mix_without_its_parameter() -> None:
+    from featherfoley.fx.moduledef import ModuleDef
+
+    with pytest.raises(ValueError, match="mix"):
+        ModuleDef("x", 1, "X", "", MODULES["gain"].params, MODULES["gain"].process, "Level", mix=True)

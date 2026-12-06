@@ -23,14 +23,26 @@ export function signedDb(db: number): string {
   return `${sign}${Math.abs(r).toFixed(1)}`;
 }
 
-const LevelChange: React.FC<{ info: FxModuleInfo | undefined }> = ({ info }) => {
-  const change = info?.level_change_db;
+const ABOUT = "How much louder or quieter the sound comes out of this module";
+
+function levelTip(enabled: boolean, info: FxModuleInfo | undefined): string {
+  if (!enabled) {
+    return `${ABOUT}. The module is off, so it changes nothing.`;
+  }
+  if (info === undefined) {
+    return `${ABOUT}. Shown once the sound has been rendered through it.`;
+  }
+  const peaks = `Peak in ${dbfs(info.in_peak)} dBFS, out ${dbfs(info.out_peak)} dBFS.`;
+  if (info.level_change_db === undefined) {
+    return `${ABOUT}. The sound reaching it is silent. ${peaks}`;
+  }
+  return `${ABOUT} (RMS, silent parts left out). ${peaks}`;
+}
+
+const LevelChange: React.FC<{ enabled: boolean; info: FxModuleInfo | undefined }> = ({ enabled, info }) => {
+  const change = enabled ? info?.level_change_db : undefined;
   const text = change === undefined ? "–" : signedDb(change);
-  const peaks = `Peak in ${dbfs(info?.in_peak)} dBFS, out ${dbfs(info?.out_peak)} dBFS.`;
-  const tip =
-    change === undefined
-      ? "How much louder or quieter the sound comes out of this module. Shown once the sound has been rendered through it."
-      : `How much louder or quieter the sound comes out of this module (RMS, silent parts left out). ${peaks}`;
+  const tip = levelTip(enabled, info);
   return (
     <div className="sfx-mix-strip-level">
       <span className="sfx-mix-strip-key">Level</span>
@@ -45,6 +57,6 @@ const LevelChange: React.FC<{ info: FxModuleInfo | undefined }> = ({ info }) => 
 export const MixStrip: React.FC<CardProps> = (p) => (
   <div className="sfx-mix-strip">
     {p.def.mix && <ParamKnob p={p} k={MIX_KEY} />}
-    {p.def.changes_level && <LevelChange info={p.info} />}
+    {p.def.changes_level && <LevelChange enabled={p.module.enabled} info={p.info} />}
   </div>
 );

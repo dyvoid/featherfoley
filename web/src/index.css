@@ -3861,8 +3861,14 @@ button.ds-check:focus-visible {
   min-width: 150px;
 }
 
+/* The EQ's graph keeps its own width; the edge strip adds to the card's. */
 .sfx-module-card[data-type="eq"] {
-  width: 600px;
+  width: max-content;
+}
+
+.sfx-module-card[data-type="eq"] .sfx-module-card-main {
+  flex: none;
+  width: 582px;
 }
 
 .sfx-module-card.selected,
