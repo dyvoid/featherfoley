@@ -90,7 +90,6 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
               aria-label="Crossfade (ms) value"
               type="number"
               min={0}
-              max={10000}
               step={10}
               value={Math.round(p.fadeMs)}
               onChange={(e) => p.setFadeMs(Math.max(0, Number(e.target.value) || 0))}

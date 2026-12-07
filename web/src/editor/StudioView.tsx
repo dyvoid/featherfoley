@@ -1392,7 +1392,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
         (err: unknown) => {
           if (playLoopOnBake.current) {
             playLoopOnBake.current = null;
-            setIsPlaying(false);
+            // A loop that was playing before goes on playing.
+            if (!transportRef.current?.playing) {
+              setIsPlaying(false);
+            }
           }
           if (!renderJobs.current.controller.signal.aborted) {
             reportError(`Loop failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -1438,6 +1441,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setLoopBaked({ keys: [...baked.keys, adoptSnapped(loopQuery, baked.res)], res: baked.res });
       }
       showLoop(key, { ...loopQuery, audio: true }, baked.res);
+      // Play asked for while the points were elsewhere: this loop is baked and loaded already.
+      const pending = playLoopOnBake.current;
+      playLoopOnBake.current = null;
+      if (pending) {
+        const res = baked.res;
+        ensureTransport().playLoop(
+          pending === "seam" ? seamAuditionOffset(res.length, res.sampleRate) : 0
+        );
+      }
       return;
     }
     const known = loopAnswers.current.get(key);
@@ -1458,7 +1470,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       now ? 0 : LOOP_SETTLE_MS
     );
     return () => window.clearTimeout(timer);
-  }, [loopQuery, loopRequests]);
+  }, [loopQuery, loopRequests, ensureTransport]);
   const loopQueryRef = useRef(loopQuery);
   loopQueryRef.current = loopQuery;
   /** Play (or audition the seam) as soon as the loop on screen is baked: asked for now. */

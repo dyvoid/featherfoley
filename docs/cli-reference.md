@@ -485,7 +485,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--to` PATH (required) | The folder to write into. |
 | `--start` FLOAT | Loop start (s). Default: `0`. |
 | `--end` FLOAT | Loop end (s). Default: the end of the sound. |
-| `--fade` FLOAT | Crossfade length (ms) across the loop's seam. Default 350. |
+| `--fade` FLOAT | Crossfade length (ms) across the loop's seam; at most the loop. Default 350. |
 | `--curve` STR | Crossfade shape: equal-power keeps the level up through the blend, cosine is an S-curve, linear a straight ramp. Default equal-power. |
 | `--placement` STR | pre: the end blends into the audio just before the start; post: the start blends in from the audio just after the end; head: only the loop itself (it comes out one crossfade shorter); auto: pre, else post, else head, whichever has room. Default auto. |
 | `--snap` / `--no-snap` | Move the points given onto the nearest rising zero crossing. |

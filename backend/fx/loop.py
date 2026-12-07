@@ -125,9 +125,14 @@ def snap_point(channel: npt.NDArray[np.floating], position: float) -> int:
     return snap_to_zero_crossing(channel, position, SNAP_REACH, "rising")
 
 
-def snap_region(channel: npt.NDArray[np.floating], start: float, end: float) -> tuple[int, int]:
-    """Both loop points moved onto the nearest rising zero crossing within SNAP_REACH."""
-    return snap_point(channel, start), snap_point(channel, end)
+def snap_region(channel: npt.NDArray[np.floating], start: float, end: float) -> tuple[float, float]:
+    """Both loop points moved onto the nearest rising zero crossing within SNAP_REACH. A point on
+    the sound's own start or end stays there, and when snapping would leave less than two frames
+    of loop (both points on one crossing) the points stay as they were."""
+    length = len(channel)
+    s = start if start <= 0 else snap_point(channel, start)
+    e = end if end >= length else snap_point(channel, end)
+    return (s, e) if e - s >= 2 else (start, end)
 
 
 def loop_layout(

@@ -125,6 +125,20 @@ def test_snapping_moves_both_points_onto_rising_zero_crossings() -> None:
     assert (layout_for(x[None, :], SR, 1230, 3170, LoopSpec(), False).start) == 1230
 
 
+def test_snapping_keeps_the_sounds_own_ends_and_never_collapses_the_loop() -> None:
+    t = np.arange(4000)
+    x = np.sin(2 * np.pi * t / 100).astype(np.float32)
+    assert snap_region(x, 0, 4000) == (0, 4000)
+    # Both points nearest the same crossing: snapping would leave no loop, so it is skipped.
+    assert snap_region(x, 1195, 1205) == (1195, 1205)
+
+
+def test_a_crossfade_longer_than_the_loop_is_the_whole_loop() -> None:
+    x = np.zeros((1, 44100), np.float32)
+    lay = layout_for(x, 44100, 1000, 2000, LoopSpec(fade_ms=60000), False)
+    assert lay.fade <= 1000
+
+
 def test_a_continuous_wrap_scores_full_and_a_jump_scores_low() -> None:
     t = np.arange(4410)
     sine = np.sin(2 * np.pi * t / 441).astype(np.float32)[None, :]  # ten whole periods

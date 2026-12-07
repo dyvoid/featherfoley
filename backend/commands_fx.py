@@ -1182,7 +1182,7 @@ def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
     from .commands import _unique_name
     from .export_metadata import SourceLink
     from .fx.dsp import js_round
-    from .fx.loop import BakedEdges, bake, layout_for, seam_metrics, snap_point
+    from .fx.loop import BakedEdges, bake, layout_for, seam_metrics
     from .scan import to_os_path
 
     spec = _encode_spec(p, "wav")
@@ -1199,12 +1199,8 @@ def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
         raise CommandError(
             "invalid_argument", "The loop must end after it starts, inside the sound."
         )
-    if p.snap and start > 0:
-        start = snap_point(audio[0], start)
-    if p.snap and p.end_s is not None:
-        end = snap_point(audio[0], end)
     try:
-        layout = layout_for(audio, sr, start, end, p.spec, False)
+        layout = layout_for(audio, sr, start, end, p.spec, p.snap)
     except ValueError as exc:
         raise CommandError("invalid_argument", str(exc)) from exc
     baked = bake(audio, layout, p.spec.curve)
