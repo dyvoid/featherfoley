@@ -166,4 +166,4 @@ Enforce the strategy at the repo level on GitHub:
 
 ## Versioning
 
-Tag meaningful milestones (`v0.1.0-m1`, `v0.2.0-m2`, etc.) aligned with the milestones in `build_spec.md`.
+Tag releases as `vMAJOR.MINOR.PATCH` (for example `v0.2.0`).

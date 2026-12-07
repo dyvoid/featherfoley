@@ -277,14 +277,12 @@ tests/              Unit and integration test suite
 docs/               Architecture, ADRs, roadmap, and git workflow
 start.bat           Windows one-step install, build, and launch script
 start.sh            Shell one-step install, build, and launch script
-build_spec.md       Full system specification and acceptance criteria
 AGENTS.md           Context and instructions for AI agents
 PICKUP.md           Session handoff state
 ```
 
 ### Documentation
 
-- [Build Specification](build_spec.md)
 - [Architecture Overview](docs/architecture/overview.md)
 - [Architecture Decisions](docs/adr/)
 - [Roadmap](docs/ROADMAP.md)

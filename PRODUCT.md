@@ -41,7 +41,7 @@ A local, fully offline librarian-plus-workbench for personal SFX collections. Un
 ## Evidence on Hand
 
 - The user's real SFX library on local drives (do not fabricate demo content)
-- `build_spec.md`, `docs/` (architecture, ADRs, roadmap) as product record
+- `docs/` (architecture, ADRs, roadmap) as product record
 
 ## Product Principles
 

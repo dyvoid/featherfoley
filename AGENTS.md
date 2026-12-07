@@ -57,7 +57,7 @@ Never claim a runtime, audio or visual result you did not observe; say what you 
 ## Python (`backend/`)
 - Python 3.11+ with `uv` only (commit `uv.lock`). Type hints on every function; run `ruff`, `black`
   and `mypy` before calling Python changes done.
-- Baseline hardware is in `build_spec.md` (8 GB VRAM, batch 32, `fp16` under `inference_mode`). The
+- Baseline hardware is in the [overview's Constraints](docs/architecture/overview.md#constraints) (8 GB VRAM, batch 32, `fp16` under `inference_mode`). The
   user's machines vary; ask before changing VRAM budgets, batch sizes or model checkpoints.
 - Windows paths: handle Unicode, extended-length (>260 chars) and case-insensitive forward-slash
   normalization when computing `file_id` or manifest keys.
@@ -103,7 +103,6 @@ Each fact has one home. Link to it; do not copy it into a second file.
 | Fact | Home |
 |---|---|
 | What the project is and how to run it | [README](README.md) |
-| Full functional spec, schemas, milestones | [Build Spec](build_spec.md) |
 | System structure, components, data flow | [Architecture Overview](docs/architecture/overview.md) |
 | Why a choice was made | [ADR Log](docs/adr/) |
 | Branching, commits, merging, review gates, CI | [Git Strategy](docs/git-strategy.md) |

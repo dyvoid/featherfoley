@@ -26,7 +26,7 @@ when `[paths] ffprobe` names one.
 CLAP embedding in `fp16` on the GPU ([ADR 0005](adr/0005-pytorch-cuda13-with-cpu-fallback.md)).
 - Probe: `uv run python -c "import torch; print(torch.cuda.is_available())"`.
 - Fallback: the code falls back to CPU `fp32` by itself. Throughput, VRAM and fp16 numbers measured
-  there are not comparable to the baseline in `build_spec.md`; say so.
+  there are not comparable to the baseline in the overview's Hardware budget; say so.
 
 ## Node.js, npm and Playwright
 
