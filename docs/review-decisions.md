@@ -111,7 +111,7 @@ Format: what, decision, why. Newest last within each section.
   same-origin page only when it is addressed by IP, so a rebound domain cannot mutate
   ([ADR 0008](adr/0008-lan-access-from-other-machines.md)).
 - **`head` crossfade placement only loops cleanly on self-similar audio.** Intended and
-  documented in `loopdsp.ts`; it is the last fallback after `pre` and `post`.
+  documented in `backend/fx/loop.py`; it is the last fallback after `pre` and `post`.
 - **`find similar` with more than 300 favorites or tagged files over-fetches a fixed 4x.**
   Deferred: unlike the chunk search it cannot come back empty-handed in practice, as files are
   ranked whole.
