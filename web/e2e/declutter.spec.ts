@@ -323,7 +323,7 @@ test("the folder panel opens the same Folders dialog as the top bar", async ({ a
 });
 
 test.describe("inspector waveform of a long file", () => {
-  test.use({ apiOptions: { hit: { duration_s: 120, has_match: true, best_offset_s: 80, best_end_s: 90 } } });
+  test.use({ apiOptions: { audioSeconds: 120, audioSampleRate: 8000, hit: { duration_s: 120, has_match: true, best_offset_s: 80, best_end_s: 90 } } });
 
   test("a click on the waveform seeks and leaves the match region where it is", async ({ app }) => {
     const panel = app.locator(".sfx-inspector");

@@ -19,6 +19,7 @@ from featherfoley.commands import COMMANDS, CommandContext, CommandError
 from featherfoley.config import load_config
 from featherfoley.indexer import run_indexer
 from featherfoley.scan import compute_file_id
+from featherfoley.server_client import ServerUnavailable, probe_server
 from featherfoley.store import SfxStore
 from typer.testing import CliRunner
 
@@ -79,6 +80,16 @@ class _Server:
 def server(library: dict[str, Any]) -> Iterator[FakeEmbedder]:
     embedder = FakeEmbedder()
     with _Server(library["cfg"], embedder, library["port"]):
+        # `started` only says the socket is bound. Wait until the CLI's own probe sees the server,
+        # so a slow first answer cannot make a command fall back to running in-process.
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                probe_server(library["cfg"])
+                break
+            except ServerUnavailable:
+                assert time.monotonic() < deadline, "server never answered the CLI's probe"
+                time.sleep(0.05)
         yield embedder
 
 
