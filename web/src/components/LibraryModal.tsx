@@ -30,12 +30,16 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
   const [armed, setArmed] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!open) {
+      setArmed(null);
+      return;
+    }
     if (!armed) {
       return;
     }
     const timer = window.setTimeout(() => setArmed(null), 3000);
     return () => window.clearTimeout(timer);
-  }, [armed]);
+  }, [open, armed]);
 
   const dlgRef = useRef<HTMLDivElement | null>(null);
 

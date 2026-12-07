@@ -50,7 +50,7 @@ import { useModelWait } from "./useModelWait";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorToast } from "./components/ErrorToast";
 import { SetupPanel } from "./components/SetupPanel";
-import { MiniWaveform } from "./components/MiniWaveform";
+import { MiniWaveform, invalidatePeaks } from "./components/MiniWaveform";
 import { MatchStrength, hasNoCloseMatch } from "./components/MatchStrength";
 import { SpectrumMeter } from "./components/SpectrumMeter";
 import { KeyHints } from "./components/KeyHints";
@@ -464,16 +464,16 @@ const ResultRow = React.memo(function ResultRow({
         className="sfx-row-score"
         title={
           showMatch
-            ? hit.match_level !== null
+            ? hit.match_level != null
               ? "How well this sound fits the search"
-              : hit.bm25_score !== null
+              : hit.bm25_score != null
               ? "Matched on the file or folder name"
               : undefined
             : undefined
         }
       >
         {showMatch &&
-          (hit.match_level !== null ? (
+          (hit.match_level != null ? (
             <MatchStrength level={hit.match_level} />
           ) : (
             <span
@@ -482,7 +482,7 @@ const ResultRow = React.memo(function ResultRow({
                 color: "var(--text-tertiary)",
               }}
             >
-              {hit.bm25_score !== null ? "name match" : "—"}
+              {hit.bm25_score != null ? "name match" : "—"}
             </span>
           ))}
       </div>
@@ -660,11 +660,15 @@ export const App: React.FC = () => {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const matchFileInputRef = useRef<HTMLInputElement | null>(null);
   const resultsListRef = useRef<HTMLDivElement | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const prevOkFilesRef = useRef<number>(0);
   const searchReqRef = useRef<number>(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const playSeqRef = useRef<number>(0);
+  const skipNextAutoRefreshRef = useRef<boolean>(false);
   const nextOffsetRef = useRef<number>(0);
   const favPendingRef = useRef<Set<string>>(new Set());
   const userSearchReqRef = useRef<number>(0);
@@ -742,6 +746,9 @@ export const App: React.FC = () => {
 
       const effectiveMode: SearchMode = !q.trim() ? "keyword_only" : "hybrid";
       const reqId = ++searchReqRef.current;
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
       if (!preserveView) {
         userSearchReqRef.current = reqId;
         setLoading(true);
@@ -754,7 +761,15 @@ export const App: React.FC = () => {
         const limit = preserveView
           ? Math.min(Math.max(PAGE_SIZE, resultsRef.current.length), 500)
           : PAGE_SIZE;
-        const page = await searchSounds(q, effectiveMode, f, limit, 0, s);
+        const page = await searchSounds(
+          q,
+          effectiveMode,
+          f,
+          limit,
+          0,
+          s,
+          controller.signal
+        );
         if (reqId !== searchReqRef.current) {
           return;
         }
@@ -778,7 +793,11 @@ export const App: React.FC = () => {
         }
       } catch (err) {
         // Keep the last good page on failure; committed params still match it.
-        if (reqId === searchReqRef.current && !preserveView) {
+        if (
+          reqId === searchReqRef.current &&
+          !preserveView &&
+          !controller.signal.aborted
+        ) {
           reportLibError("Search failed", err);
         }
       } finally {
@@ -846,7 +865,9 @@ export const App: React.FC = () => {
     } catch {
       // Suppress retries until the next fresh search — the sentinel would
       // otherwise re-fire every round trip on a persistent failure.
-      paginationFailedRef.current = true;
+      if (reqId === searchReqRef.current) {
+        paginationFailedRef.current = true;
+      }
     } finally {
       setLoadingMore(false);
     }
@@ -908,19 +929,19 @@ export const App: React.FC = () => {
       prevOkFilesRef.current = nextOk;
 
       if (nextOk !== prevOk) {
+        const fromSave = skipNextAutoRefreshRef.current;
+        skipNextAutoRefreshRef.current = false;
         fetchAvailableFilters().then(setAvailFilters).catch(() => {});
         fetchFolders().then(setFolderIndex).catch(() => {});
         if (prevOk === 0 && nextOk > 0) {
           runSearch();
-        } else if (
-          lib.indexing?.state === "running" &&
-          !isSimilarityView &&
-          !loading
-        ) {
-          // Newly indexed files mid-run: refresh results without resetting
-          // scroll/selection or writing the query to history.
+        } else if (!fromSave && !isSimilarityView && !loading) {
+          // Newly indexed files (mid-run or on the final batch as state returns to idle):
+          // refresh results without resetting scroll/selection or writing the query to history.
           runSearch(undefined, undefined, undefined, true);
         }
+      } else {
+        skipNextAutoRefreshRef.current = false;
       }
       if (nextOk === 0) {
         // Invalidate in-flight search/pagination so a late response can't
@@ -1029,11 +1050,23 @@ export const App: React.FC = () => {
       if (playingFileId === hit.file_id) {
         if (explicitSeekS === undefined) {
           if (!audio.paused) {
+            playSeqRef.current += 1;
             audio.pause();
             setIsPlaying(false);
           } else {
-            audio.play().catch(() => {});
-            setIsPlaying(true);
+            const seq = ++playSeqRef.current;
+            audio
+              .play()
+              .then(() => {
+                if (playSeqRef.current === seq) {
+                  setIsPlaying(true);
+                }
+              })
+              .catch(() => {
+                if (playSeqRef.current === seq) {
+                  setIsPlaying(false);
+                }
+              });
           }
           return;
         }
@@ -1041,14 +1074,24 @@ export const App: React.FC = () => {
         // never reassign src (would tear down and reload the stream).
         audio.currentTime = Math.max(0, startOffset);
         if (audio.paused) {
+          const seq = ++playSeqRef.current;
           audio
             .play()
-            .then(() => setIsPlaying(true))
-            .catch(() => setIsPlaying(false));
+            .then(() => {
+              if (playSeqRef.current === seq) {
+                setIsPlaying(true);
+              }
+            })
+            .catch(() => {
+              if (playSeqRef.current === seq) {
+                setIsPlaying(false);
+              }
+            });
         }
         return;
       }
 
+      const seq = ++playSeqRef.current;
       setPlayingFileId(hit.file_id);
       audio.src = targetUrl;
       audio.loop = loopEnabled;
@@ -1056,10 +1099,14 @@ export const App: React.FC = () => {
       audio
         .play()
         .then(() => {
-          setIsPlaying(true);
+          if (playSeqRef.current === seq) {
+            setIsPlaying(true);
+          }
         })
         .catch(() => {
-          setIsPlaying(false);
+          if (playSeqRef.current === seq) {
+            setIsPlaying(false);
+          }
         });
     },
     [playingFileId, startAtBestOffset, loopEnabled]
@@ -1272,9 +1319,14 @@ export const App: React.FC = () => {
 
       const targetEl = e.target as HTMLElement | null;
       const tag = targetEl?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select") {
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        targetEl?.isContentEditable
+      ) {
         if (e.key === "Escape") {
-          (e.target as HTMLElement).blur();
+          targetEl?.blur();
         }
         return;
       }
@@ -1292,6 +1344,11 @@ export const App: React.FC = () => {
         if (!document.querySelector(".ds-select-pop")) {
           setDetailOpen(false);
         }
+        return;
+      }
+
+      // Browser chords stay the browser's (Keyboard Contract global principle).
+      if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
       }
 
@@ -1336,24 +1393,12 @@ export const App: React.FC = () => {
         if (results[selectedIndex]) {
           setDetailOpen((prev) => !prev);
         }
-      } else if (
-        (e.key === "e" || e.key === "E") &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !e.repeat
-      ) {
+      } else if ((e.key === "e" || e.key === "E") && !e.repeat) {
         e.preventDefault();
         if (results[selectedIndex]) {
           editInStudio(selectedIndex);
         }
-      } else if (
-        (e.key === "r" || e.key === "R") &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !e.repeat
-      ) {
+      } else if ((e.key === "r" || e.key === "R") && !e.repeat) {
         e.preventDefault();
         const currentHit = results[selectedIndex];
         if (currentHit && isLocal) {
@@ -1361,13 +1406,7 @@ export const App: React.FC = () => {
             reportLibError("Reveal failed")
           );
         }
-      } else if (
-        (e.key === "f" || e.key === "F") &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !e.repeat
-      ) {
+      } else if ((e.key === "f" || e.key === "F") && !e.repeat) {
         e.preventDefault();
         const currentHit = results[selectedIndex];
         if (currentHit && isLocal) {
@@ -1391,14 +1430,9 @@ export const App: React.FC = () => {
   };
 
   const handleBrowseAndAddRoot = async () => {
-    try {
-      const picked = await pickNativeFolder();
-      if (picked) {
-        await handleAddRoot(picked);
-      }
-    } catch (err) {
-      // The add-folder control shows it, next to the button that failed.
-      throw err;
+    const picked = await pickNativeFolder();
+    if (picked) {
+      await handleAddRoot(picked);
     }
   };
 
@@ -1406,18 +1440,55 @@ export const App: React.FC = () => {
     try {
       const res = await removeLibraryRoot(path, true);
       setRoots(res.roots);
+      setMissingRoots(res.missing_roots ?? []);
       setStats(res.stats);
       setIndexing(res.indexing);
       prevOkFilesRef.current = res.stats.ok_files;
+
+      const normRemoved = path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      const underRemoved = (p: string) => {
+        const n = p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+        return n === normRemoved || n.startsWith(normRemoved + "/");
+      };
+
+      const prunedFolders = filters.folders.filter((fd) => !underRemoved(fd));
+      const nextFilters =
+        prunedFolders.length !== filters.folders.length
+          ? { ...filters, folders: prunedFolders }
+          : filters;
+      if (nextFilters !== filters) {
+        setFilters(nextFilters);
+      }
+
+      const playing = resultsRef.current.find((r) => r.file_id === playingFileId);
+      if (res.stats.ok_files === 0 || (playing && underRemoved(playing.path))) {
+        playSeqRef.current += 1;
+        if (audioRef.current && !audioRef.current.paused) {
+          audioRef.current.pause();
+        }
+        setIsPlaying(false);
+        setPlayingFileId(null);
+      }
+
+      fetchAvailableFilters().then(setAvailFilters).catch(() => {});
+      fetchFolders().then(setFolderIndex).catch(() => {});
+
       if (res.stats.ok_files === 0) {
         searchReqRef.current += 1;
+        searchAbortRef.current?.abort();
         setResults([]);
         setTotalResults(0);
         setIsSimilarityView(false);
       } else {
-        // Re-run the committed search (not whatever is typed in the box).
+        // Re-run the committed search with removed-root folders pruned.
         const committed = committedSearchRef.current;
-        runSearch(committed?.q, committed?.f, committed?.s);
+        const committedFilters = committed
+          ? {
+              ...committed.f,
+              folders: committed.f.folders.filter((fd) => !underRemoved(fd)),
+            }
+          : nextFilters;
+        runSearch(committed?.q, committedFilters, committed?.s);
       }
     } catch (err) {
       reportLibError("Remove folder failed", err);
@@ -1455,9 +1526,12 @@ export const App: React.FC = () => {
   const handleFindSimilarFile = async (fileId: string, filename?: string) => {
     const reqId = ++searchReqRef.current;
     userSearchReqRef.current = reqId;
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     setLoading(true);
     try {
-      const hits = await findSimilarById(fileId, 40);
+      const hits = await findSimilarById(fileId, 40, controller.signal);
       if (reqId !== searchReqRef.current) {
         return;
       }
@@ -1465,7 +1539,7 @@ export const App: React.FC = () => {
       setTotalResults(hits.length);
       showSimilarResults(`Similar to ${filename ?? fileId.slice(0, 8)}`);
     } catch (err) {
-      if (reqId === searchReqRef.current) {
+      if (reqId === searchReqRef.current && !controller.signal.aborted) {
         reportLibError("Similarity search failed", err);
       }
     } finally {
@@ -1479,10 +1553,13 @@ export const App: React.FC = () => {
   const handleDropFile = async (file: File) => {
     const reqId = ++searchReqRef.current;
     userSearchReqRef.current = reqId;
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     setLoading(true);
     setStatusLabel(`Finding sounds similar to '${file.name}'`);
     try {
-      const hits = await findSimilarByUpload(file, 40);
+      const hits = await findSimilarByUpload(file, 40, controller.signal);
       if (reqId !== searchReqRef.current) {
         return;
       }
@@ -1490,7 +1567,7 @@ export const App: React.FC = () => {
       setTotalResults(hits.length);
       showSimilarResults(`Similar to ${file.name}`);
     } catch (err) {
-      if (reqId === searchReqRef.current) {
+      if (reqId === searchReqRef.current && !controller.signal.aborted) {
         reportLibError("Upload failed", err);
       }
     } finally {
@@ -1597,6 +1674,17 @@ export const App: React.FC = () => {
     document.body.classList.remove("sfx-resizing-x");
   };
 
+  useEffect(() => {
+    return () => {
+      document.body.classList.remove("sfx-resizing-x");
+      searchAbortRef.current?.abort();
+      if (historyTimerRef.current !== null) {
+        window.clearTimeout(historyTimerRef.current);
+        historyTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const toggleFavoriteFile = async (hit: SearchHit) => {
     if (favPendingRef.current.has(hit.file_id)) {
       return;
@@ -1638,7 +1726,10 @@ export const App: React.FC = () => {
     reveal: handleRevealRow,
     similar: handleFindSimilarFile,
     favorite: handleToggleFavoriteRow,
-    dragEnd: () => setIsDraggingFile(false),
+    dragEnd: () => {
+      setIsDraggingFile(false);
+      setDropZone(null);
+    },
   };
   const rowActions = useMemo<RowActions>(
     () => ({
@@ -1673,6 +1764,10 @@ export const App: React.FC = () => {
   const handleSavedToLibrary = useCallback(
     (newHit: SearchHit) => {
       const known = resultsRef.current.some((h) => h.file_id === newHit.file_id);
+      if (known) {
+        invalidatePeaks(newHit.file_id);
+        dragFileCache.delete(newHit.file_id);
+      }
       setResults((prev) => {
         const existingIdx = prev.findIndex((h) => h.file_id === newHit.file_id);
         if (existingIdx >= 0) {
@@ -1689,7 +1784,8 @@ export const App: React.FC = () => {
           setSelectedIndex((i) => i + 1);
         }
       }
-      void refreshLibraryState();
+      skipNextAutoRefreshRef.current = true;
+      void refreshRef.current();
     },
     []
   );
@@ -1712,8 +1808,8 @@ export const App: React.FC = () => {
     filters.maxLufs,
     filters.format,
     filters.minLoopScore,
-    filters.userTag,
-    filters.favoritesOnly ? "fav" : "",
+    isLocal ? filters.userTag : "",
+    isLocal && filters.favoritesOnly ? "fav" : "",
     filters.folders.length ? "folders" : "",
   ].filter(Boolean).length;
 
@@ -1721,6 +1817,13 @@ export const App: React.FC = () => {
     <div
       className="sfx-shell"
       onDragOver={(e) => {
+        const types = Array.from(e.dataTransfer?.types ?? []);
+        const isAudioDrag =
+          types.includes("Files") ||
+          types.includes("application/x-featherfoley-file-id");
+        if (!isAudioDrag) {
+          return;
+        }
         e.preventDefault();
         if (hasIndexedFiles && tabRef.current === "library") {
           setIsDraggingFile(true);
@@ -1872,6 +1975,11 @@ export const App: React.FC = () => {
             <div
               className={`sfx-drop-zone ${dropZone === "similar" ? "over" : ""}`}
               onDragOver={() => setDropZone("similar")}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setDropZone((prev) => (prev === "similar" ? null : prev));
+                }
+              }}
             >
               <Sparkles size={22} />
               <div className="sfx-drop-zone-title">Find similar sounds</div>
@@ -1881,6 +1989,11 @@ export const App: React.FC = () => {
               onDragOver={(e) => {
                 e.preventDefault();
                 setDropZone("edit");
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setDropZone((prev) => (prev === "edit" ? null : prev));
+                }
               }}
               onDrop={(e) => {
                 e.preventDefault();
@@ -1985,9 +2098,9 @@ export const App: React.FC = () => {
                       placeholder={isSimilarityView && similarLabel ? "" : "Search sounds"}
                       className="sfx-search-hero-input"
                     />
-                    {extractQueryTokens(query).map((tok) => (
+                    {extractQueryTokens(query).map((tok, idx) => (
                       <span
-                        key={tok}
+                        key={`${tok}-${idx}`}
                         className="ds-badge ds-badge-accent ds-tnum"
                         style={{ flexShrink: 0 }}
                         title="Active inline query filter"
@@ -2007,7 +2120,13 @@ export const App: React.FC = () => {
                     {history.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setShowHistory((prev) => !prev)}
+                        onClick={() => {
+                          if (historyTimerRef.current !== null) {
+                            window.clearTimeout(historyTimerRef.current);
+                            historyTimerRef.current = null;
+                          }
+                          setShowHistory((prev) => !prev);
+                        }}
                         className="sfx-icon-btn"
                         aria-label="Recent searches"
                         title="Recent searches"
@@ -2033,7 +2152,12 @@ export const App: React.FC = () => {
                         <button
                           key={hItem}
                           type="button"
-                          onMouseDown={() => {
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            if (historyTimerRef.current !== null) {
+                              window.clearTimeout(historyTimerRef.current);
+                              historyTimerRef.current = null;
+                            }
                             setQuery(hItem);
                             setShowHistory(false);
                             runSearch(hItem);
@@ -2097,25 +2221,28 @@ export const App: React.FC = () => {
                     )}
                   </button>
 
-                  <label
+                  <button
+                    type="button"
                     className="ds-btn ds-btn-secondary sfx-btn-lg"
                     title="Upload or drop a reference audio file to find similar sounds"
+                    onClick={() => matchFileInputRef.current?.click()}
                   >
                     <Upload size={14} />
                     Match audio
-                    <input
-                      type="file"
-                      accept="audio/*"
-                      style={{ display: "none" }}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) {
-                          handleDropFile(f);
-                        }
-                      }}
-                    />
-                  </label>
+                  </button>
+                  <input
+                    ref={matchFileInputRef}
+                    type="file"
+                    accept="audio/*"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) {
+                        handleDropFile(f);
+                      }
+                    }}
+                  />
                   {isLocal && (
                     <>
                       <div className="sfx-divider-v" />
@@ -2553,8 +2680,6 @@ export const App: React.FC = () => {
           <div
             ref={resultsListRef}
             className={`sfx-results-list ds-scroll${modelWaiting ? " is-waiting" : ""}`}
-            role={results.length > 0 ? "list" : undefined}
-            aria-label={results.length > 0 ? "Search results" : undefined}
           >
             {!hasIndexedFiles ? (
               stats === null ? (
@@ -2593,19 +2718,25 @@ export const App: React.FC = () => {
                     No close matches, showing the nearest sounds
                   </div>
                 )}
-                {results.map((hit, idx) => (
-                  <ResultRow
-                    key={`${hit.file_id}-${searchSeq}`}
-                    hit={hit}
-                    idx={idx}
-                    isSelected={idx === selectedIndex}
-                    isRowPlaying={playingFileId === hit.file_id && isPlaying}
-                    rowTime={playingFileId === hit.file_id ? currentTimeS : null}
-                    showMatch={isSimilarityView || committedQuery !== ""}
-                    rowRefs={rowRefs}
-                    actions={rowActions}
-                  />
-                ))}
+                <div
+                  role="list"
+                  aria-label="Search results"
+                  style={{ display: "contents" }}
+                >
+                  {results.map((hit, idx) => (
+                    <ResultRow
+                      key={`${hit.file_id}-${searchSeq}`}
+                      hit={hit}
+                      idx={idx}
+                      isSelected={idx === selectedIndex}
+                      isRowPlaying={playingFileId === hit.file_id && isPlaying}
+                      rowTime={playingFileId === hit.file_id ? currentTimeS : null}
+                      showMatch={isSimilarityView || committedQuery !== ""}
+                      rowRefs={rowRefs}
+                      actions={rowActions}
+                    />
+                  ))}
+                </div>
 
                 {!isSimilarityView && results.length < totalResults && (
                   <div
@@ -2692,6 +2823,7 @@ export const App: React.FC = () => {
               onFindSimilarFile={handleFindSimilarFile}
               onToggleFavorite={() => void toggleFavoriteFile(selectedHit)}
               onUserUpdated={handleUserUpdated}
+              onReportError={reportLibError}
             />
           </>
         )}

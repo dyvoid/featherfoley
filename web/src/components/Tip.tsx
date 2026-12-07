@@ -21,17 +21,47 @@ export const Tip: React.FC<{
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   useLayoutEffect(() => {
-    if (!open || !anchor.current || !bubble.current) {
+    if (!open) {
+      setPos(null);
       return;
     }
-    const a = anchor.current.getBoundingClientRect();
-    const b = bubble.current.getBoundingClientRect();
-    const margin = 8;
-    const left = Math.max(margin, Math.min(a.left, window.innerWidth - b.width - margin));
-    // Above the icon when there is room, else below it.
-    const top = a.top - b.height - 7 >= margin ? a.top - b.height - 7 : a.bottom + 7;
-    setPos({ left, top });
-  }, [open]);
+    const update = () => {
+      const anchorEl = anchor.current;
+      const bubbleEl = bubble.current;
+      if (!anchorEl || !bubbleEl) {
+        return;
+      }
+      if (anchorEl.getClientRects().length === 0) {
+        setOpen(false);
+        return;
+      }
+      const a = anchorEl.getBoundingClientRect();
+      if (
+        a.bottom < 0 ||
+        a.top > window.innerHeight ||
+        a.right < 0 ||
+        a.left > window.innerWidth
+      ) {
+        setOpen(false);
+        return;
+      }
+      const b = bubbleEl.getBoundingClientRect();
+      const margin = 8;
+      const left = Math.max(margin, Math.min(a.left, window.innerWidth - b.width - margin));
+      // Above the icon when there is room, else below it.
+      const top = a.top - b.height - 7 >= margin ? a.top - b.height - 7 : a.bottom + 7;
+      setPos((prev) =>
+        prev && prev.left === left && prev.top === top ? prev : { left, top }
+      );
+    };
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [open, text]);
 
   useEffect(() => {
     if (!open) {

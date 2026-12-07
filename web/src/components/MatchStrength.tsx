@@ -4,8 +4,8 @@ const LABELS = ["Very weak match", "Weak match", "Fair match", "Good match", "St
 
 /** True when audio scores are present and none of them is a close match (a name match counts as one). */
 export function hasNoCloseMatch(results: SearchHit[]): boolean {
-  if (results.some((h) => h.bm25_score !== null)) return false;
-  const scored = results.filter((h) => h.close_match !== null);
+  if (results.some((h) => h.bm25_score != null)) return false;
+  const scored = results.filter((h) => h.close_match != null);
   return scored.length > 0 && !scored.some((h) => h.close_match);
 }
 

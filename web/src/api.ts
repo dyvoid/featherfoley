@@ -5,7 +5,6 @@ import {
   FolderEntry,
   IndexingProgress,
   LibraryStateResponse,
-  LibraryStats,
   ModelStatus,
   SearchHit,
   SearchMode,
@@ -27,7 +26,8 @@ export async function searchSounds(
   filters: FilterState,
   k: number = 50,
   offset: number = 0,
-  sort: SortMode = "relevance"
+  sort: SortMode = "relevance",
+  signal?: AbortSignal
 ): Promise<SearchPageResponse> {
   const body = {
     query,
@@ -51,6 +51,7 @@ export async function searchSounds(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   if (!res.ok) {
     throw new Error(await failureReason(res));
@@ -67,10 +68,13 @@ export async function searchSounds(
 
 export async function findSimilarById(
   fileId: string,
-  k: number = 30
+  k: number = 30,
+  signal?: AbortSignal
 ): Promise<SearchHit[]> {
   const params = new URLSearchParams({ k: String(k) });
-  const res = await fetch(`/api/similar/${encodeURIComponent(fileId)}?${params}`);
+  const res = await fetch(`/api/similar/${encodeURIComponent(fileId)}?${params}`, {
+    signal,
+  });
   if (!res.ok) {
     throw new Error(await failureReason(res));
   }
@@ -80,13 +84,15 @@ export async function findSimilarById(
 
 export async function findSimilarByUpload(
   file: File,
-  k: number = 30
+  k: number = 30,
+  signal?: AbortSignal
 ): Promise<SearchHit[]> {
   const form = new FormData();
   form.append("file", file);
   const res = await fetch(`/api/similar/upload?k=${k}`, {
     method: "POST",
     body: form,
+    signal,
   });
   if (!res.ok) {
     throw new Error(await failureReason(res));
@@ -95,16 +101,22 @@ export async function findSimilarByUpload(
   return data.results as SearchHit[];
 }
 
-export async function fetchFileDetail(fileId: string): Promise<FileDetail> {
-  const res = await fetch(`/api/files/${encodeURIComponent(fileId)}`);
+export async function fetchFileDetail(
+  fileId: string,
+  signal?: AbortSignal
+): Promise<FileDetail> {
+  const res = await fetch(`/api/files/${encodeURIComponent(fileId)}`, { signal });
   if (!res.ok) {
-    throw new Error(`Fetch file failed: ${res.statusText}`);
+    throw new Error(await failureReason(res));
   }
   return (await res.json()) as FileDetail;
 }
 
-export async function fetchPeaks(fileId: string): Promise<number[]> {
-  const res = await fetch(`/api/peaks/${encodeURIComponent(fileId)}`);
+export async function fetchPeaks(
+  fileId: string,
+  signal?: AbortSignal
+): Promise<number[]> {
+  const res = await fetch(`/api/peaks/${encodeURIComponent(fileId)}`, { signal });
   if (!res.ok) {
     return [];
   }
@@ -122,7 +134,7 @@ export async function updateUserData(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw new Error(`Update user data failed: ${res.statusText}`);
+    throw new Error(await failureReason(res));
   }
   return await res.json();
 }
@@ -132,16 +144,8 @@ export async function revealInExplorer(fileId: string): Promise<void> {
     method: "POST",
   });
   if (!res.ok) {
-    throw new Error(`Reveal failed: ${res.statusText}`);
+    throw new Error(await failureReason(res));
   }
-}
-
-export async function fetchStats(): Promise<LibraryStats> {
-  const res = await fetch("/api/stats");
-  if (!res.ok) {
-    throw new Error("Failed to fetch stats");
-  }
-  return (await res.json()) as LibraryStats;
 }
 
 export async function fetchFolders(): Promise<FolderEntry[]> {
@@ -178,8 +182,7 @@ export async function addLibraryRoot(
     body: JSON.stringify({ path }),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || "Failed to add folder");
+    throw new Error(await failureReason(res));
   }
   return await res.json();
 }
@@ -194,7 +197,7 @@ export async function removeLibraryRoot(
     body: JSON.stringify({ path, remove_indexed_files: removeIndexedFiles }),
   });
   if (!res.ok) {
-    throw new Error("Failed to remove folder");
+    throw new Error(await failureReason(res));
   }
   return await res.json();
 }
@@ -208,7 +211,7 @@ export async function rescanLibrary(
     body: JSON.stringify({ reindex }),
   });
   if (!res.ok) {
-    throw new Error("Failed to trigger rescan");
+    throw new Error(await failureReason(res));
   }
   return await res.json();
 }
@@ -216,7 +219,7 @@ export async function rescanLibrary(
 export async function fetchModelStatus(): Promise<ModelStatus> {
   const res = await fetch("/api/model");
   if (!res.ok) {
-    throw new Error("Failed to fetch the search model status");
+    throw new Error(await failureReason(res));
   }
   return (await res.json()) as ModelStatus;
 }
@@ -226,7 +229,7 @@ export async function pickNativeFolder(): Promise<string | null> {
     method: "POST",
   });
   if (!res.ok) {
-    return null;
+    throw new Error(await failureReason(res));
   }
   const data = await res.json();
   return (data.path as string) || null;
@@ -261,9 +264,14 @@ export async function saveToLibraryFolder(
     body: form,
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || `Save failed: ${res.statusText}`);
+    throw new Error(await failureReason(res));
   }
   const data = await res.json();
-  return data.hit as SearchHit;
+  const raw = data.hit as Partial<SearchHit>;
+  return {
+    ...(raw as SearchHit),
+    has_match: raw.has_match ?? false,
+    match_level: raw.match_level ?? null,
+    close_match: raw.close_match ?? null,
+  };
 }

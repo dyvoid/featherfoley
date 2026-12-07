@@ -18,6 +18,9 @@ export const DsRange: React.FC<DsRangeProps> = ({
   ...props
 }) => {
   const resetClick = (e: React.PointerEvent | React.MouseEvent) => {
+    if (props.disabled) {
+      return;
+    }
     if (onReset && (e.ctrlKey || e.metaKey) && e.button === 0) {
       e.preventDefault(); // the thumb must not jump to the click
       e.stopPropagation();

@@ -17,6 +17,7 @@ import {
   updateUserData,
 } from "../api";
 import { FileDetail, SearchHit } from "../types";
+import { matchRegion } from "../matchRegion";
 import { MiniWaveform } from "./MiniWaveform";
 
 interface DetailPanelProps {
@@ -35,6 +36,7 @@ interface DetailPanelProps {
     userTags: string[],
     note: string
   ) => void;
+  onReportError?: (title: string, err?: unknown) => void;
 }
 
 export const DetailPanel: React.FC<DetailPanelProps> = ({
@@ -48,6 +50,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   onFindSimilarFile,
   onToggleFavorite,
   onUserUpdated,
+  onReportError,
 }) => {
   const [detail, setDetail] = useState<FileDetail | null>(null);
   const [tagInput, setTagInput] = useState<string>("");
@@ -57,9 +60,12 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   const savedNoteRef = useRef<string>(hit.note || "");
   const noteDirtyRef = useRef<boolean>(false);
   const copiedTimerRef = useRef<number | null>(null);
+  const currentFileIdRef = useRef<string>(hit.file_id);
+  currentFileIdRef.current = hit.file_id;
+  const tagBusyRef = useRef<boolean>(false);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setDetail(null);
     setActionError("");
     setCopied(false);
@@ -67,9 +73,9 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
     noteDirtyRef.current = false;
     savedNoteRef.current = hit.note || "";
     setNoteInput(hit.note || "");
-    fetchFileDetail(hit.file_id)
+    fetchFileDetail(hit.file_id, controller.signal)
       .then((d) => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setDetail(d);
           savedNoteRef.current = d.note || "";
           if (!noteDirtyRef.current) {
@@ -78,12 +84,12 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
         }
       })
       .catch(() => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setDetail(null);
         }
       });
     return () => {
-      active = false;
+      controller.abort();
       if (copiedTimerRef.current !== null) {
         window.clearTimeout(copiedTimerRef.current);
         copiedTimerRef.current = null;
@@ -108,38 +114,57 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = tagInput.trim();
-    if (!clean) {
+    if (!clean || tagBusyRef.current) {
       return;
     }
+    const fileId = hit.file_id;
+    tagBusyRef.current = true;
     try {
       const nextTags = Array.from(new Set([...hit.user_tags, clean]));
-      const updated = await updateUserData(hit.file_id, { user_tags: nextTags });
-      setTagInput("");
-      setActionError("");
+      const updated = await updateUserData(fileId, { user_tags: nextTags });
+      if (currentFileIdRef.current === fileId) {
+        setTagInput("");
+        setActionError("");
+      }
       onUserUpdated(
-        hit.file_id,
+        fileId,
         updated.favorite,
         updated.user_tags,
         updated.note
       );
     } catch (err) {
-      reportError(err);
+      if (currentFileIdRef.current === fileId) {
+        reportError(err);
+      }
+    } finally {
+      tagBusyRef.current = false;
     }
   };
 
   const handleRemoveTag = async (tagToRemove: string) => {
+    if (tagBusyRef.current) {
+      return;
+    }
+    const fileId = hit.file_id;
+    tagBusyRef.current = true;
     try {
       const nextTags = hit.user_tags.filter((t) => t !== tagToRemove);
-      const updated = await updateUserData(hit.file_id, { user_tags: nextTags });
-      setActionError("");
+      const updated = await updateUserData(fileId, { user_tags: nextTags });
+      if (currentFileIdRef.current === fileId) {
+        setActionError("");
+      }
       onUserUpdated(
-        hit.file_id,
+        fileId,
         updated.favorite,
         updated.user_tags,
         updated.note
       );
     } catch (err) {
-      reportError(err);
+      if (currentFileIdRef.current === fileId) {
+        reportError(err);
+      }
+    } finally {
+      tagBusyRef.current = false;
     }
   };
 
@@ -147,18 +172,24 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
     if (noteInput === savedNoteRef.current) {
       return;
     }
+    const fileId = hit.file_id;
+    const text = noteInput;
     try {
-      const updated = await updateUserData(hit.file_id, { note: noteInput });
-      savedNoteRef.current = updated.note || "";
-      setActionError("");
+      const updated = await updateUserData(fileId, { note: text });
+      if (currentFileIdRef.current === fileId) {
+        savedNoteRef.current = updated.note || "";
+        setActionError("");
+      }
       onUserUpdated(
-        hit.file_id,
+        fileId,
         updated.favorite,
         updated.user_tags,
         updated.note
       );
     } catch (err) {
-      reportError(err);
+      if (currentFileIdRef.current === fileId) {
+        reportError(err);
+      }
     }
   };
 
@@ -172,13 +203,17 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
         window.clearTimeout(copiedTimerRef.current);
       }
       copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      reportError("Copy to clipboard failed");
+    } catch (err) {
+      if (onReportError) {
+        onReportError("Copy to clipboard failed", err);
+      } else {
+        reportError("Copy to clipboard failed");
+      }
     }
   };
 
   const rawTags = detail?.tags || hit.tags || {};
-  const hasSection = hit.has_match && hit.duration_s > 12.5;
+  const hasSection = matchRegion(hit) !== null;
 
   return (
     <aside className="sfx-inspector">
@@ -208,7 +243,13 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
               <>
                 <button
                   type="button"
-                  onClick={() => revealInExplorer(hit.file_id).catch(reportError)}
+                  onClick={() =>
+                    revealInExplorer(hit.file_id).catch((err) =>
+                      onReportError
+                        ? onReportError("Reveal failed", err)
+                        : reportError(err)
+                    )
+                  }
                   className="sfx-icon-btn"
                   aria-label="Reveal file in Explorer"
                   title="Reveal file in Explorer"
@@ -382,6 +423,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
                   {t}
                   <button
                     type="button"
+                    aria-label={`Remove tag ${t}`}
                     onClick={() => handleRemoveTag(t)}
                     style={{
                       background: "none",
@@ -409,6 +451,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
               <div className="ds-input-box" style={{ flex: 1 }}>
                 <input
                   type="text"
+                  aria-label="Add tag"
                   value={tagInput}
                   onChange={(e) => setTagInput(e.target.value)}
                   placeholder="Add tag"
@@ -421,7 +464,9 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
             </form>
 
             <div className="ds-input-field">
-              <label className="ds-input-label">Notes</label>
+              <label className="ds-input-label" htmlFor="sfx-inspector-notes">
+                Notes
+              </label>
               <div
                 className="ds-input-box"
                 style={{
@@ -430,6 +475,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
                 }}
               >
                 <textarea
+                  id="sfx-inspector-notes"
                   rows={2}
                   value={noteInput}
                   onChange={(e) => {

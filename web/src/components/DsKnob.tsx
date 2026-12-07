@@ -81,27 +81,29 @@ export const DsKnob: React.FC<DsKnobProps> = ({
   const [typing, setTyping] = useState<string | null>(null);
   const cancelled = useRef(false);
 
-  const clampStep = (v: number): number => {
+  const clampStep = (v: number, fine = false): number => {
     const c = Math.max(min, Math.min(max, v));
     if (!log && step) {
-      const q = Math.round((c - min) / step) * step + min;
-      return Math.max(min, Math.min(max, Number(q.toFixed(6))));
+      const qStep = fine ? step / 10 : step;
+      const q = Math.round((c - min) / qStep) * qStep + min;
+      return Math.max(min, Math.min(max, Number(q.toFixed(8))));
     }
-    return log ? Number(c.toPrecision(4)) : c;
+    return log ? Number(c.toPrecision(fine ? 5 : 4)) : c;
   };
-  const set = (v: number) => {
-    const next = clampStep(v);
+  const set = (v: number, fine = false) => {
+    const next = clampStep(v, fine);
     if (next !== value) {
       onChange(next);
     }
   };
   /** One key or wheel step, in value terms for linear knobs and in log space for log ones. */
   const nudge = (steps: number) => {
+    const fine = !Number.isInteger(steps);
     if (log) {
       const n = toNorm(value, min, max, curve) + steps * 0.01;
-      set(fromNorm(n, min, max, curve));
+      set(fromNorm(n, min, max, curve), fine);
     } else {
-      set(value + steps * (step ?? (max - min) / 100));
+      set(value + steps * (step ?? (max - min) / 100), fine);
     }
   };
 
@@ -221,7 +223,7 @@ export const DsKnob: React.FC<DsKnobProps> = ({
           const next = d.n + ((d.y - e.clientY) / DRAG_PX) * k;
           // Re-anchor so Shift can be pressed mid-drag without a jump.
           drag.current = { ...d, y: e.clientY, n: Math.max(0, Math.min(1, next)) };
-          set(fromNorm(next, min, max, curve));
+          set(fromNorm(next, min, max, curve), e.shiftKey);
         }}
         onPointerUp={(e) => {
           if (drag.current?.id === e.pointerId) {
@@ -276,11 +278,14 @@ export const DsKnob: React.FC<DsKnobProps> = ({
             if (e.key === "Enter") {
               e.preventDefault();
               commitTyped();
+              cancelled.current = true;
+              queueMicrotask(() => dialRef.current?.focus({ preventScroll: true }));
             } else if (e.key === "Escape") {
               e.preventDefault();
               e.stopPropagation();
               cancelled.current = true;
               setTyping(null);
+              queueMicrotask(() => dialRef.current?.focus({ preventScroll: true }));
             }
           }}
           onBlur={commitTyped}

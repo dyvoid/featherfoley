@@ -16,7 +16,7 @@ export interface SearchPageResponse {
   offset: number;
 }
 
-export interface SearchHit {
+export interface LibraryFile {
   file_id: string;
   path: string;
   root: string;
@@ -31,6 +31,12 @@ export interface SearchHit {
   loop_score: number | null;
   tags: Record<string, string>;
   search_text: string;
+  favorite: boolean;
+  user_tags: string[];
+  note: string;
+}
+
+export interface SearchHit extends LibraryFile {
   best_offset_s: number;
   best_end_s: number;
   best_chunk_idx: number;
@@ -43,12 +49,9 @@ export interface SearchHit {
   match_level: number | null;
   /** The match reaches two bars; null together with match_level. */
   close_match: boolean | null;
-  favorite: boolean;
-  user_tags: string[];
-  note: string;
 }
 
-export interface FileDetail extends SearchHit {
+export interface FileDetail extends LibraryFile {
   size_bytes: number;
   mtime_ns: number;
   embedding_model: string;

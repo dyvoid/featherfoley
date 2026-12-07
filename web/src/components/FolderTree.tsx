@@ -43,6 +43,22 @@ function ensureNode(
   return node;
 }
 
+function unrootedAnchor(clean: string): string {
+  const parts = clean.split("/");
+  if (clean.startsWith("//")) {
+    const server = parts[2] ?? "";
+    const share = parts[3];
+    if (server && share) {
+      return `//${server}/${share}`;
+    }
+    return server ? `//${server}` : clean;
+  }
+  if (clean.startsWith("/")) {
+    return parts[1] ? `/${parts[1]}` : clean;
+  }
+  return parts[0] || clean;
+}
+
 function buildTree(folders: FolderEntry[], roots: string[]): FolderNode[] {
   const byPath = new Map<string, FolderNode>();
   const childOf = new Map<string, string>(); // child key -> parent key
@@ -80,10 +96,10 @@ function buildTree(folders: FolderEntry[], roots: string[]): FolderNode[] {
     leaf.count += entry.count;
 
     const root = rootFor(clean);
-    const parts = clean.split("/");
-    // Walk ancestors from the leaf up to its root (or drive prefix when the
+    const anchor = root ? null : unrootedAnchor(clean);
+    // Walk ancestors from the leaf up to its root (or drive/share prefix when the
     // folder sits outside every configured root).
-    const stopAt = root ? normKey(root) : normKey(parts[0]);
+    const stopAt = normKey(root ?? anchor!);
     let cur = clean;
     while (normKey(cur) !== stopAt) {
       const sep = cur.lastIndexOf("/");
@@ -96,19 +112,15 @@ function buildTree(folders: FolderEntry[], roots: string[]): FolderNode[] {
       cur = parent;
     }
     if (root) {
-      const rootNode = ensureNode(byPath, root);
-      if (normKey(clean) === normKey(root)) {
-        rootNode.count += entry.count;
-      }
+      ensureNode(byPath, root);
       topKeys.add(normKey(root));
     } else {
-      // Anchor to the drive/share prefix so loose folders still surface.
-      const anchor = parts[0];
-      ensureNode(byPath, anchor);
-      if (normKey(clean) !== normKey(anchor)) {
-        link(cur === clean ? clean : cur, anchor);
+      // Anchor to the drive/share/top-level prefix so loose folders still surface.
+      ensureNode(byPath, anchor!);
+      if (normKey(cur) !== normKey(anchor!)) {
+        link(cur, anchor!);
       }
-      topKeys.add(normKey(anchor));
+      topKeys.add(normKey(anchor!));
     }
   }
 
@@ -293,26 +305,39 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
 
   // Selecting a folder expands its ancestors once so the selection becomes
   // visible, but nothing is pinned open -- the user can collapse anything.
-  const lastSelectedRef = useRef<string[]>([]);
+  // Only mark a selected key as handled once it actually exists in `tree`, so
+  // pre-selected folders still auto-expand when `tree` loads asynchronously.
+  const handledKeysRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const added = selected.filter((s) => !lastSelectedRef.current.includes(s));
-    lastSelectedRef.current = selected;
-    if (added.length === 0) {
+    const selectedKeys = new Set(selected.map(normKey));
+    for (const k of handledKeysRef.current) {
+      if (!selectedKeys.has(k)) {
+        handledKeysRef.current.delete(k);
+      }
+    }
+    const pendingKeys = new Set(
+      [...selectedKeys].filter((k) => !handledKeysRef.current.has(k))
+    );
+    if (pendingKeys.size === 0) {
       return;
     }
-    const addedKeys = new Set(added.map(normKey));
     const ancestors = new Set<string>();
+    const foundKeys: string[] = [];
     const walk = (nodes: FolderNode[], trail: string[]) => {
       for (const n of nodes) {
         const k = normKey(n.path);
-        if (addedKeys.has(k)) {
+        if (pendingKeys.has(k)) {
           trail.forEach((t) => ancestors.add(t));
           ancestors.add(k);
+          foundKeys.push(k);
         }
         walk(n.children, [...trail, k]);
       }
     };
     walk(tree, []);
+    for (const k of foundKeys) {
+      handledKeysRef.current.add(k);
+    }
     if (ancestors.size === 0) {
       return;
     }

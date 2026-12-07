@@ -16,7 +16,15 @@ interface MiniWaveformProps {
 }
 
 const peaksCache = new Map<string, number[]>();
+const peakVersions = new Map<string, number>();
+const invalidationListeners = new Map<string, Set<() => void>>();
 const PEAKS_CACHE_MAX = 1500;
+
+export function invalidatePeaks(fileId: string): void {
+  peaksCache.delete(fileId);
+  peakVersions.set(fileId, (peakVersions.get(fileId) ?? 0) + 1);
+  invalidationListeners.get(fileId)?.forEach((fn) => fn());
+}
 
 function cachePeaks(fileId: string, peaks: number[]): void {
   if (peaksCache.size >= PEAKS_CACHE_MAX) {
@@ -78,6 +86,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
   const [isVisible, setIsVisible] = useState<boolean>(() =>
     peaksCache.has(fileId)
   );
+  const [reloadToken, setReloadToken] = useState(0);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const [canvasWidth, setCanvasWidth] = useState<number>(320);
   const isScrubbingRef = useRef<boolean>(false);
@@ -106,6 +115,22 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
   }, []);
 
   useEffect(() => {
+    let listeners = invalidationListeners.get(fileId);
+    if (!listeners) {
+      listeners = new Set();
+      invalidationListeners.set(fileId, listeners);
+    }
+    const onInvalidate = () => setReloadToken((n) => n + 1);
+    listeners.add(onInvalidate);
+    return () => {
+      listeners!.delete(onInvalidate);
+      if (listeners!.size === 0) {
+        invalidationListeners.delete(fileId);
+      }
+    };
+  }, [fileId]);
+
+  useEffect(() => {
     setPeaks(peaksCache.get(fileId) || []);
     if (peaksCache.has(fileId)) {
       setIsVisible(true);
@@ -116,6 +141,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
       setIsVisible(true);
       return;
     }
+    setIsVisible(false);
     const io = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -130,30 +156,35 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [fileId]);
+  }, [fileId, reloadToken]);
 
   useEffect(() => {
     if (!isVisible) {
       return;
     }
-    let active = true;
     const cached = peaksCache.get(fileId);
     if (cached) {
       setPeaks(cached);
       return;
     }
-    fetchPeaks(fileId)
+    const controller = new AbortController();
+    const ver = peakVersions.get(fileId) ?? 0;
+    fetchPeaks(fileId, controller.signal)
       .then((p) => {
-        if (active && p.length > 0) {
+        if (
+          !controller.signal.aborted &&
+          (peakVersions.get(fileId) ?? 0) === ver &&
+          p.length > 0
+        ) {
           cachePeaks(fileId, p);
           setPeaks(p);
         }
       })
       .catch(() => {});
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [fileId, isVisible]);
+  }, [fileId, isVisible, reloadToken]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -228,7 +259,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     );
     const midY = h / 2;
 
-    // 1. Optional sub-window region highlight on long files (> 12.5s)
+    // 1. Optional sub-window region highlight on long files
     if (hasSubWindow) {
       const rx = markerStartRatio * width;
       const rw = Math.max(3, (markerEndRatio - markerStartRatio) * width);
@@ -313,6 +344,9 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     isScrubbingRef.current = true;
@@ -347,6 +381,12 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
 
   const safeDur = Math.max(0.01, durationS);
   const hoverTimeS = hoverRatio !== null ? hoverRatio * safeDur : null;
+  const region = matchRegion({
+    duration_s: durationS,
+    best_offset_s: bestOffsetS,
+    best_end_s: bestEndS,
+    has_match: hasMatch,
+  });
 
   return (
     <div
@@ -399,7 +439,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
         >
           {hoverTimeS.toFixed(2)}s
         </span>
-      ) : hasMatch && safeDur > 12.5 && bestOffsetS > 0.5 ? (
+      ) : region !== null && region.startS > 0.5 ? (
         <span
           className="ds-tnum"
           style={{
@@ -415,7 +455,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
             borderRadius: "var(--radius-xs)",
           }}
         >
-          @{bestOffsetS.toFixed(1)}s
+          @{region.startS.toFixed(1)}s
         </span>
       ) : null}
     </div>
