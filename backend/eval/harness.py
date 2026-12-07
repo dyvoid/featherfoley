@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import fnmatch
+import functools
 import json
 import math
 import re
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -84,6 +86,7 @@ def load_eval_queries(yaml_path: str | Path) -> list[EvalQuery]:
     return queries
 
 
+@functools.lru_cache(maxsize=512)
 def _glob_to_regex(pattern: str) -> re.Pattern[str]:
     norm_pat = pattern.replace("\\", "/").lower()
     parts = norm_pat.split("**")
@@ -168,68 +171,82 @@ def evaluate_queries(
     recall_miss_threshold: float = 0.5,
 ) -> VariantEvalSummary:
     engine = SearchEngine(config=config, store=store, embedder=embedder)
-
-    all_paths: list[str] = []
-    if "files" in store.table_names():
-        tbl = store.db.open_table("files")
-        total = tbl.count_rows()
-        if total > 0:
-            rows = tbl.search().where("status = 'ok'").select(["path"]).limit(total + 100).to_list()
-            all_paths = [str(r["path"]) for r in rows]
-
-    q_results: list[QueryEvalResult] = []
-    for eq in queries:
-        mode: SearchMode = eq.mode or default_mode
-        hits: list[SearchHit] = engine.search(query=eq.query, k=50, mode=mode)
-        ranked_paths = [h.path for h in hits]
-
-        r10, r50, mrr, ndcg20, first_rank, total_rel = compute_metrics(
-            ranked_paths=ranked_paths,
-            relevant_patterns=eq.relevant,
-            all_library_paths=all_paths if all_paths else None,
-        )
-
-        misses: list[dict[str, Any]] = []
-        if r10 < recall_miss_threshold:
-            for rank_i, h in enumerate(hits[:10], start=1):
-                misses.append(
-                    {
-                        "rank": rank_i,
-                        "path": h.path,
-                        "relevant": is_relevant_path(h.path, eq.relevant),
-                        "rrf_score": round(h.rrf_score, 5),
-                        "clap_score": round(h.clap_score, 4) if h.clap_score is not None else None,
-                        "bm25_score": round(h.bm25_score, 4) if h.bm25_score is not None else None,
-                        "best_offset_s": round(h.best_offset_s, 2),
-                    }
+    try:
+        all_paths: list[str] = []
+        if "files" in store.table_names():
+            tbl = store.db.open_table("files")
+            total = tbl.count_rows()
+            if total > 0:
+                rows = (
+                    tbl.search()
+                    .where("status = 'ok'")
+                    .select(["path"])
+                    .limit(total + 100)
+                    .to_list()
                 )
+                all_paths = [str(r["path"]) for r in rows]
 
-        q_results.append(
-            QueryEvalResult(
-                query_id=eq.id,
-                query=eq.query,
-                relevant_total_in_db=total_rel,
-                recall_at_10=r10,
-                recall_at_50=r50,
-                mrr=mrr,
-                ndcg_at_20=ndcg20,
-                first_relevant_rank=first_rank,
-                top_misses=misses,
+        q_results: list[QueryEvalResult] = []
+        for eq in queries:
+            mode: SearchMode = eq.mode or default_mode
+            hits: list[SearchHit] = engine.search(query=eq.query, k=50, mode=mode)
+            ranked_paths = [h.path for h in hits]
+
+            r10, r50, mrr, ndcg20, first_rank, total_rel = compute_metrics(
+                ranked_paths=ranked_paths,
+                relevant_patterns=eq.relevant,
+                all_library_paths=all_paths if all_paths else None,
             )
-        )
 
-    # Queries with zero relevant docs in the DB are excluded from mean metrics:
-    # they can never score above 0 and would only drag the averages down.
-    scored = [r for r in q_results if r.relevant_total_in_db > 0]
-    n = max(1, len(scored))
-    return VariantEvalSummary(
-        variant_name=variant_name,
-        mean_recall_at_10=round(sum(r.recall_at_10 for r in scored) / n, 4),
-        mean_recall_at_50=round(sum(r.recall_at_50 for r in scored) / n, 4),
-        mean_mrr=round(sum(r.mrr for r in scored) / n, 4),
-        mean_ndcg_at_20=round(sum(r.ndcg_at_20 for r in scored) / n, 4),
-        query_results=q_results,
-    )
+            misses: list[dict[str, Any]] = []
+            if r10 < recall_miss_threshold:
+                for rank_i, h in enumerate(hits[:10], start=1):
+                    misses.append(
+                        {
+                            "rank": rank_i,
+                            "path": h.path,
+                            "relevant": is_relevant_path(h.path, eq.relevant),
+                            "rrf_score": round(h.rrf_score, 5),
+                            "clap_score": (
+                                round(h.clap_score, 4) if h.clap_score is not None else None
+                            ),
+                            "bm25_score": (
+                                round(h.bm25_score, 4) if h.bm25_score is not None else None
+                            ),
+                            "best_offset_s": round(h.best_offset_s, 2),
+                        }
+                    )
+
+            q_results.append(
+                QueryEvalResult(
+                    query_id=eq.id,
+                    query=eq.query,
+                    relevant_total_in_db=total_rel,
+                    recall_at_10=r10,
+                    recall_at_50=r50,
+                    mrr=mrr,
+                    ndcg_at_20=ndcg20,
+                    first_relevant_rank=first_rank,
+                    top_misses=misses,
+                )
+            )
+
+        # Queries with zero relevant docs in the DB are excluded from mean metrics:
+        # they can never score above 0 and would only drag the averages down.
+        scored = [r for r in q_results if r.relevant_total_in_db > 0]
+        n = max(1, len(scored))
+        return VariantEvalSummary(
+            variant_name=variant_name,
+            mean_recall_at_10=round(sum(r.recall_at_10 for r in scored) / n, 4),
+            mean_recall_at_50=round(sum(r.recall_at_50 for r in scored) / n, 4),
+            mean_mrr=round(sum(r.mrr for r in scored) / n, 4),
+            mean_ndcg_at_20=round(sum(r.ndcg_at_20 for r in scored) / n, 4),
+            query_results=q_results,
+        )
+    finally:
+        if embedder is None and hasattr(engine, "model") and engine.model is not None:
+            with suppress(Exception):
+                engine.model.close()
 
 
 def format_eval_markdown(

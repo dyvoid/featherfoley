@@ -553,7 +553,8 @@ class SearchEngine:
         p = Path(path_str)
         raw_tags = str(f_row.get("tags_json") or "{}")
         try:
-            tags_dict = json.loads(raw_tags)
+            loaded_tags = json.loads(raw_tags)
+            tags_dict = loaded_tags if isinstance(loaded_tags, dict) else {}
         except Exception:
             tags_dict = {}
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -273,17 +274,23 @@ def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> Prob
 
     dur_raw = audio_stream.get("duration") or fmt.get("duration") or 0.0
     try:
-        duration_s = max(0.0, float(dur_raw))
+        duration_s = float(dur_raw)
+        if not math.isfinite(duration_s) or duration_s < 0:
+            duration_s = 0.0
     except (TypeError, ValueError):
         duration_s = 0.0
 
     try:
         sample_rate = int(audio_stream.get("sample_rate") or TARGET_SAMPLE_RATE)
+        if sample_rate <= 0:
+            sample_rate = TARGET_SAMPLE_RATE
     except (TypeError, ValueError):
         sample_rate = TARGET_SAMPLE_RATE
 
     try:
         channels = int(audio_stream.get("channels") or 1)
+        if channels < 1:
+            channels = 1
     except (TypeError, ValueError):
         channels = 1
 

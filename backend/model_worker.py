@@ -64,6 +64,7 @@ class ProcessEmbedder:
     def __init__(self, embedder_kwargs: dict[str, Any], factory: str = DEFAULT_FACTORY) -> None:
         self._lock = threading.Lock()
         self._closed = False
+        self._broken = False
         authkey = secrets.token_bytes(32)
         listener = Listener(("127.0.0.1", 0), authkey=authkey)
         host, port = listener.address
@@ -127,12 +128,14 @@ class ProcessEmbedder:
     def _recv(self) -> tuple[str, Any]:
         while not self._conn.poll(_POLL_S):
             if self._proc.poll() is not None:
+                self._broken = True
                 raise ModelProcessDied(
                     f"The model process exited unexpectedly (code {self._proc.returncode})"
                 )
         try:
             msg: tuple[str, Any] = self._conn.recv()
         except (EOFError, OSError) as exc:
+            self._broken = True
             raise ModelProcessDied("The model process closed the connection") from exc
         return msg
 
@@ -140,9 +143,12 @@ class ProcessEmbedder:
         with self._lock:
             if self._closed:
                 raise ModelProcessDied("The model was unloaded")
+            if self._broken:
+                raise ModelProcessDied("The model process is broken or dead")
             try:
                 self._conn.send((op, args))
             except (OSError, ValueError) as exc:
+                self._broken = True
                 raise ModelProcessDied("The model process is gone") from exc
             status, payload = self._recv()
         if status == "error":
@@ -161,7 +167,7 @@ class ProcessEmbedder:
 
     @property
     def alive(self) -> bool:
-        return not self._closed and self._proc.poll() is None
+        return not self._closed and not self._broken and self._proc.poll() is None
 
     def embed_windows(self, windows: Sequence[npt.NDArray[np.float32]]) -> npt.NDArray[np.float32]:
         out: npt.NDArray[np.float32] = self._call("embed_windows", list(windows))

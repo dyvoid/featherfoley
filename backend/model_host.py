@@ -80,7 +80,9 @@ class ModelHost:
         self._load_gen = 0
         self._holders = 0
         self._last_used = clock()
-        self._dim: int | None = None
+        self._dim: int | None = (
+            getattr(embedder, "embedding_dim", None) if embedder is not None else None
+        )
         self._settings = config.model
         self._closed = False
         self._cache: OrderedDict[str, npt.NDArray[np.float32]] = OrderedDict()

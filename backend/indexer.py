@@ -434,8 +434,9 @@ def run_indexer(
                     pass
 
         try:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                in_flight: list[tuple[ScannedFile, Future[DecodedWorkItem]]] = []
+            pool = ThreadPoolExecutor(max_workers=workers)
+            in_flight: list[tuple[ScannedFile, Future[DecodedWorkItem]]] = []
+            try:
                 for item in diff.to_index:
                     if stop_event.is_set():
                         break
@@ -461,6 +462,13 @@ def run_indexer(
                         break
                     if not _safe_put(_resolve_future(fut, pending_item)):
                         break
+            finally:
+                if stop_event.is_set():
+                    for _, fut in in_flight:
+                        fut.cancel()
+                    pool.shutdown(wait=False, cancel_futures=True)
+                else:
+                    pool.shutdown(wait=True)
         finally:
             _put_sentinel()
 

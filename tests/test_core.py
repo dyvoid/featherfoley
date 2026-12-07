@@ -849,3 +849,27 @@ def test_model_not_cached_is_downloaded_once(caplog: pytest.LogCaptureFixture) -
     assert loader.calls == [{"local_files_only": True}, {}]
     assert "first use" in caplog.text
     assert hub_logger.level == before
+
+
+def test_features_guard_non_finite_and_invalid_sample_rate() -> None:
+    import math
+
+    from featherfoley.features import (
+        compute_loop_score,
+        compute_lufs_integrated,
+        compute_peak_dbfs,
+    )
+
+    samples = np.ones(48000, dtype=np.float32) * 0.5
+    assert compute_loop_score(samples, sample_rate=0) is None
+    assert compute_loop_score(samples, sample_rate=-48000) is None
+
+    nan_audio = np.full(48000, np.nan, dtype=np.float32)
+    assert compute_loop_score(nan_audio, sample_rate=48000) is None
+    assert math.isfinite(compute_peak_dbfs(nan_audio))
+    assert compute_lufs_integrated(nan_audio[:4800], sample_rate=48000) is None
+
+    inf_audio = np.full(4800, np.inf, dtype=np.float32)
+    assert math.isfinite(compute_peak_dbfs(inf_audio))
+    lufs = compute_lufs_integrated(inf_audio, sample_rate=48000)
+    assert lufs is None or math.isfinite(lufs)

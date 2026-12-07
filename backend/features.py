@@ -22,10 +22,13 @@ class AcousticFeatures:
 def compute_peak_dbfs(samples: npt.NDArray[np.float32]) -> float:
     if samples.size == 0:
         return -120.0
+    if not np.all(np.isfinite(samples)):
+        samples = np.nan_to_num(samples, nan=0.0, posinf=1.0, neginf=-1.0)
     peak = float(np.max(np.abs(samples)))
-    if peak <= 1e-6:
+    if not math.isfinite(peak) or peak <= 1e-6:
         return -120.0
-    return float(20.0 * math.log10(peak))
+    val = float(20.0 * math.log10(peak))
+    return val if math.isfinite(val) else -120.0
 
 
 def compute_lufs_integrated(
@@ -37,10 +40,13 @@ def compute_lufs_integrated(
     min_samples = int(sample_rate * block_size)
     data = samples.astype(np.float64, copy=False).reshape(-1, 1)
     if data.shape[0] < min_samples:
+        if not np.all(np.isfinite(data)):
+            data = np.nan_to_num(data, nan=0.0, posinf=0.0, neginf=0.0)
         rms = float(np.sqrt(np.mean(np.square(data))))
-        if rms <= 1e-6:
+        if not math.isfinite(rms) or rms <= 1e-6:
             return None
-        return float(max(-70.0, 20.0 * math.log10(rms) - 0.691))
+        val = float(max(-70.0, 20.0 * math.log10(rms) - 0.691))
+        return val if math.isfinite(val) else None
 
     try:
         meter = pyln.Meter(sample_rate, block_size=block_size)
@@ -55,8 +61,10 @@ def compute_lufs_integrated(
 
 
 def compute_loop_score(samples: npt.NDArray[np.float32], sample_rate: int = 48000) -> float | None:
+    if sample_rate <= 0:
+        return None
     boundary_samples = int(0.5 * sample_rate)
-    if samples.shape[0] < boundary_samples * 2:
+    if boundary_samples <= 0 or samples.shape[0] < boundary_samples * 2:
         return None
 
     head = samples[:boundary_samples].astype(np.float64)
@@ -103,6 +111,8 @@ def compute_loop_score(samples: npt.NDArray[np.float32], sample_rate: int = 4800
     continuity = math.exp(-((jump + 0.5 * slope_diff) / scale))
 
     score = (0.50 * spec_sim + 0.30 * rms_ratio + 0.20 * continuity) * rms_ratio
+    if not math.isfinite(score):
+        return None
     return float(max(0.0, min(1.0, score)))
 
 

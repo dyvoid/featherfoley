@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import tomllib
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+_settings_lock = threading.Lock()
 
 DEFAULT_EXTENSIONS: list[str] = [
     ".wav",
@@ -43,7 +46,7 @@ class EmbeddingConfig(BaseModel):
     window_s: float = Field(default=10.0, gt=0)
     hop_s: float = Field(default=5.0, gt=0)
     max_chunks_per_file: int = Field(default=120, ge=1)
-    batch_size: int = 32
+    batch_size: int = Field(default=32, ge=1)
 
     @model_validator(mode="after")
     def _hop_not_larger_than_window(self) -> EmbeddingConfig:
@@ -53,17 +56,17 @@ class EmbeddingConfig(BaseModel):
 
 
 class IndexingConfig(BaseModel):
-    decode_workers: int = Field(default_factory=lambda: max(1, (os.cpu_count() or 4) - 2))
+    decode_workers: int = Field(default_factory=lambda: max(1, (os.cpu_count() or 4) - 2), ge=0)
     commit_every_files: int = Field(default=50, ge=1)
 
 
 class SearchConfig(BaseModel):
     vector_candidates: int = Field(default=300, ge=1)
-    keyword_candidates: int = 100
+    keyword_candidates: int = Field(default=100, ge=1)
     rrf_k: int = Field(default=60, gt=0)
-    default_k: int = 30
-    vector_weight: float = 1.0
-    keyword_weight: float = 1.0
+    default_k: int = Field(default=30, ge=1)
+    vector_weight: float = Field(default=1.0, ge=0.0)
+    keyword_weight: float = Field(default=1.0, ge=0.0)
     #: Raw similarity cutoffs for 1, 2, 3 and 4 match bars. Text search and Find similar score on
     #: different scales (audio against audio runs much higher), so each has its own set.
     text_match_steps: list[float] = Field(default_factory=lambda: [0.10, 0.20, 0.30, 0.40])
@@ -157,16 +160,27 @@ class Config(BaseModel):
         self.library.roots = cleaned
         sf = self.settings_file
         sf.parent.mkdir(parents=True, exist_ok=True)
-        payload: dict[str, Any] = {}
-        if sf.is_file():
+        with _settings_lock:
+            payload: dict[str, Any] = {}
+            if sf.is_file():
+                try:
+                    loaded = json.loads(sf.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        payload = loaded
+                except Exception:
+                    payload = {}
+            payload["roots"] = cleaned
+            tmp = sf.with_suffix(f".json.{os.getpid()}.{threading.get_ident()}.tmp")
             try:
-                payload = json.loads(sf.read_text(encoding="utf-8"))
+                tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(sf)
             except Exception:
-                payload = {}
-        payload["roots"] = cleaned
-        tmp = sf.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(sf)
+                try:
+                    if tmp.is_file():
+                        tmp.unlink()
+                except Exception:
+                    pass
+                raise
 
     def with_overrides(self, overrides: dict[str, Any]) -> Config:
         data = self.model_dump()

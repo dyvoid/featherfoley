@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import threading
@@ -17,7 +18,9 @@ import numpy.typing as npt
 import pyarrow as pa
 from lancedb.index import FTS
 
-from .scan import ManifestEntry
+from .scan import ManifestEntry, normalize_path
+
+logger = logging.getLogger(__name__)
 
 
 class ModelMismatchError(RuntimeError):
@@ -226,51 +229,54 @@ class SfxStore:
         embedding_dim: int,
         reset: bool = False,
     ) -> None:
-        names = self.table_names()
-        if reset:
-            for tname in ("files", "chunks"):
-                if tname in names:
-                    self.db.drop_table(tname)
+        with self._write_lock:
             names = self.table_names()
+            if reset:
+                for tname in ("files", "chunks"):
+                    if tname in names:
+                        self.db.drop_table(tname)
+                self._fts_rebuild_attempted = False
+                names = self.table_names()
 
-        if "files" in names:
-            stored_model, stored_dim = self.get_stored_model_info()
-            tbl = self.db.open_table("files")
-            row_count = tbl.count_rows()
-            if row_count > 0 or stored_model is not None:
-                if stored_model and stored_model != embedding_model:
-                    raise ModelMismatchError(
-                        f"Database contains embeddings from model '{stored_model}' "
-                        f"but current config specifies '{embedding_model}'. "
-                        "Refusing to mix models in one database. Use --reindex or a separate data_dir."
-                    )
-                if stored_dim and stored_dim != embedding_dim:
-                    raise ModelMismatchError(
-                        f"Database embedding dimension is {stored_dim} "
-                        f"but model '{embedding_model}' produces {embedding_dim}-d vectors."
-                    )
-        else:
-            self.db.create_table(
-                "files",
-                schema=make_files_schema(
-                    embedding_dim=embedding_dim, embedding_model=embedding_model
-                ),
-            )
+            if "files" in names:
+                stored_model, stored_dim = self.get_stored_model_info()
+                tbl = self.db.open_table("files")
+                row_count = tbl.count_rows()
+                if row_count > 0 or stored_model is not None:
+                    if stored_model and stored_model != embedding_model:
+                        raise ModelMismatchError(
+                            f"Database contains embeddings from model '{stored_model}' "
+                            f"but current config specifies '{embedding_model}'. "
+                            "Refusing to mix models in one database. Use --reindex or a separate data_dir."
+                        )
+                    if stored_dim and stored_dim != embedding_dim:
+                        raise ModelMismatchError(
+                            f"Database embedding dimension is {stored_dim} "
+                            f"but model '{embedding_model}' produces {embedding_dim}-d vectors."
+                        )
+            else:
+                self.db.create_table(
+                    "files",
+                    schema=make_files_schema(
+                        embedding_dim=embedding_dim, embedding_model=embedding_model
+                    ),
+                )
 
-        if "chunks" not in names:
-            self.db.create_table(
-                "chunks",
-                schema=make_chunks_schema(
-                    embedding_dim=embedding_dim, embedding_model=embedding_model
-                ),
-            )
+            if "chunks" not in names:
+                self.db.create_table(
+                    "chunks",
+                    schema=make_chunks_schema(
+                        embedding_dim=embedding_dim, embedding_model=embedding_model
+                    ),
+                )
 
-        if "user_data" not in names:
-            self.db.create_table("user_data", schema=make_user_data_schema())
+            if "user_data" not in names:
+                self.db.create_table("user_data", schema=make_user_data_schema())
 
     def ensure_user_data_table(self) -> None:
-        if "user_data" not in self.table_names():
-            self.db.create_table("user_data", schema=make_user_data_schema())
+        with self._write_lock:
+            if "user_data" not in self.table_names():
+                self.db.create_table("user_data", schema=make_user_data_schema())
 
     def load_manifest(self, roots: Sequence[str] | None = None) -> dict[str, ManifestEntry]:
         if "files" not in self.table_names():
@@ -398,28 +404,28 @@ class SfxStore:
         Roots can nest (a library folder added on top of one of its subfolders),
         so files another configured root still covers must survive.
         """
-        from .scan import normalize_path
-
-        if "files" not in self.table_names():
-            return 0
         norm_root = normalize_path(root_path).lower().rstrip("/")
         kept = [normalize_path(k).lower().rstrip("/") for k in keep_roots]
-        files_tbl = self.db.open_table("files")
-        total = files_tbl.count_rows()
-        if total == 0:
-            return 0
-        rows = files_tbl.search().select(["file_id", "root", "path"]).limit(total + 100).to_list()
-        target_ids: list[str] = []
-        for r in rows:
-            r_root = str(r.get("root") or "").lower().rstrip("/")
-            r_path = str(r.get("path") or "").lower()
-            if any(r_path.startswith(k + "/") for k in kept):
-                continue
-            if r_root == norm_root or r_path.startswith(norm_root + "/"):
-                target_ids.append(str(r["file_id"]))
-        if not target_ids:
-            return 0
         with self._write_lock:
+            if "files" not in self.table_names():
+                return 0
+            files_tbl = self.db.open_table("files")
+            total = files_tbl.count_rows()
+            if total == 0:
+                return 0
+            rows = (
+                files_tbl.search().select(["file_id", "root", "path"]).limit(total + 100).to_list()
+            )
+            target_ids: list[str] = []
+            for r in rows:
+                r_root = str(r.get("root") or "").lower().rstrip("/")
+                r_path = str(r.get("path") or "").lower()
+                if any(r_path.startswith(k + "/") for k in kept):
+                    continue
+                if r_root == norm_root or r_path.startswith(norm_root + "/"):
+                    target_ids.append(str(r["file_id"]))
+            if not target_ids:
+                return 0
             self._delete_by_file_ids(files_tbl, target_ids)
             if "chunks" in self.table_names():
                 chunks_tbl = self.db.open_table("chunks")
@@ -435,6 +441,7 @@ class SfxStore:
             if files_tbl.count_rows() == 0:
                 return
             files_tbl.create_index("search_text", config=FTS(), replace=True)
+            self._fts_rebuild_attempted = False
 
     def optimize_tables(self) -> None:
         """Compact all tables and drop tombstoned fragments after bulk writes."""
@@ -443,8 +450,8 @@ class SfxStore:
                 if name in self.table_names():
                     try:
                         self.db.open_table(name).optimize()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.warning("Failed to optimize LanceDB table %s: %s", name, exc)
 
     def create_vector_indices(self, embedding_dim: int) -> None:
         """Create ANN indices on vec/file_vec when tables are large enough to benefit."""
@@ -469,8 +476,10 @@ class SfxStore:
                         num_sub_vectors=num_sub_vectors,
                         replace=True,
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to build IVF_PQ index on %s.%s: %s", table_name, column, exc
+                    )
 
     def _delete_by_file_ids(self, table: Any, file_ids: Sequence[str]) -> None:
         if not file_ids or table.count_rows() == 0:
@@ -581,7 +590,7 @@ class SfxStore:
             if filters.roots:
                 root_clauses = []
                 for rt in filters.roots:
-                    clean_rt = _sql_escape(rt.replace("\\", "/").rstrip("/"))
+                    clean_rt = _sql_escape(normalize_path(rt).rstrip("/"))
                     like_rt = _sql_like_escape(clean_rt)
                     root_clauses.append(
                         f"(LOWER(root) = LOWER('{clean_rt}') OR LOWER(path) LIKE LOWER('{like_rt}/%') ESCAPE '\\')"
@@ -590,7 +599,7 @@ class SfxStore:
             if filters.folders:
                 folder_clauses = []
                 for fd in filters.folders:
-                    clean_fd = _sql_escape(fd.replace("\\", "/").rstrip("/"))
+                    clean_fd = _sql_escape(normalize_path(fd).rstrip("/"))
                     like_fd = _sql_like_escape(clean_fd)
                     folder_clauses.append(f"LOWER(path) LIKE LOWER('{like_fd}/%') ESCAPE '\\'")
                 clauses.append("(" + " OR ".join(folder_clauses) + ")")
@@ -926,10 +935,15 @@ class SfxStore:
                 .limit(fetch_limit)
                 .to_list()
             )
-        except Exception:
-            # Assume a stale/missing FTS index; rebuild once per process and
-            # retry on a fresh handle (the old one may pin a pre-index
-            # snapshot). A malformed query fails again -> return [].
+        except Exception as exc:
+            # Query syntax errors should not trigger a full FTS rebuild or disable
+            # missing-index recovery for future searches.
+            msg = str(exc).lower()
+            if "syntax" in msg or "parse" in msg:
+                return []
+            # Assume a stale/missing FTS index; rebuild and retry on a fresh handle
+            # (the old one may pin a pre-index snapshot). If recovery fails, latch so
+            # we don't thrash on every subsequent query until the index is rebuilt/reset.
             with self._write_lock:
                 if self._fts_rebuild_attempted:
                     return []
@@ -945,6 +959,8 @@ class SfxStore:
                     .to_list()
                 )
             except Exception:
+                with self._write_lock:
+                    self._fts_rebuild_attempted = True
                 return []
 
         filtered: list[dict[str, Any]] = []
@@ -1139,6 +1155,8 @@ class SfxStore:
             if sep <= 0:
                 continue
             folder = path_str[:sep]
+            if len(folder) == 2 and folder[1] == ":":
+                folder += "/"
             key = folder.lower()
             prev = counts.get(key)
             counts[key] = (folder, (prev[1] if prev else 0) + 1)
