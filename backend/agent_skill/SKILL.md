@@ -108,7 +108,7 @@ unknown sound fails the whole command and changes nothing.
 5. Part of a sound: `fx render ... --start 1.2 --end 3.5` (seconds; a search hit's
    `best_offset_s` and `best_end_s` fit). `--trim-silence` (on `render` and `apply`) cuts the
    silence from both ends, inside `--start`/`--end` when given.
-6. Check a compressor, gate or de-esser: `featherfoley fx trace chain.json <sound> -m <module id>
+6. Check a compressor, gate, de-esser or limiter: `featherfoley fx trace chain.json <sound> -m <module id>
    --json` gives the most it turns the sound down and where, and the reduction over time
    (`reduction_db`, one value per `step_s`). Same `--start`/`--end` as `render`.
 

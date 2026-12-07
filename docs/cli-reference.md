@@ -327,7 +327,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 
 `featherfoley fx trace CHAIN SOUND [OPTIONS]`
 
-How much a compressor, gate or de-esser in a chain turns the sound down over time.
+How much a compressor, gate, de-esser or limiter in a chain turns the sound down over time.
 
 Runs `fx_trace` (always runs here). JSON result: `FxTraceResult`.
 
@@ -1092,3 +1092,22 @@ Presets (use their `params` as they are, or as a starting point):
 - Dialogue: `{"mix_pct": 100.0, "threshold_db": -45.0, "ratio": 4.0, "range_db": 20.0, "attack_ms": 1.0, "release_ms": 150.0, "knee_db": 6.0}`
 - Tight hits: `{"mix_pct": 100.0, "threshold_db": -30.0, "ratio": 20.0, "range_db": 60.0, "attack_ms": 0.1, "release_ms": 50.0, "knee_db": 0.0}`
 - Hard gate: `{"mix_pct": 100.0, "threshold_db": -40.0, "ratio": 20.0, "range_db": 80.0, "attack_ms": 0.5, "release_ms": 120.0, "knee_db": 0.0}`
+
+### `limiter` (version 1, Dynamics): Limiter
+
+Hold every peak under a ceiling; drive pushes the sound into it to make it louder.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `drive_db` | number | 0.0 to 24.0 | 0.0 | dB | Raises the sound by this much before it is limited, so more of it is held at the ceiling and it gets louder overall. 0 dB only catches the peaks above the ceiling. |
+| `ceiling_db` | number | -24.0 to 0.0 | -1.0 | dB | The highest peak level that comes out. Peaks that would pass it are turned down to it. |
+| `attack_ms` | number | 0.1 to 80.0 | 5.0 | ms | How far ahead the limiter looks for a peak, and how long it takes to turn the sound down before it. Short attacks keep transients sharp but can distort; longer ones are smoother. |
+| `release_ms` | number | 1.0 to 8000.0 | 50.0 | ms | How quickly the gain recovers after a peak. Short releases keep the sound loud but can distort or pump; long ones are smoother but hold the level down longer. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Catch peaks: `{"mix_pct": 100.0, "drive_db": 0.0, "ceiling_db": -1.0, "attack_ms": 5.0, "release_ms": 50.0}`
+- Louder: `{"mix_pct": 100.0, "drive_db": 6.0, "ceiling_db": -1.0, "attack_ms": 5.0, "release_ms": 100.0}`
+- Loudest: `{"mix_pct": 100.0, "drive_db": 12.0, "ceiling_db": -1.0, "attack_ms": 2.0, "release_ms": 60.0}`
+- Smooth: `{"mix_pct": 100.0, "drive_db": 3.0, "ceiling_db": -1.0, "attack_ms": 20.0, "release_ms": 400.0}`

@@ -1016,7 +1016,7 @@ class FxTraceParams(RegionParams):
 
     module: str = Field(
         min_length=1,
-        description="The id of the dynamics module to trace (compressor, gate or de_esser), "
+        description="The id of the dynamics module to trace (compressor, gate, de_esser or limiter), "
         "as the chain names it. It must be on.",
     )
     step_ms: float = Field(

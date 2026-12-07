@@ -112,7 +112,7 @@ def test_compressor_trace_is_the_measured_gain_without_makeup() -> None:
     assert t.min_gain_db <= settled and t.gain_db[t.min_at] == t.min_gain_db
 
 
-@pytest.mark.parametrize("kind", ["compressor", "gate", "de_esser"])
+@pytest.mark.parametrize("kind", ["compressor", "gate", "de_esser", "limiter"])
 def test_a_trace_shows_the_module_alone_whatever_the_mix(kind: str) -> None:
     """The Mix is a blend after the module (ADR 0031): it does not change what the module's
     trace says it takes off."""
@@ -164,6 +164,28 @@ def test_gate_closes_the_pauses_by_its_range() -> None:
     assert _trace("gate", x, threshold_db=-40.0, ratio=1.0).min_gain_db == pytest.approx(
         0.0, abs=0.01
     )
+
+
+# ----- Limiter -----
+
+
+def test_limiter_trace_is_the_reduction_apart_from_the_drive() -> None:
+    x = _tone(-6.0)
+    t = _trace("limiter", x, drive_db=12.0, ceiling_db=-3.0, release_ms=20.0)
+    settled = float(np.median(t.gain_db[len(t.gain_db) // 2 :]))
+    # -6 dB driven by 12 comes out at the -3 dB ceiling: 9 dB taken off.
+    assert settled == pytest.approx(-9.0, abs=0.2)
+    assert float(np.max(t.level_db)) == pytest.approx(-6.0, abs=0.1)
+    # Driven but under the ceiling: the drive is no reduction.
+    quiet = _trace("limiter", _tone(-30.0), drive_db=12.0, ceiling_db=-1.0)
+    assert quiet.min_gain_db == pytest.approx(0.0, abs=0.01)
+
+
+def test_limiter_level_is_the_loudest_channel() -> None:
+    x = _tone(-6.0)
+    x[1] *= 0.1
+    t = _trace("limiter", x)
+    assert float(np.max(t.level_db)) == pytest.approx(-6.0, abs=0.1)
 
 
 # ----- De-esser -----

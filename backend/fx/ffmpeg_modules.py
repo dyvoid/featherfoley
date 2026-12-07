@@ -499,6 +499,97 @@ def gate_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: GateParams) -> traces.Tra
     return traces.finish(hop, traces.peak_level_db(traces.averaged_abs(x), hop), gain)
 
 
+# ----- Limiter -----
+
+LIMIT_MAX_DRIVE_DB = 24.0
+LIMIT_MIN_CEILING_DB = -24.0
+
+
+class LimiterParams(MixParams):
+    drive_db: float = _num(
+        0.0,
+        0.0,
+        LIMIT_MAX_DRIVE_DB,
+        "Drive",
+        "dB",
+        step=0.5,
+        tip="Raises the sound by this much before it is limited, so more of it is held at the"
+        " ceiling and it gets louder overall. 0 dB only catches the peaks above the ceiling.",
+    )
+    ceiling_db: float = _num(
+        -1.0,
+        LIMIT_MIN_CEILING_DB,
+        0.0,
+        "Ceiling",
+        "dB",
+        step=0.1,
+        tip="The highest peak level that comes out. Peaks that would pass it are turned down"
+        " to it.",
+    )
+    attack_ms: float = _num(
+        5.0,
+        0.1,
+        80.0,
+        "Attack",
+        "ms",
+        "log",
+        step=0.1,
+        tip="How far ahead the limiter looks for a peak, and how long it takes to turn the"
+        " sound down before it. Short attacks keep transients sharp but can distort; longer"
+        " ones are smoother.",
+    )
+    release_ms: float = _num(
+        50.0,
+        1.0,
+        8000.0,
+        "Release",
+        "ms",
+        "log",
+        step=1,
+        tip="How quickly the gain recovers after a peak. Short releases keep the sound loud but"
+        " can distort or pump; long ones are smoother but hold the level down longer.",
+    )
+
+
+def limiter_static_gain_db(level_db: float, drive_db: float, ceiling_db: float) -> float:
+    """The limiter's steady-state gain (dB, <= 0) for a level after the drive: none up to the
+    ceiling, then whatever brings it down to the ceiling."""
+    return min(0.0, ceiling_db - (level_db + drive_db))
+
+
+def limiter_graph(p: LimiterParams, sample_rate: int) -> str:
+    # Auto level would re-normalize the output after limiting, and latency compensation keeps
+    # the output on the input's samples (the lookahead otherwise delays it by the attack). The
+    # filter refuses a lookahead shorter than one sample, which the shortest attack is at low
+    # rates, so it gets at least one.
+    min_attack_ms = 1000.0 / sample_rate * 1.001
+    opts = {
+        "level_in": _opt(dsp.db_to_factor(p.drive_db), 0.015625, 64.0),
+        "limit": _opt(dsp.db_to_factor(p.ceiling_db), 0.0625, 1.0),
+        "attack": _opt(max(p.attack_ms, min_attack_ms), 0.1, 80.0),
+        "release": _opt(p.release_ms, 1.0, 8000.0),
+        "level": "0",
+        "latency": "1",
+    }
+    return "alimiter=" + ":".join(f"{k}={v}" for k, v in opts.items())
+
+
+def _limiter(x: dsp.Audio, sr: int, p: LimiterParams) -> Processed:
+    return Processed(run_filter(x, sr, limiter_graph(p, sr)))
+
+
+def limiter_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: LimiterParams) -> traces.Trace:
+    """What the limiter took off per hop, apart from its drive (a fixed gain): the measured
+    output / input over the drive. The level is the input's peak over the channels, which its
+    detector reads (before the drive, so it sits on the card's transfer curve)."""
+    hop = traces.trace_hop(sr)
+    x64 = np.asarray(x, np.float64)
+    gain = traces.gain_per_hop(np.asarray(y, np.float64), x64, hop)
+    total = traces.hold(gain / dsp.db_to_factor(p.drive_db))
+    level = traces.peak_level_db(np.abs(x64).max(axis=0), hop)
+    return traces.finish(hop, level, total)
+
+
 # ----- Presets -----
 # Common studio starting points, set by ear from there. Thresholds are absolute levels, so they
 # suit sound that peaks near 0 dBFS; quieter sound needs a lower threshold.
@@ -580,6 +671,25 @@ DEESSER_PRESETS = (
 )
 
 
+def _limit_p(
+    drive_db: float, ceiling_db: float, attack_ms: float, release_ms: float
+) -> dict[str, object]:
+    return {
+        "drive_db": drive_db,
+        "ceiling_db": ceiling_db,
+        "attack_ms": attack_ms,
+        "release_ms": release_ms,
+    }
+
+
+LIMITER_PRESETS = (
+    Preset("Catch peaks", _limit_p(0.0, -1.0, 5.0, 50.0)),
+    Preset("Louder", _limit_p(6.0, -1.0, 5.0, 100.0)),
+    Preset("Loudest", _limit_p(12.0, -1.0, 2.0, 60.0)),
+    Preset("Smooth", _limit_p(3.0, -1.0, 20.0, 400.0)),
+)
+
+
 FILTER_MODULES: list[ModuleDef] = [
     ModuleDef(
         "compressor",
@@ -622,6 +732,19 @@ FILTER_MODULES: list[ModuleDef] = [
         presets=GATE_PRESETS,
         delta=True,
         trace=gate_trace,
+        mix=True,
+    ),
+    ModuleDef(
+        "limiter",
+        1,
+        "Limiter",
+        "Hold every peak under a ceiling; drive pushes the sound into it to make it louder.",
+        LimiterParams,
+        _limiter,
+        category="Dynamics",
+        presets=LIMITER_PRESETS,
+        delta=True,
+        trace=limiter_trace,
         mix=True,
     ),
 ]

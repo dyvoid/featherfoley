@@ -22,6 +22,7 @@ from featherfoley.fx.ffmpeg_modules import (
     auto_makeup_db,
     deess_frequency_option,
     gate_static_gain_db,
+    limiter_static_gain_db,
     static_gain_db,
 )
 from featherfoley.fx.modules import MODULES, EqParams, eq_stages
@@ -73,6 +74,7 @@ def build() -> dict[str, Any]:
     """Every case and the backend's answer."""
     comp_cases = [(-18.0, 4.0, 6.0), (-30.0, 10.0, 0.0), (-6.0, 1.5, 18.0), (-60.0, 20.0, 12.0)]
     gate_cases = [(-40.0, 10.0, 6.0, 40.0), (-20.0, 2.0, 0.0, 80.0), (-60.0, 1.0, 18.0, 20.0)]
+    limiter_cases = [(0.0, -1.0), (12.0, -1.0), (24.0, 0.0), (6.0, -24.0)]
     eq = []
     for params in _EQ_CASES:
         for sr in (44100, 48000):
@@ -130,6 +132,16 @@ def build() -> dict[str, Any]:
                 "gain_db": gate_static_gain_db(lv, th, r, k, rg),
             }
             for th, r, k, rg in gate_cases
+            for lv in _LEVELS
+        ],
+        "limiter_static_gain": [
+            {
+                "level_db": lv,
+                "drive_db": d,
+                "ceiling_db": c,
+                "gain_db": limiter_static_gain_db(lv, d, c),
+            }
+            for d, c in limiter_cases
             for lv in _LEVELS
         ],
         "deesser_tables": deesser.tables,
@@ -195,6 +207,8 @@ def test_the_fixture_covers_each_side_of_every_branch() -> None:
     assert any(c["threshold"] is not None for c in data["clip_threshold"])
     gate = [c["gain_db"] for c in data["gate_static_gain"]]
     assert 0.0 in gate and -40.0 in gate and any(-40.0 < g < 0.0 for g in gate)
+    limiter = [c["gain_db"] for c in data["limiter_static_gain"]]
+    assert 0.0 in limiter and min(limiter) < -10
     capped = [c for c in data["deesser_frequency"] if c["hz"] < c["frequency_hz"] - 1]
     assert capped, "a rate that cannot reach the frequency asked for"
 

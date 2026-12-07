@@ -800,7 +800,7 @@ def test_presets_are_whole_valid_and_distinct() -> None:
             assert mod.params.model_validate(p["params"]).model_dump(mode="json") == p["params"]
         if names:
             with_presets.add(m["type"])
-    assert {"compressor", "gate", "de_esser", "eq"} <= with_presets
+    assert {"compressor", "gate", "de_esser", "limiter", "eq"} <= with_presets
 
 
 def test_preset_left_out_params_take_defaults() -> None:
@@ -856,7 +856,7 @@ def test_mix_is_declared_with_its_parameter() -> None:
     from featherfoley.fx.moduledef import MixParams
 
     mixed = {k for k, m in MODULES.items() if m.mix}
-    assert mixed == {"compressor", "de_esser", "gate", "clipper", "eq"}
+    assert mixed == {"compressor", "de_esser", "gate", "limiter", "clipper", "eq"}
     for m in MODULES.values():
         assert m.mix == issubclass(m.params, MixParams), m.kind
         assert not (m.mix and m.changes_length), m.kind

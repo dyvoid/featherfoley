@@ -18,11 +18,14 @@ from featherfoley.fx.ffmpeg_modules import (
     DEESS_FREQ_TABLE,
     FILTER_MODULES,
     CompressorParams,
+    LimiterParams,
     auto_makeup_db,
     compressor_graph,
     deess_frequency_option,
     deess_intensity_option,
     gate_static_gain_db,
+    limiter_graph,
+    limiter_static_gain_db,
     static_gain_db,
 )
 from featherfoley.fx.store import FxStore
@@ -241,6 +244,7 @@ HARD_SETTINGS: dict[str, dict[str, Any]] = {
     "compressor": {"threshold_db": -40, "ratio": 10, "attack_ms": 0.1},
     "de_esser": {"intensity_pct": 100, "max_reduction_db": 48},
     "gate": {"threshold_db": -20, "ratio": 20, "range_db": 80, "attack_ms": 0.1},
+    "limiter": {"drive_db": 24, "ceiling_db": -12, "attack_ms": 0.1, "release_ms": 1},
 }
 
 
@@ -459,6 +463,86 @@ def test_gate_rejects_bad_params(params: dict[str, Any]) -> None:
         _render_module("gate", _noise(1, 1000), **params)
 
 
+# ----- Limiter -----
+
+
+def test_limiter_static_curve() -> None:
+    assert limiter_static_gain_db(-20, 0, -1) == 0
+    assert limiter_static_gain_db(-1, 0, -1) == 0  # at the ceiling
+    assert limiter_static_gain_db(0, 0, -1) == pytest.approx(-1.0)
+    assert limiter_static_gain_db(-6, 12, -1) == pytest.approx(-7.0)  # drive counts
+
+
+def test_limiter_graph_turns_auto_level_off_and_compensates_its_lookahead() -> None:
+    g = limiter_graph(LimiterParams(), SR)
+    assert ":level=0" in g and ":latency=1" in g
+
+
+def test_limiter_shortest_attack_runs_at_low_rates() -> None:
+    x = _sine(0.0, sr=8000, channels=2)
+    y = _render_module("limiter", x, 8000, ceiling_db=-6, attack_ms=0.1)
+    assert _db(float(np.abs(y).max())) <= -6 + 1e-4
+
+
+@pytest.mark.parametrize("sr", [8000, 44100, 96000])
+@pytest.mark.parametrize(
+    ("drive_db", "ceiling_db"), [(0.0, -1.0), (12.0, -1.0), (24.0, 0.0), (6.0, -24.0)]
+)
+def test_limiter_holds_every_peak_at_the_ceiling(
+    sr: int, drive_db: float, ceiling_db: float
+) -> None:
+    x = _sine(-3.0, sr=sr, channels=2)
+    x[:, sr // 2 : sr // 2 + 64] = 1.0  # a transient over full scale before the drive
+    x[1] *= 0.5  # channels at different levels
+    y = _render_module("limiter", x, sr, drive_db=drive_db, ceiling_db=ceiling_db, attack_ms=0.1)
+    assert _db(float(np.abs(y).max())) <= ceiling_db + 1e-4
+
+
+def test_limiter_drive_raises_quiet_sound_and_leaves_it_unlimited() -> None:
+    x = _sine(-30.0)
+    y = _render_module("limiter", x, drive_db=12, ceiling_db=-1)
+    assert np.allclose(y, x * 10 ** (12 / 20), atol=1e-5)
+
+
+def test_limiter_settles_on_its_static_curve() -> None:
+    x = _sine(-6.0)
+    y = _render_module("limiter", x, drive_db=12, ceiling_db=-3, release_ms=20)
+    out = _db(float(np.abs(y[:, SR:]).max()))
+    assert out == pytest.approx(-6 + 12 + limiter_static_gain_db(-6, 12, -3), abs=0.1)
+
+
+def test_limiter_neutral_settings_are_identity() -> None:
+    x = _noise(2, SR // 2) * 0.05
+    y = _render_module("limiter", x, drive_db=0, ceiling_db=0)
+    assert np.allclose(y, x, atol=1e-6)
+
+
+def test_limiter_limits_hot_input_without_re_normalizing() -> None:
+    x = _sine(12.0)  # +12 dBFS, as a chain with gain before it can send
+    y = _render_module("limiter", x, ceiling_db=-6, release_ms=20)
+    assert _db(float(np.abs(y).max())) <= -6 + 1e-4
+    assert _db(float(np.abs(y[:, SR:]).max())) == pytest.approx(-6.0, abs=0.1)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"drive_db": -0.5},
+        {"drive_db": 24.5},
+        {"ceiling_db": 0.1},
+        {"ceiling_db": -24.5},
+        {"attack_ms": 0.05},
+        {"attack_ms": 81.0},
+        {"release_ms": 0.5},
+        {"release_ms": 8001.0},
+        {"limit": 0.5},
+    ],
+)
+def test_limiter_rejects_bad_params(params: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        _render_module("limiter", _noise(1, 1000), **params)
+
+
 # ----- Through the API, as the Studio uses it -----
 
 
@@ -507,7 +591,7 @@ def test_compressor_mix_sounds_as_the_filter_s_own_mix_did() -> None:
     assert np.allclose(after, before, atol=1e-5)
 
 
-@pytest.mark.parametrize("kind", ["compressor", "de_esser", "gate", "clipper", "eq"])
+@pytest.mark.parametrize("kind", ["compressor", "de_esser", "gate", "limiter", "clipper", "eq"])
 def test_mix_zero_is_the_dry_sound_and_keeps_the_length(kind: str) -> None:
     x = _noise(2, SR // 3) * 5
     y = _render_module(kind, x, mix_pct=0.0)

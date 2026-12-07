@@ -1159,7 +1159,7 @@ def cmd_fx_trace(
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
-    """How much a compressor, gate or de-esser in a chain turns the sound down over time."""
+    """How much a compressor, gate, de-esser or limiter in a chain turns the sound down over time."""
 
     def render(res: FxTraceResult) -> None:
         console.print(

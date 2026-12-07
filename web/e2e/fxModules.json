@@ -1156,6 +1156,122 @@
           }
         }
       ]
+    },
+    {
+      "type": "limiter",
+      "version": 1,
+      "label": "Limiter",
+      "description": "Hold every peak under a ceiling; drive pushes the sound into it to make it louder.",
+      "category": "Dynamics",
+      "changes_length": false,
+      "delta": true,
+      "trace": true,
+      "tables": {},
+      "mix": true,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "mix_pct": {
+            "default": 100.0,
+            "description": "How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mix",
+            "type": "number",
+            "unit": "%"
+          },
+          "drive_db": {
+            "default": 0.0,
+            "description": "Raises the sound by this much before it is limited, so more of it is held at the ceiling and it gets louder overall. 0 dB only catches the peaks above the ceiling.",
+            "maximum": 24.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Drive",
+            "type": "number",
+            "unit": "dB"
+          },
+          "ceiling_db": {
+            "default": -1.0,
+            "description": "The highest peak level that comes out. Peaks that would pass it are turned down to it.",
+            "maximum": 0.0,
+            "minimum": -24.0,
+            "scale": "linear",
+            "step": 0.1,
+            "title": "Ceiling",
+            "type": "number",
+            "unit": "dB"
+          },
+          "attack_ms": {
+            "default": 5.0,
+            "description": "How far ahead the limiter looks for a peak, and how long it takes to turn the sound down before it. Short attacks keep transients sharp but can distort; longer ones are smoother.",
+            "maximum": 80.0,
+            "minimum": 0.1,
+            "scale": "log",
+            "step": 0.1,
+            "title": "Attack",
+            "type": "number",
+            "unit": "ms"
+          },
+          "release_ms": {
+            "default": 50.0,
+            "description": "How quickly the gain recovers after a peak. Short releases keep the sound loud but can distort or pump; long ones are smoother but hold the level down longer.",
+            "maximum": 8000.0,
+            "minimum": 1.0,
+            "scale": "log",
+            "step": 1,
+            "title": "Release",
+            "type": "number",
+            "unit": "ms"
+          }
+        },
+        "title": "LimiterParams",
+        "type": "object"
+      },
+      "presets": [
+        {
+          "name": "Catch peaks",
+          "params": {
+            "mix_pct": 100.0,
+            "drive_db": 0.0,
+            "ceiling_db": -1.0,
+            "attack_ms": 5.0,
+            "release_ms": 50.0
+          }
+        },
+        {
+          "name": "Louder",
+          "params": {
+            "mix_pct": 100.0,
+            "drive_db": 6.0,
+            "ceiling_db": -1.0,
+            "attack_ms": 5.0,
+            "release_ms": 100.0
+          }
+        },
+        {
+          "name": "Loudest",
+          "params": {
+            "mix_pct": 100.0,
+            "drive_db": 12.0,
+            "ceiling_db": -1.0,
+            "attack_ms": 2.0,
+            "release_ms": 60.0
+          }
+        },
+        {
+          "name": "Smooth",
+          "params": {
+            "mix_pct": 100.0,
+            "drive_db": 3.0,
+            "ceiling_db": -1.0,
+            "attack_ms": 20.0,
+            "release_ms": 400.0
+          }
+        }
+      ]
     }
   ],
   "variation_defaults": {
