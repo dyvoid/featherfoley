@@ -45,6 +45,8 @@ LOWEST_BAND_HZ = 40.0
 FLOOR_DB = 80.0
 #: A frame sounds when its level is within this of the file's 95th-percentile level.
 ACTIVE_RANGE_DB = 40.0
+#: A sound whose peak stays at or below this (linear, -120 dBFS) is silence: no suggestions.
+SILENT_PEAK = 1e-6
 #: Share of a join's context that must sound.
 JOIN_ACTIVE_SHARE = 0.9
 #: Without repetition, a file sounding in less than this share of its frames gets no suggestions
@@ -358,20 +360,8 @@ def find_loop_candidates(
     """
     mono = mono_mix(audio)
     total = len(mono)
-    if mono.size == 0 or float(np.max(np.abs(mono))) <= 1e-6:
+    if mono.size == 0 or float(np.max(np.abs(mono))) <= SILENT_PEAK:
         return LoopSearch([], "The sound is silent.")
-    # Guard against near-silent tracks whose relative 95th percentile would still pass active_range.
-    frame_size = int(sample_rate * 0.02)
-    if frame_size > 0 and len(mono) >= frame_size:
-        num_frames = len(mono) // frame_size
-        frames_reshaped = mono[: num_frames * frame_size].reshape(num_frames, frame_size)
-        frame_rms = np.sqrt(np.mean(frames_reshaped**2, axis=1) + 1e-12)
-        frame_db = 20.0 * np.log10(frame_rms)
-        if float(np.percentile(frame_db, 95)) <= -110.0:
-            return LoopSearch([], "The sound is silent.")
-    elif float(20.0 * np.log10(np.sqrt(np.mean(mono**2) + 1e-12))) <= -110.0:
-        return LoopSearch([], "The sound is silent.")
-
     end_fixed = (
         None
         if mode == "pairs"
