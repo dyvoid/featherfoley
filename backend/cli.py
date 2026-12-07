@@ -1725,7 +1725,8 @@ def cmd_loop_write(
     snap: Annotated[
         bool,
         typer.Option(
-            "--snap/--no-snap", help="Move both points onto the nearest rising zero crossing."
+            "--snap/--no-snap",
+            help="Move the points given onto the nearest rising zero crossing.",
         ),
     ] = True,
     chain: LoopChain = None,

@@ -1149,8 +1149,8 @@ class LoopWriteParams(LoopSoundParams, OutputParams):
     )
     snap: bool = Field(
         default=True,
-        description="Move both points onto the nearest rising zero crossing first, as the "
-        "Studio does by default.",
+        description="Move the points given (start_s above 0, end_s) onto the nearest rising "
+        "zero crossing first; the sound's own start and end stay where they are.",
     )
     spec: LoopSpec = Field(default_factory=LoopSpec, description="How the seam is blended.")
 
@@ -1182,7 +1182,7 @@ def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
     from .commands import _unique_name
     from .export_metadata import SourceLink
     from .fx.dsp import js_round
-    from .fx.loop import bake, layout_for, seam_metrics
+    from .fx.loop import BakedEdges, bake, layout_for, seam_metrics, snap_point
     from .scan import to_os_path
 
     spec = _encode_spec(p, "wav")
@@ -1199,13 +1199,17 @@ def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
         raise CommandError(
             "invalid_argument", "The loop must end after it starts, inside the sound."
         )
+    if p.snap and start > 0:
+        start = snap_point(audio[0], start)
+    if p.snap and p.end_s is not None:
+        end = snap_point(audio[0], end)
     try:
-        layout = layout_for(audio, sr, start, end, p.spec, p.snap)
+        layout = layout_for(audio, sr, start, end, p.spec, False)
     except ValueError as exc:
         raise CommandError("invalid_argument", str(exc)) from exc
     baked = bake(audio, layout, p.spec.curve)
     del audio
-    metrics = seam_metrics(baked, sr)
+    metrics = seam_metrics(BakedEdges.of(baked), sr)
 
     os.makedirs(os_dest, exist_ok=True)
     taken = {n.lower() for n in os.listdir(os_dest)}

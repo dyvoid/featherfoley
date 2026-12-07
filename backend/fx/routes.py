@@ -68,7 +68,7 @@ from ..store import SfxStore
 from ..transcode import stored_as
 from . import ffmpeg_filter
 from .chain import ChainSpec, RenderError, Superseded, module_trace, render
-from .dsp import Audio, encode_audio
+from .dsp import Audio, encode_audio, js_round
 from .loop import layout_for, loop_answer
 from .loop_spec import LoopSpec
 from .modules import describe_registry
@@ -553,7 +553,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             sr,
             mode=body.mode,
             loop_end=body.loop_end,
-            min_length=max(2, round(body.min_length_s * sr)),
+            min_length=max(2, js_round(body.min_length_s * sr)),
             max_length_s=cfg.studio.loop_max_length_s,
             window_ms=body.window_ms,
             count=body.count,

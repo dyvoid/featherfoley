@@ -16,7 +16,10 @@ import numpy.typing as npt
 import pytest
 import soundfile as sf
 from featherfoley.fx.loop import (
+    BakedEdges,
     bake,
+    bake_edges,
+    bake_range,
     clamp_region,
     crossfade_part,
     layout_for,
@@ -85,7 +88,7 @@ def test_auto_takes_pre_then_post_then_internal_by_room() -> None:
 def test_the_crossfade_part_is_where_the_studio_draws_it() -> None:
     for mode in ("pre", "post", "head"):
         lay, o = _bake(mode)  # type: ignore[arg-type]
-        part = crossfade_part(o[None, :], lay)[0]
+        part = crossfade_part(BakedEdges.of(o[None, :]), lay)[0]
         at = lay.crossfade_at
         assert len(part) == F
         # Outside the blend the baked frames are the source's own at those positions.
@@ -98,7 +101,7 @@ def test_the_crossfade_part_is_where_the_studio_draws_it() -> None:
 def test_no_fade_is_the_region_itself() -> None:
     lay, o = _bake("auto", 0)
     assert np.array_equal(o, RAMP[0, S:E])
-    assert crossfade_part(o[None, :], lay).shape[1] == 0
+    assert crossfade_part(BakedEdges.of(o[None, :]), lay).shape[1] == 0
 
 
 def test_room_says_which_placements_fit_the_fade_asked_for() -> None:
@@ -125,20 +128,44 @@ def test_snapping_moves_both_points_onto_rising_zero_crossings() -> None:
 def test_a_continuous_wrap_scores_full_and_a_jump_scores_low() -> None:
     t = np.arange(4410)
     sine = np.sin(2 * np.pi * t / 441).astype(np.float32)[None, :]  # ten whole periods
-    clean = seam_metrics(sine, 44100)
+    clean = seam_metrics(BakedEdges.of(sine), 44100)
     assert clean.step_delta < 0.02 and clean.seam_score > 0.95
-    cut = seam_metrics(sine[:, : 4410 - 110], 44100)  # ends a quarter period early
+    cut = seam_metrics(BakedEdges.of(sine[:, : 4410 - 110]), 44100)  # ends a quarter period early
     assert cut.step_delta > 0.9 and cut.seam_score < clean.seam_score - 0.3
-    assert seam_metrics(np.zeros((1, 4), np.float32), 44100).seam_score == 1
+    assert seam_metrics(BakedEdges.of(np.zeros((1, 4), np.float32)), 44100).seam_score == 1
 
 
 def test_the_seam_view_shows_25ms_of_each_side_of_the_wrap() -> None:
     o = np.arange(44100, dtype=np.float32)[None, :]
-    tail, head = seam_view(o, 44100)
+    tail, head = seam_view(BakedEdges.of(o), 44100)
     assert len(tail) == len(head) == 1103  # 25 ms, rounded half up
     assert tail[-1] == 44099 and head[0] == 0
-    short_tail, short_head = seam_view(o[:, :100], 44100)
+    short_tail, short_head = seam_view(BakedEdges.of(o[:, :100]), 44100)
     assert len(short_tail) == len(short_head) == 50
+
+
+def test_any_range_of_the_bake_equals_that_part_of_the_whole() -> None:
+    rng = np.random.default_rng(3)
+    x = rng.standard_normal((2, N)).astype(np.float32)
+    for mode in ("pre", "post", "head"):
+        lay = loop_layout(S, E, F, mode, N)  # type: ignore[arg-type]
+        whole = bake(x, lay, "cosine")
+        for lo, hi in [(0, 10), (lay.length - F - 5, lay.length), (F - 3, F + 3), (50, 60)]:
+            assert np.array_equal(bake_range(x, lay, "cosine", lo, hi), whole[:, lo:hi])
+
+
+def test_a_view_from_the_edges_equals_one_from_the_whole_loop() -> None:
+    rng = np.random.default_rng(4)
+    x = rng.standard_normal((2, 5 * SR)).astype(np.float32)
+    spec = LoopSpec(fade_ms=200)
+    lay = layout_for(x, SR, SR // 2, 4 * SR, spec, False)
+    edges = bake_edges(x, lay, spec.curve, SR)
+    assert edges.head.shape[1] < lay.length // 2  # only the edges were baked
+    whole = BakedEdges.of(bake(x, lay, spec.curve))
+    assert seam_metrics(edges, SR) == seam_metrics(whole, SR)
+    for a, b in zip(seam_view(edges, SR), seam_view(whole, SR), strict=True):
+        assert np.array_equal(a, b)
+    assert np.array_equal(crossfade_part(edges, lay), crossfade_part(whole, lay))
 
 
 def test_the_overview_keeps_each_blocks_extremes() -> None:
@@ -204,7 +231,7 @@ def test_the_route_bakes_the_chain_output(tmp_path: Path) -> None:
     audio = rest[2 * head["seam"]["frames"] + 2 * 2 * head["overview"]["blocks"] :]
     assert np.array_equal(audio.reshape(2, -1), bake(x, lay, "equal-power"))
     assert head["metrics"]["seam_score"] == pytest.approx(
-        seam_metrics(bake(x, lay, "equal-power"), SR).seam_score
+        seam_metrics(BakedEdges.of(bake(x, lay, "equal-power")), SR).seam_score
     )
 
 
@@ -251,6 +278,14 @@ def test_loop_write_writes_a_loop_with_loop_points(run: Any, tmp_path: Path) -> 
     smpl = read_chunks(target, (b"smpl",))[b"smpl"]
     _cue, _kind, start, end, _frac, _plays = struct.unpack_from("<6I", smpl, 36)
     assert (start, end) == (0, len(audio) - 1)
+
+
+def test_loop_write_by_default_loops_the_whole_sound(run: Any, tmp_path: Path) -> None:
+    res = run("loop", "write", str(_wav(tmp_path)), "--to", str(tmp_path / "o"), "--fade", "0")
+    assert res.exit_code == 0, res.output
+    out = json.loads(res.stdout)
+    assert (out["start_s"], out["end_s"]) == (0.0, 2.0)
+    assert len(sf.read(tmp_path / "o" / "hum.loop.wav")[0]) == 2 * SR
 
 
 def test_loop_write_refuses_a_loop_outside_the_sound(run: Any, tmp_path: Path) -> None:

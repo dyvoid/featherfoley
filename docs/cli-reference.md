@@ -488,7 +488,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--fade` FLOAT | Crossfade length (ms) across the loop's seam. Default 350. |
 | `--curve` STR | Crossfade shape: equal-power keeps the level up through the blend, cosine is an S-curve, linear a straight ramp. Default equal-power. |
 | `--placement` STR | pre: the end blends into the audio just before the start; post: the start blends in from the audio just after the end; head: only the loop itself (it comes out one crossfade shorter); auto: pre, else post, else head, whichever has room. Default auto. |
-| `--snap` / `--no-snap` | Move both points onto the nearest rising zero crossing. |
+| `--snap` / `--no-snap` | Move the points given onto the nearest rising zero crossing. |
 | `--chain` PATH | A chain JSON file run over the sound first. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
