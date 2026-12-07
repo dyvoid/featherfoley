@@ -127,6 +127,16 @@ melodic` keeps tonal sounds in key; `--chain chain.json` processes the sound fir
 `seed` with the same sound and settings makes the same takes again; another seed makes new ones.
 Output formats and indexing work as for `fx render`.
 
+## Split a long recording
+
+`featherfoley split plan <file_id or file> --json` lists where a long recording (a dialogue
+session, a run of takes) splits into pieces at its pauses: each piece's span and name
+(`<name>_01` and on) and every cut. Adjust it with `--threshold`, `--min-pause` (longer than the
+short pauses inside a line), `--padding` and `--min-piece`; `--join <s>` joins the pieces at a
+cut (its `at_s`), `--cut <s>` adds a cut. Then `featherfoley split write` with the same options
+and `--to <folder>` writes the pieces; `--leave-out <n>` skips a piece by its number, `--one-file`
+writes one WAV with a marker per piece. Output formats and indexing work as for `fx render`.
+
 ## Deliver files
 
 ```

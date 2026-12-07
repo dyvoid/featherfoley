@@ -12,6 +12,9 @@
                                                      output (ADR 0030)
 - POST /api/fx/variations?format=f32|i16 {source_id, chain, spec, seed, indices, base_name}
                                                      round-robin takes of the chain's output
+- POST /api/fx/split {source_id, chain, spec, joined_at, manual_cuts, left_out_at, base_name}
+                                                     the Split page's pieces and cuts for the
+                                                     chain's output (ADR 0009, ADR 0029)
 - POST /api/fx/trace {source_id, chain}               the gain-reduction trace of the dynamics
                                                      module `chain.stop_after` names
 - GET /api/fx/modules                                the module registry with param schemas,
@@ -35,6 +38,8 @@ import contextlib
 import json
 import os
 import tempfile
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -55,6 +60,8 @@ from .chain import ChainSpec, RenderError, Superseded, module_trace, render
 from .dsp import Audio, peak_of
 from .modules import describe_registry
 from .region import detect_silence
+from .split import LevelEnvelope, ManualCut, level_envelope, plan_json
+from .split_spec import SplitSpec
 from .store import FxStore, Source
 from .variation_spec import MAX_TAKES, VariationSpec
 from .variations import generate as generate_variations
@@ -63,6 +70,9 @@ from .variations import new_seed, take_name
 MAX_CHANNELS = 32
 MIN_SAMPLE_RATE = 1000
 MAX_SAMPLE_RATE = 768000
+#: Split inputs kept (one per source and chain): the level envelope, and the audio it was
+#: measured on for snapping cuts by hand (usually the render cache's own array, not a copy).
+SPLIT_ENVELOPES = 2
 
 #: Response headers the client reads; CORS must expose them.
 FX_HEADERS = [
@@ -102,6 +112,28 @@ class VariationsBody(BaseModel):
     #: Only these takes of the batch (a re-roll); all of them when omitted.
     indices: list[int] | None = Field(default=None, max_length=MAX_TAKES)
     base_name: str = Field(default="take", max_length=255)
+
+
+class SplitCutBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int
+    at: int = Field(ge=0)
+
+
+class SplitBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    source_id: str = Field(min_length=1)
+    #: The chain whose output is split: the audio the Studio shows.
+    chain: ChainSpec
+    spec: SplitSpec = SplitSpec()
+    #: Frames inside pauses whose cut is joined by hand.
+    joined_at: list[int] = Field(default_factory=list, max_length=100_000)
+    #: Cuts placed by hand; snapped to a zero crossing here.
+    manual_cuts: list[SplitCutBody] = Field(default_factory=list, max_length=100_000)
+    #: Frames inside pieces that are left out of the output.
+    left_out_at: list[int] = Field(default_factory=list, max_length=100_000)
+    #: The pieces' names start with this.
+    base_name: str = Field(default="piece", max_length=255)
 
 
 class LoopSearchBody(BaseModel):
@@ -350,6 +382,49 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             content=b"".join([len(head).to_bytes(4, "little"), head, *parts]),
             media_type="application/octet-stream",
             headers={"Cache-Control": "no-store"},
+        )
+
+    # (source id, chain) -> the level envelope of the chain's output, newest last.
+    envelopes: OrderedDict[tuple[str, str], tuple[LevelEnvelope, Audio]] = OrderedDict()
+    envelopes_lock = threading.Lock()
+
+    def split_input(src: Source, chain: ChainSpec) -> tuple[LevelEnvelope, Audio]:
+        key = (src.id, chain.model_dump_json())
+        with envelopes_lock:
+            hit = envelopes.get(key)
+            if hit is not None:
+                envelopes.move_to_end(key)
+                return hit
+        # Usually a cache hit: the Studio rendered this chain to show it.
+        result = render(fx_store, src, chain)
+        made = (level_envelope(result.audio, result.sample_rate), result.audio)
+        with envelopes_lock:
+            envelopes[key] = made
+            while len(envelopes) > SPLIT_ENVELOPES:
+                envelopes.popitem(last=False)
+        return made
+
+    @router.post("/split")
+    def fx_split(body: SplitBody) -> dict[str, Any]:
+        src = fx_store.get_source(body.source_id)
+        if src is None:
+            raise HTTPException(status_code=404, detail="source not found")
+        if body.chain.stop_after is not None:
+            raise HTTPException(status_code=422, detail="the split runs on the whole chain")
+        try:
+            env, audio = split_input(src, body.chain)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RenderError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return plan_json(
+            env,
+            audio,
+            body.spec,
+            body.joined_at,
+            (ManualCut(c.id, c.at) for c in body.manual_cuts),
+            body.left_out_at,
+            body.base_name,
         )
 
     @router.post("/loop-candidates")

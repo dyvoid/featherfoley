@@ -29,6 +29,7 @@ from .commands import (
     SoundRef,
     command,
 )
+from .fx.split_spec import SplitSpec
 from .fx.variation_spec import VariationSpec
 
 if TYPE_CHECKING:
@@ -288,11 +289,18 @@ def _run_chain(ctx: CommandContext, chain: ChainSpec, audio: Any, sr: int, name:
 
 
 def _write_audio(
-    ctx: CommandContext, audio: Any, sr: int, target: str, spec: EncodeSpec, source: Any
+    ctx: CommandContext,
+    audio: Any,
+    sr: int,
+    target: str,
+    spec: EncodeSpec,
+    source: Any,
+    markers: list[Any] | None = None,
 ) -> tuple[float, int]:
     """Encode `audio` to `target`, which must not exist; written through a temporary file, so
     a failure leaves nothing. `source` (a SourceLink) says where it comes from, for the
-    exported metadata. Returns the output's duration in seconds and its sample rate."""
+    exported metadata; `markers` (export_metadata.Marker, WAV only) become cue points. Returns
+    the output's duration in seconds and its sample rate."""
     import soundfile as sf
 
     from .scan import to_os_path
@@ -308,7 +316,13 @@ def _write_audio(
     try:
         sf.write(wav_tmp, audio.T, sr, subtype="FLOAT", format="RF64")
         transcode_file(
-            wav_tmp, out_tmp, spec, cfg.paths.ffmpeg, dither=cfg.output.dither, source=source
+            wav_tmp,
+            out_tmp,
+            spec,
+            cfg.paths.ffmpeg,
+            dither=cfg.output.dither,
+            source=source,
+            markers=markers,
         )
         # A hard link, not a rename: os.rename replaces an existing target silently on POSIX.
         # os.link refuses one atomically on every OS, even one that appeared while this file
@@ -736,6 +750,254 @@ def variations_generate(ctx: CommandContext, p: VariationsParams) -> VariationsR
         seed=seed,
         count=len(files),
         files=files,
+        in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
+    )
+
+
+# --- split_plan, split_write --------------------------------------------------------------------
+
+
+class SplitParams(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    sound: SoundRef = Field(
+        min_length=1, description="A file_id, an indexed path or any audio file."
+    )
+    chain: str | dict[str, Any] | None = Field(
+        default=None,
+        description="A chain file's path, or the chain itself, run over the sound first: the "
+        "split is made of its output.",
+    )
+    spec: SplitSpec = Field(
+        default_factory=SplitSpec, description="Where the pauses are and how pieces are made."
+    )
+    joins_s: list[float] = Field(
+        default_factory=list,
+        max_length=10000,
+        description="Join the pieces at these cuts: a time (s) inside the cut's pause, such as "
+        "a cut's at_s from split_plan.",
+    )
+    cuts_s: list[float] = Field(
+        default_factory=list,
+        max_length=10000,
+        description="Also cut at these times (s), moved onto the nearest zero crossing; no "
+        "padding, and the minimum piece length does not merge them away.",
+    )
+
+
+class SplitPiece(BaseModel):
+    number: int = Field(description="The piece's number, from 1.")
+    name: str = Field(description="The name its file gets, without extension.")
+    start_s: float
+    end_s: float
+    duration_s: float
+
+
+class SplitCutInfo(BaseModel):
+    at_s: float = Field(description="Where the cut is (the middle of its pause).")
+    pause_start_s: float
+    pause_end_s: float
+    state: Literal["cut", "joined", "merged", "manual"] = Field(
+        description="cut: splits here; joined: joined by joins_s; merged: joined because a side "
+        "is shorter than min_piece_ms; manual: from cuts_s."
+    )
+
+
+class SplitPlanResult(BaseModel):
+    duration_s: float = Field(description="Length of the sound split.")
+    sample_rate: int
+    count: int = Field(description="Pieces.")
+    pieces: list[SplitPiece]
+    cuts: list[SplitCutInfo]
+
+
+def _split(
+    ctx: CommandContext, p: SplitParams
+) -> tuple[str, str | None, Any, int, Any, Any, int | None]:
+    """Decode the sound, run the chain and plan the split: the source path, its file_id, the
+    audio split, its rate, the probe, the plan, and the source frame the audio starts at (None
+    when the chain plays it backwards)."""
+    from .fx.chain import clamp_region
+    from .fx.dsp import js_round
+    from .fx.split import ManualCut, level_envelope, snap_manual_cuts, split_plan
+
+    chain = load_chain(p.chain) if p.chain is not None else None
+    source, fid = _source_path(ctx, p.sound)
+    audio, probe = _decode(ctx, source)
+    sr = probe.sample_rate
+    origin: int | None = 0
+    if chain is not None:
+        reversed_ = sum(m.enabled and m.type == "reverse" for m in chain.modules) % 2 == 1
+        origin = None if reversed_ else clamp_region(chain.region, int(audio.shape[1]))[0]
+        audio = _run_chain(ctx, chain, audio, sr, Path(source).name)
+    manual = snap_manual_cuts(
+        audio, sr, (ManualCut(i, js_round(t * sr)) for i, t in enumerate(p.cuts_s))
+    )
+    joins = [js_round(t * sr) for t in p.joins_s]
+    plan = split_plan(level_envelope(audio, sr), p.spec, joins, manual)
+    return source, fid, audio, sr, probe, plan, origin
+
+
+def _seconds(frames: int, sr: int) -> float:
+    return round(frames / sr, 4)
+
+
+@command("split_plan", SplitParams, SplitPlanResult)
+def split_plan_command(ctx: CommandContext, p: SplitParams) -> SplitPlanResult:
+    """Find where a long recording (e.g. a dialogue session) splits into pieces at its pauses,
+    without writing anything: each piece's time span and name, and every cut. Adjust the spec,
+    joins_s and cuts_s, then write the pieces with split_write."""
+    from .fx.split import segment_stems
+
+    source, _, audio, sr, _, plan, _ = _split(ctx, p)
+    names = segment_stems(Path(source).stem, len(plan.segments))
+    return SplitPlanResult(
+        duration_s=_seconds(int(audio.shape[1]), sr),
+        sample_rate=sr,
+        count=len(plan.segments),
+        pieces=[
+            SplitPiece(
+                number=i + 1,
+                name=names[i],
+                start_s=_seconds(s.start, sr),
+                end_s=_seconds(s.end, sr),
+                duration_s=_seconds(s.end - s.start, sr),
+            )
+            for i, s in enumerate(plan.segments)
+        ],
+        cuts=[
+            SplitCutInfo(
+                at_s=_seconds(c.at, sr),
+                pause_start_s=_seconds(c.pause.start, sr),
+                pause_end_s=_seconds(c.pause.end, sr),
+                state=c.state,
+            )
+            for c in plan.cuts
+        ],
+    )
+
+
+class SplitWriteParams(SplitParams, OutputParams):
+    destination: str = Field(
+        min_length=1, description="The folder to write into (created if needed)."
+    )
+    leave_out: list[int] = Field(
+        default_factory=list,
+        max_length=10000,
+        description="Piece numbers (from 1, as split_plan lists them) not to write.",
+    )
+    one_file: bool = Field(
+        default=False,
+        description="Write one WAV, <name>.split.wav, with a marker per piece instead of a file "
+        "per piece; a left-out piece is cut out of it together with the pause after it.",
+    )
+
+
+class SplitWriteResult(BaseModel):
+    destination: str
+    count: int = Field(description="Files written.")
+    files: list[RenderedFile]
+    pieces: list[SplitPiece] = Field(description="The pieces written.")
+    in_library: bool = Field(
+        description="The destination is inside a library root, so `index_files` can index it."
+    )
+    indexed: IndexFilesResult | None = Field(
+        default=None, description="Set when the CLI indexed the outputs right away."
+    )
+
+
+@command("split_write", SplitWriteParams, SplitWriteResult)
+def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
+    """Split a long recording at its pauses and write the pieces, one file each named
+    <name>_01 and on, or one WAV with a marker per piece. Takes the same settings as
+    split_plan."""
+    from .commands import _unique_name
+    from .export_metadata import Marker, SourceLink
+    from .fx.split import included, join_layout, join_pieces, segment_stems
+    from .scan import to_os_path
+
+    spec = _encode_spec(p, "wav")
+    if p.one_file and spec.format != "wav":
+        raise CommandError("invalid_argument", "One file with markers is written as WAV.")
+    dest = os.path.abspath(p.destination)
+    os_dest = to_os_path(dest)
+    if os.path.exists(os_dest) and not os.path.isdir(os_dest):
+        raise CommandError("invalid_argument", f"Not a folder: {dest}")
+
+    source, fid, audio, sr, probe, plan, origin = _split(ctx, p)
+    spec = _source_depth(spec, probe, p.bit_depth is None)
+    count = len(plan.segments)
+    wrong = [n for n in p.leave_out if not 1 <= n <= count]
+    if wrong:
+        raise CommandError(
+            "invalid_argument", f"No piece {wrong[0]}: the split has {count} piece(s)."
+        )
+    stem = Path(source).stem
+    names = segment_stems(stem, count)
+    left_out = [(plan.segments[n - 1].start + plan.segments[n - 1].end) // 2 for n in p.leave_out]
+    keep = included(plan.segments, left_out)
+    written = [
+        SplitPiece(
+            number=i + 1,
+            name=names[i],
+            start_s=_seconds(s.start, sr),
+            end_s=_seconds(s.end, sr),
+            duration_s=_seconds(s.end - s.start, sr),
+        )
+        for i, s in enumerate(plan.segments)
+        if keep[i]
+    ]
+    if not written:
+        raise CommandError("invalid_argument", "No pieces to write.")
+
+    os.makedirs(os_dest, exist_ok=True)
+    taken = {n.lower() for n in os.listdir(os_dest)}
+    files: list[RenderedFile] = []
+    if p.one_file:
+        layout = join_layout(plan.segments, keep, int(audio.shape[1]))
+        joined = join_pieces(audio, layout)
+        del audio
+        markers = [Marker(at, w.name) for at, w in zip(layout.starts, written, strict=True)]
+        target = os.path.join(dest, _unique_name(f"{stem}.split{spec.extension}", taken))
+        # With a piece cut out, the file is no longer one stretch of the source.
+        placed = origin is not None and not layout.cut
+        link = SourceLink(
+            path=source, start_s=origin / sr if origin is not None and placed else None
+        )
+        duration, rate = _write_audio(ctx, joined, sr, target, spec, link, markers)
+        files.append(
+            RenderedFile(
+                source=source,
+                source_file_id=fid,
+                target=target,
+                duration_s=duration,
+                sample_rate=rate,
+            )
+        )
+    else:
+        for w in written:
+            seg = plan.segments[w.number - 1]
+            target = os.path.join(dest, _unique_name(w.name + spec.extension, taken))
+            place = None if origin is None else (origin + seg.start) / sr
+            link = SourceLink(path=source, start_s=place)
+            duration, rate = _write_audio(
+                ctx, audio[:, seg.start : seg.end], sr, target, spec, link
+            )
+            files.append(
+                RenderedFile(
+                    source=source,
+                    source_file_id=fid,
+                    target=target,
+                    duration_s=duration,
+                    sample_rate=rate,
+                )
+            )
+            ctx.log(f"[{w.number}/{count}] {Path(target).name}")
+    return SplitWriteResult(
+        destination=dest,
+        count=len(files),
+        files=files,
+        pieces=written,
         in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
     )
 

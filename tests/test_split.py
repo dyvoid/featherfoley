@@ -1,0 +1,302 @@
+"""Split at pauses (backend/fx/split.py): the plan, the route and the commands."""
+
+# ruff: noqa: F811  (test arguments named after the imported fixtures)
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+import soundfile as sf
+from featherfoley.fx.dsp import snap_to_zero_crossing
+from featherfoley.fx.split import (
+    LevelEnvelope,
+    ManualCut,
+    Segment,
+    find_pauses,
+    included,
+    join_layout,
+    join_pieces,
+    level_envelope,
+    segment_stems,
+    snap_manual_cuts,
+    split_plan,
+)
+from featherfoley.fx.split_spec import SplitSpec, describe_split_spec
+
+from .test_cli_server import library, run, server  # noqa: F401
+from .test_export_metadata import _cues
+from .test_fx import _client
+
+F32 = npt.NDArray[np.float32]
+SR = 22050
+#: Tones (start s, end s) in a 10 s sound; silence elsewhere.
+TONES = [(0.5, 2.0), (3.0, 4.5), (5.3, 6.0), (7.5, 9.0)]
+
+
+def _sound(tones: list[tuple[float, float]] = TONES, seconds: float = 10.0) -> F32:
+    t = np.arange(int(seconds * SR)) / SR
+    x = np.zeros_like(t)
+    for a, b in tones:
+        on = (t >= a) & (t < b)
+        x[on] = 0.4 * np.sin(2 * np.pi * 330 * t[on])
+    return np.stack([x, 0.5 * x]).astype(np.float32)
+
+
+def _secs(segs: tuple[Segment, ...]) -> list[tuple[float, float]]:
+    return [(round(s.start / SR, 2), round(s.end / SR, 2)) for s in segs]
+
+
+def _near(got: list[tuple[float, float]], want: list[tuple[float, float]]) -> bool:
+    """Equal within a hop (pause edges fall on 10 ms hops)."""
+    flat = [v for pair in got for v in pair]
+    return len(got) == len(want) and flat == pytest.approx([v for p in want for v in p], abs=0.015)
+
+
+def test_the_envelope_reads_level_per_10ms_hop_of_the_loudest_channel() -> None:
+    x = np.zeros((2, SR), dtype=np.float32)
+    x[1, : SR // 2] = 0.5  # DC at 0.5 on the second channel: -6 dBFS
+    env = level_envelope(x, SR)
+    assert env.hop == 221 and env.length == SR  # 220.5 rounds up, as Math.round does
+    assert len(env.db) == -(-SR // env.hop)
+    assert env.db[10] == pytest.approx(-6.02, abs=0.01)
+    assert env.db[-10] == -120.0  # silence floors
+
+
+def test_the_envelope_of_a_long_sound_matches_the_short_way() -> None:
+    rng = np.random.default_rng(3)
+    x = (rng.standard_normal((1, 9000 * 221)) * 0.1).astype(np.float32)
+    env = level_envelope(x, SR)
+    h = 8500  # a hop in the second block
+    lo = h * env.hop + (env.hop - 441) // 2
+    ref = 10 * np.log10(np.mean(x[0, lo : lo + 441].astype(np.float64) ** 2))
+    assert env.db[h] == pytest.approx(ref, abs=1e-3)
+
+
+def test_pauses_need_the_minimum_length_except_at_the_ends() -> None:
+    env = LevelEnvelope(
+        db=np.array([-90, -90, -10, -90, -10, -90, -90, -90, -10, -90], dtype=np.float32),
+        hop=100,
+        length=1000,
+        sample_rate=10000,
+    )
+    # 30 ms minimum: the one-hop pause inside is no cut; the head and tail always are.
+    pauses = find_pauses(env, -45, 30)
+    assert [(p.start, p.end) for p in pauses] == [(0, 200), (500, 800), (900, 1000)]
+
+
+def test_a_sound_splits_into_a_padded_piece_per_tone() -> None:
+    plan = split_plan(level_envelope(_sound(), SR), SplitSpec())
+    assert _near(_secs(plan.segments), [(0.35, 2.15), (2.85, 4.65), (5.15, 6.15), (7.35, 9.15)])
+    assert [c.state for c in plan.cuts] == ["cut", "cut", "cut"]
+
+
+def test_padding_stops_at_the_middle_of_the_pause() -> None:
+    plan = split_plan(level_envelope(_sound(), SR), SplitSpec(padding_ms=1000))
+    ends = [s.end for s in plan.segments[:-1]]
+    starts = [s.start for s in plan.segments[1:]]
+    assert all(e <= s for e, s in zip(ends, starts, strict=True))
+    assert plan.segments[0].start == 0 and plan.segments[-1].end == 10 * SR
+
+
+def test_a_longer_minimum_pause_keeps_lines_together() -> None:
+    # The 0.8 s pause before tone 3 is no cut at 900 ms; the others are 1.0 and 1.5 s.
+    plan = split_plan(level_envelope(_sound(), SR), SplitSpec(min_pause_ms=900))
+    assert len(plan.segments) == 3
+
+
+def test_a_short_piece_merges_across_the_shorter_pause() -> None:
+    # Tone 3 (0.7 s) is shorter than 1 s: it joins tone 2, whose pause (0.8 s) is the shorter.
+    plan = split_plan(level_envelope(_sound(), SR), SplitSpec(min_piece_ms=1000))
+    assert len(plan.segments) == 3
+    assert [c.state for c in plan.cuts] == ["cut", "merged", "cut"]
+    assert _near(_secs(plan.segments)[1:2], [(2.85, 6.15)])
+
+
+def test_a_cut_joined_by_hand_holds_while_its_pause_holds_the_frame() -> None:
+    env = level_envelope(_sound(), SR)
+    first = split_plan(env, SplitSpec()).cuts[0]
+    joined = split_plan(env, SplitSpec(), [first.at])
+    assert [c.state for c in joined.cuts] == ["joined", "cut", "cut"]
+    # Padding moves the pieces, not the pause: the join stays.
+    assert split_plan(env, SplitSpec(padding_ms=0), [first.at]).cuts[0].state == "joined"
+
+
+def test_cuts_by_hand_split_exactly_and_are_listed_in_order() -> None:
+    env = level_envelope(_sound(), SR)
+    plan = split_plan(env, SplitSpec(), [], [ManualCut(7, SR), ManualCut(8, int(2.5 * SR))])
+    assert plan.segments[0].end == SR
+    assert plan.segments[1].start == SR
+    # The one in a pause splits nothing but is listed, to be moved or removed.
+    assert len(plan.segments) == 5
+    assert [(c.state, c.id) for c in plan.cuts][:3] == [("manual", 7), ("manual", 8), ("cut", None)]
+
+
+def test_cuts_by_hand_land_on_a_zero_crossing_and_never_twice_on_one() -> None:
+    x = _sound()
+    near = int(1.0 * SR) + 7
+    snapped = snap_manual_cuts(x, SR, [ManualCut(1, near), ManualCut(2, near + 1), ManualCut(3, 0)])
+    assert [c.id for c in snapped] == [1]  # the second lands on the same frame; 0 is outside
+    at = snapped[0].at
+    assert abs(at - near) <= round(SR * 0.005)
+    assert (x[0, at - 1] <= 0 < x[0, at]) or (x[0, at - 1] >= 0 > x[0, at])
+
+
+def test_a_zero_crossing_snap_takes_the_nearest_and_the_earlier_on_a_tie() -> None:
+    ch = np.array([1, 1, -1, -1, -1, -1, 1, 1], dtype=np.float32)
+    assert snap_to_zero_crossing(ch, 3.6, 3, "any") == 2  # 2 and 6 are both 2 away
+    assert snap_to_zero_crossing(ch, 4.6, 3, "any") == 6
+    assert snap_to_zero_crossing(ch, 3, 3, "rising") == 6
+    assert snap_to_zero_crossing(ch, 4, 3, "falling") == 2
+    assert snap_to_zero_crossing(np.ones(8, dtype=np.float32), 4, 3, "any") == 4
+
+
+def test_a_left_out_piece_is_cut_out_of_the_one_file_with_its_pause() -> None:
+    x = _sound()
+    plan = split_plan(level_envelope(x, SR), SplitSpec())
+    segs = plan.segments
+    keep = included(segs, [(segs[1].start + segs[1].end) // 2])
+    assert keep == [True, False, True, True]
+    layout = join_layout(segs, keep, x.shape[1])
+    removed = segs[2].start - segs[1].start
+    assert layout.cut and layout.length == x.shape[1] - removed
+    assert layout.starts == (segs[0].start, segs[2].start - removed, segs[3].start - removed)
+    joined = join_pieces(x, layout)
+    assert joined.shape == (2, layout.length)
+    assert np.array_equal(joined[:, layout.starts[1] :], x[:, segs[2].start :])
+    # Nothing left out: the sound as it is.
+    whole = join_layout(segs, [True] * 4, x.shape[1])
+    assert not whole.cut and join_pieces(x, whole) is x
+
+
+def test_piece_names_get_a_third_digit_past_99() -> None:
+    assert segment_stems("take", 2) == ["take_01", "take_02"]
+    assert segment_stems("take", 120)[-1] == "take_120"
+    assert segment_stems("take", 120)[0] == "take_001"
+
+
+def test_the_registry_serves_each_setting_with_its_range() -> None:
+    d = describe_split_spec()
+    assert d["min_pause_ms"] == {"default": 600, "min": 100, "max": 3000}
+    assert set(d) == set(SplitSpec.model_fields)
+
+
+# ----- Route -----
+
+
+def _upload(client: Any, x: F32) -> str:
+    r = client.post(
+        f"/api/fx/sources/upload?channels={x.shape[0]}&sample_rate={SR}",
+        content=x.astype("<f4").tobytes(),
+    )
+    assert r.status_code == 200, r.text
+    return str(r.json()["source_id"])
+
+
+def test_the_route_plans_the_chain_output(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    sid = _upload(client, _sound())
+    chain: dict[str, Any] = {"version": 1, "region": None, "modules": []}
+    body: dict[str, Any] = {"source_id": sid, "chain": chain, "base_name": "line"}
+    r = client.post("/api/fx/split", json=body)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["frames"] == 10 * SR and j["sample_rate"] == SR
+    assert [p["name"] for p in j["pieces"]] == ["line_01", "line_02", "line_03", "line_04"]
+    assert all(p["included"] for p in j["pieces"]) and not j["joined"]["cut"]
+
+    # A join, a cut by hand (snapped) and a left-out piece, all in one request.
+    first = j["cuts"][0]["at"]
+    second = j["pieces"][1]
+    r = client.post(
+        "/api/fx/split",
+        json={
+            **body,
+            "joined_at": [first],
+            "manual_cuts": [{"id": 4, "at": SR + 3}],
+            "left_out_at": [(second["start"] + second["end"]) // 2],
+        },
+    )
+    j2 = r.json()
+    states = [(c["state"], c["id"]) for c in j2["cuts"]]
+    assert states[:2] == [("manual", 4), ("joined", None)]
+    assert abs(j2["cuts"][0]["at"] - (SR + 3)) <= round(SR * 0.005)
+    assert [p["included"] for p in j2["pieces"]] == [True, False, True, True]
+    assert j2["joined"]["cut"] and len(j2["joined"]["starts"]) == 3
+
+
+def test_the_route_refuses_unknown_sources_and_bad_settings(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    chain: dict[str, Any] = {"version": 1, "region": None, "modules": []}
+    assert client.post("/api/fx/split", json={"source_id": "x", "chain": chain}).status_code == 404
+    sid = _upload(client, _sound())
+    bad = client.post(
+        "/api/fx/split", json={"source_id": sid, "chain": chain, "spec": {"threshold_db": 0}}
+    )
+    assert bad.status_code == 422
+
+
+# ----- Commands -----
+
+
+def _wav(tmp_path: Path) -> Path:
+    path = tmp_path / "session.wav"
+    sf.write(path, _sound().T, SR, subtype="PCM_24")
+    return path
+
+
+def test_split_plan_lists_pieces_and_cuts(run: Any, tmp_path: Path) -> None:
+    res = run("split", "plan", str(_wav(tmp_path)), "--min-pause", "900")
+    assert res.exit_code == 0, res.output
+    out = json.loads(res.stdout)
+    assert out["count"] == 3
+    assert [p["name"] for p in out["pieces"]] == ["session_01", "session_02", "session_03"]
+    assert out["pieces"][0]["start_s"] == pytest.approx(0.35, abs=0.01)
+    # Joining the first cut by its time leaves two.
+    at = out["cuts"][0]["at_s"]
+    joined = json.loads(run("split", "plan", str(_wav(tmp_path)), "--min-pause", "900",
+                            "--join", str(at)).stdout)  # fmt: skip
+    assert joined["count"] == 2 and joined["cuts"][0]["state"] == "joined"
+
+
+def test_split_write_writes_a_file_per_piece_and_leaves_out_what_it_is_told(
+    run: Any, tmp_path: Path
+) -> None:
+    dest = tmp_path / "pieces"
+    res = run(
+        "split", "write", str(_wav(tmp_path)), "--to", str(dest), "--leave-out", "2", "--cut", "1.0"
+    )
+    assert res.exit_code == 0, res.output
+    out = json.loads(res.stdout)
+    names = sorted(p.name for p in dest.iterdir())
+    # The cut at 1 s makes five pieces; the names keep their numbers with piece 2 left out.
+    assert names == ["session_01.wav", "session_03.wav", "session_04.wav", "session_05.wav"]
+    assert out["count"] == 4 and [p["number"] for p in out["pieces"]] == [1, 3, 4, 5]
+    first, rate = sf.read(dest / "session_01.wav")
+    assert rate == SR and first.shape[1] == 2
+    assert len(first) / SR == pytest.approx(1.0 - 0.35, abs=0.01)
+    assert sf.info(dest / "session_01.wav").subtype == "PCM_24"
+
+
+def test_split_write_one_file_has_a_marker_per_piece(run: Any, tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    res = run("split", "write", str(_wav(tmp_path)), "--to", str(dest), "--one-file",
+              "--leave-out", "3")  # fmt: skip
+    assert res.exit_code == 0, res.output
+    target = dest / "session.split.wav"
+    audio, _ = sf.read(target)
+    assert len(audio) < 10 * SR  # piece 3 and its pause are cut out
+    cues = _cues(target)
+    assert [label for _, label in cues] == ["session_01", "session_02", "session_04"]
+    assert cues[0][0] == pytest.approx(0.35 * SR, abs=0.015 * SR)
+
+
+def test_split_write_refuses_a_piece_that_is_not_there(run: Any, tmp_path: Path) -> None:
+    res = run("split", "write", str(_wav(tmp_path)), "--to", str(tmp_path / "o"),
+              "--leave-out", "9")  # fmt: skip
+    assert res.exit_code != 0
+    assert "No piece 9" in res.output

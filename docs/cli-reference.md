@@ -400,6 +400,54 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--sample-rate` INT | Resample the output (Hz). |
 | `--no-index` | Do not index outputs written inside a library folder (they are by default). |
 
+### `split plan`
+
+`featherfoley split plan SOUND [OPTIONS]`
+
+List the pieces and cuts a split would make, without writing anything.
+
+Runs `split_plan` (always runs here). JSON result: `SplitPlanResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--threshold` FLOAT | Quieter than this (dBFS) counts as silence. Default -45. |
+| `--min-pause` FLOAT | A silence must last this long (ms) to become a cut; set it longer than the short pauses inside a line. Default 600. |
+| `--padding` FLOAT | Pause kept before and after each piece (ms), never more than half the pause. Default 150. |
+| `--min-piece` FLOAT | Pieces shorter than this (ms) merge into the neighbour across the shorter pause. Default 400. |
+| `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`. Repeat for more. |
+| `--cut` FLOAT (repeatable) | Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more. |
+| `--chain` PATH | A chain JSON file run over the sound first. |
+
+### `split write`
+
+`featherfoley split write SOUND [OPTIONS]`
+
+Split a sound at its pauses and write the pieces, one file each (<name>_01 and on). Settings left out keep their defaults; existing files are kept (a new name gets " (2)").
+
+Runs `split_write` (always runs here). JSON result: `SplitWriteResult`.
+
+Then runs `index_files` (changes the library; goes through the server serving it when one runs, else runs here).
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--to` PATH (required) | The folder to write into. |
+| `--threshold` FLOAT | Quieter than this (dBFS) counts as silence. Default -45. |
+| `--min-pause` FLOAT | A silence must last this long (ms) to become a cut; set it longer than the short pauses inside a line. Default 600. |
+| `--padding` FLOAT | Pause kept before and after each piece (ms), never more than half the pause. Default 150. |
+| `--min-piece` FLOAT | Pieces shorter than this (ms) merge into the neighbour across the shorter pause. Default 400. |
+| `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`. Repeat for more. |
+| `--cut` FLOAT (repeatable) | Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more. |
+| `--leave-out` INT (repeatable) | Don't write this piece (its number in `split plan`). Repeat for more. |
+| `--one-file` | One WAV (<name>.split.wav) with a marker per piece; a left-out piece is cut out of it with the pause after it. |
+| `--chain` PATH | A chain JSON file run over the sound first. |
+| `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
+| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
+| `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
+| `--sample-rate` INT | Resample the output (Hz). |
+| `--no-index` | Do not index outputs written inside a library folder (they are by default). |
+
 ### `skill install`
 
 `featherfoley skill install [AGENT] [OPTIONS]`
@@ -770,6 +818,38 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `user_tags` (list of string)
 - `note` (string)
 - `chunks` (list of ChunkInfo): The embedded analysis windows.
+
+`SplitCutInfo`
+
+- `at_s` (number): Where the cut is (the middle of its pause).
+- `pause_start_s` (number)
+- `pause_end_s` (number)
+- `state` ("cut" \| "joined" \| "merged" \| "manual"): cut: splits here; joined: joined by joins_s; merged: joined because a side is shorter than min_piece_ms; manual: from cuts_s.
+
+`SplitPiece`
+
+- `number` (integer): The piece's number, from 1.
+- `name` (string): The name its file gets, without extension.
+- `start_s` (number)
+- `end_s` (number)
+- `duration_s` (number)
+
+`SplitPlanResult`
+
+- `duration_s` (number): Length of the sound split.
+- `sample_rate` (integer)
+- `count` (integer): Pieces.
+- `pieces` (list of SplitPiece)
+- `cuts` (list of SplitCutInfo)
+
+`SplitWriteResult`
+
+- `destination` (string)
+- `count` (integer): Files written.
+- `files` (list of RenderedFile)
+- `pieces` (list of SplitPiece): The pieces written.
+- `in_library` (boolean): The destination is inside a library root, so `index_files` can index it.
+- `indexed` (IndexFilesResult or null): Set when the CLI indexed the outputs right away.
 
 `StatsResult`
 

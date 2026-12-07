@@ -59,11 +59,14 @@ from .commands_fx import (
     FxRenderResult,
     FxTraceResult,
     OutputFormatsResult,
+    SplitPlanResult,
+    SplitWriteResult,
     VariationsResult,
 )
 from .config import Config, ConfigNotFoundError, load_config
 from .dispatch import run as _run
 from .dispatch import wait_for_index, with_indexed_outputs
+from .fx.split_spec import SplitSpec
 from .fx.variation_spec import VariationSpec
 from .search_types import SearchMode
 
@@ -1372,6 +1375,190 @@ def cmd_variations_generate(
             "chain": os.path.abspath(chain) if chain else None,
             "spec": {k: v for k, v in given.items() if v is not None},
             "seed": seed,
+            "format": fmt,
+            "bit_depth": bit_depth,
+            "bitrate_kbps": bitrate,
+            "sample_rate": sample_rate,
+        },
+        as_json,
+        config_file,
+        render,
+        then=None if no_index else with_indexed_outputs,
+    )
+
+
+# --- Split -------------------------------------------------------------------------------------
+
+split_app = typer.Typer(
+    help="Split a long recording (e.g. a dialogue session) into pieces at its pauses.",
+    no_args_is_help=True,
+)
+app.add_typer(split_app, name="split")
+
+_SPLIT = SplitSpec.model_fields
+
+
+def _split_help(field: str) -> str:
+    return f"{_SPLIT[field].description} Default {_SPLIT[field].default}."
+
+
+SplitSound = Annotated[
+    str, typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False)
+]
+SplitThreshold = Annotated[
+    float | None,
+    typer.Option("--threshold", help=_split_help("threshold_db"), show_default=False),
+]
+SplitMinPause = Annotated[
+    float | None,
+    typer.Option("--min-pause", help=_split_help("min_pause_ms"), show_default=False),
+]
+SplitPadding = Annotated[
+    float | None, typer.Option("--padding", help=_split_help("padding_ms"), show_default=False)
+]
+SplitMinPiece = Annotated[
+    float | None,
+    typer.Option("--min-piece", help=_split_help("min_piece_ms"), show_default=False),
+]
+SplitJoin = Annotated[
+    list[float] | None,
+    typer.Option(
+        "--join",
+        help="Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time "
+        "from `split plan`. Repeat for more.",
+        show_default=False,
+    ),
+]
+SplitCutOpt = Annotated[
+    list[float] | None,
+    typer.Option(
+        "--cut",
+        help="Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more.",
+        show_default=False,
+    ),
+]
+SplitChain = Annotated[
+    Path | None, typer.Option("--chain", help="A chain JSON file run over the sound first.")
+]
+
+
+def _split_params(
+    sound: str,
+    chain: Path | None,
+    threshold: float | None,
+    min_pause: float | None,
+    padding: float | None,
+    min_piece: float | None,
+    join: list[float] | None,
+    cut: list[float] | None,
+) -> dict[str, Any]:
+    given = {
+        "threshold_db": threshold,
+        "min_pause_ms": min_pause,
+        "padding_ms": padding,
+        "min_piece_ms": min_piece,
+    }
+    return {
+        "sound": _absolute_reference(sound),
+        "chain": os.path.abspath(chain) if chain else None,
+        "spec": {k: v for k, v in given.items() if v is not None},
+        "joins_s": join or [],
+        "cuts_s": cut or [],
+    }
+
+
+@split_app.command("plan")
+@_runs("split_plan")
+def cmd_split_plan(
+    sound: SplitSound,
+    threshold: SplitThreshold = None,
+    min_pause: SplitMinPause = None,
+    padding: SplitPadding = None,
+    min_piece: SplitMinPiece = None,
+    join: SplitJoin = None,
+    cut: SplitCutOpt = None,
+    chain: SplitChain = None,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """List the pieces and cuts a split would make, without writing anything."""
+
+    def render(res: SplitPlanResult) -> None:
+        console.print(f"[bold]{res.count} piece(s)[/bold] in {res.duration_s:.2f} s")
+        for pc in res.pieces:
+            console.print(
+                f"  {pc.number:>3}  {escape(pc.name)}  {pc.start_s:.2f}-{pc.end_s:.2f} s  "
+                f"({pc.duration_s:.2f} s)",
+                highlight=False,
+            )
+        joined = [c for c in res.cuts if c.state != "cut"]
+        for c in joined:
+            console.print(f"  cut at {c.at_s:.2f} s: {c.state}", highlight=False)
+
+    _execute(
+        "split_plan",
+        _split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut),
+        as_json,
+        config_file,
+        render,
+    )
+
+
+@split_app.command("write")
+@_runs("split_write", "index_files")
+def cmd_split_write(
+    sound: SplitSound,
+    to: Annotated[Path, typer.Option("--to", help="The folder to write into.")],
+    threshold: SplitThreshold = None,
+    min_pause: SplitMinPause = None,
+    padding: SplitPadding = None,
+    min_piece: SplitMinPiece = None,
+    join: SplitJoin = None,
+    cut: SplitCutOpt = None,
+    leave_out: Annotated[
+        list[int] | None,
+        typer.Option(
+            "--leave-out",
+            help="Don't write this piece (its number in `split plan`). Repeat for more.",
+            show_default=False,
+        ),
+    ] = None,
+    one_file: Annotated[
+        bool,
+        typer.Option(
+            "--one-file",
+            help="One WAV (<name>.split.wav) with a marker per piece; a left-out piece is cut "
+            "out of it with the pause after it.",
+        ),
+    ] = False,
+    chain: SplitChain = None,
+    fmt: Annotated[
+        str | None, typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default wav.")
+    ] = None,
+    bit_depth: BitDepthOpt = None,
+    bitrate: BitrateOpt = None,
+    sample_rate: SampleRateOpt = None,
+    no_index: NoIndexOpt = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Split a sound at its pauses and write the pieces, one file each (<name>_01 and on).
+    Settings left out keep their defaults; existing files are kept (a new name gets " (2)")."""
+
+    def render(res: SplitWriteResult) -> None:
+        console.print(
+            f"[bold green]Wrote {res.count} file(s)[/bold green] to {escape(res.destination)}"
+        )
+        for f in res.files:
+            console.print(f"  {escape(Path(f.target or '').name)}  {f.duration_s:.2f} s")
+
+    _execute(
+        "split_write",
+        {
+            **_split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut),
+            "destination": os.path.abspath(to),
+            "leave_out": leave_out or [],
+            "one_file": one_file,
             "format": fmt,
             "bit_depth": bit_depth,
             "bitrate_kbps": bitrate,

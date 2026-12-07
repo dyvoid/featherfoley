@@ -167,6 +167,34 @@ def reverse(x: Audio) -> Audio:
     return np.ascontiguousarray(x[:, ::-1])
 
 
+# ----- Zero crossings -----
+
+
+def snap_to_zero_crossing(
+    channel: npt.NDArray[np.floating],
+    position: float,
+    max_deviation: int,
+    edge: Literal["rising", "falling", "any"] = "rising",
+) -> int:
+    """The zero crossing nearest `position` within `max_deviation` frames (the first frame after
+    the sign change; the earlier one on a tie), or `position` rounded when there is none."""
+    length = len(channel)
+    pos = max(1, min(js_round(position), length - 1))
+    lo = max(1, pos - max_deviation)
+    hi = min(length - 1, pos + max_deviation)
+    if hi <= lo:
+        return pos
+    a = channel[lo:hi]
+    b = channel[lo + 1 : hi + 1]
+    rising = (a <= 0) & (b > 0)
+    falling = (a >= 0) & (b < 0)
+    hit = rising | falling if edge == "any" else rising if edge == "rising" else falling
+    found = np.flatnonzero(hit) + lo + 1
+    if found.size == 0:
+        return pos
+    return int(found[np.argmin(np.abs(found - pos))])
+
+
 # ----- Fades -----
 
 
