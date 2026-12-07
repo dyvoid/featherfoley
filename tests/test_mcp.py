@@ -15,6 +15,7 @@ from featherfoley.mcp_server import create_mcp_server, tool_names
 from featherfoley.scan import compute_file_id
 from featherfoley.search_types import MAX_K
 from mcp import Client
+from mcp.types import TextContent, TextResourceContents
 
 from .conftest import FakeEmbedder
 
@@ -33,6 +34,12 @@ def _mcp(library: dict[str, Any], **kw: Any) -> Any:
     return create_mcp_server(config=library["cfg"], embedder=FakeEmbedder(), **kw)
 
 
+def _text(block: Any) -> str:
+    """The text of a tool, resource or prompt content block (narrows the SDK's unions)."""
+    assert isinstance(block, (TextContent, TextResourceContents)), block
+    return block.text
+
+
 async def _call(client: Any, name: str, args: dict[str, Any]) -> Any:
     res = await client.call_tool(name, args)
     assert not res.is_error, res.content
@@ -44,13 +51,16 @@ async def test_tools_are_the_commands(library: dict[str, Any]) -> None:
         tools = {t.name: t for t in (await client.list_tools()).tools}
     assert set(tools) == set(COMMANDS) - mcp_server.NOT_TOOLS
     search = tools["search"]
+    assert search.output_schema is not None
     props = search.input_schema["properties"]
     assert props["queries"]["description"].startswith("One or more queries")
     assert f'"maximum": {MAX_K}' in json.dumps(props["k"])  # constraints come through
     assert search.input_schema["required"] == ["queries"]
     assert "searches" in search.output_schema["properties"]
-    assert tools["search"].annotations.read_only_hint is True
-    assert tools["favorite"].annotations.read_only_hint is False
+    search_hints, favorite_hints = tools["search"].annotations, tools["favorite"].annotations
+    assert search_hints is not None and favorite_hints is not None
+    assert search_hints.read_only_hint is True
+    assert favorite_hints.read_only_hint is False
     assert "Changes the user's library" in (tools["tag"].description or "")
 
 
@@ -90,7 +100,7 @@ async def test_errors_carry_the_real_message(
     async with Client(_mcp(library)) as client:
         res = await client.call_tool(name, args)
     assert res.is_error
-    text = res.content[0].text
+    text = _text(res.content[0])
     if code is None:  # the SDK checks the input schema first, with its own wording
         assert "at most 20 items" in text
     else:
@@ -140,17 +150,17 @@ async def test_resources_and_prompts(library: dict[str, Any]) -> None:
     async with Client(_mcp(library)) as client:
         uris = {str(r.uri) for r in (await client.list_resources()).resources}
         assert uris == {"featherfoley://effects", "featherfoley://library/status"}
-        effects = (await client.read_resource("featherfoley://effects")).contents[0].text
+        effects = _text((await client.read_resource("featherfoley://effects")).contents[0])
         assert "### `normalize`" in effects and "peak_dbfs" in effects
         status = json.loads(
-            (await client.read_resource("featherfoley://library/status")).contents[0].text
+            _text((await client.read_resource("featherfoley://library/status")).contents[0])
         )
         assert status["files"]["ok_files"] == 2
 
         prompts = {p.name for p in (await client.list_prompts()).prompts}
         assert prompts == {"find_sounds", "find_loop", "process_sounds"}
         got = await client.get_prompt("find_sounds", {"description": "rain", "constraints": "1 s"})
-        text = got.messages[0].content.text
+        text = _text(got.messages[0].content)
         assert "rain" in text and "`search`" in text
 
     async with Client(_mcp(library, read_only=True)) as client:
