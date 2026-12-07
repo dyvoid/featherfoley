@@ -48,7 +48,14 @@ interface LoopPanelsProps {
 }
 
 /** Loop page rack: crossfade & seam blend, loop finder, seam continuity scope. */
-export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
+export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
+  const [windowDraft, setWindowDraft] = React.useState<string | null>(null);
+  const commitWindow = () => {
+    p.setSearchWindowMs(clampWindowMs(windowDraft ?? String(p.searchWindowMs)));
+    setWindowDraft(null);
+  };
+
+  return (
   <div className="sfx-rack-grid">
     {/* Column 1: Loop Boundaries & Crossfade */}
     <section className="sfx-rack-card">
@@ -270,9 +277,21 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
               min={50}
               max={4000}
               step={50}
-              value={p.searchWindowMs}
-              onChange={(e) => p.setSearchWindowMs(clampWindowMs(e.target.value))}
-              onBlur={(e) => p.setSearchWindowMs(clampWindowMs(e.target.value))}
+              value={windowDraft ?? String(p.searchWindowMs)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setWindowDraft(raw);
+                const n = Number(raw);
+                if (raw.trim() !== "" && Number.isFinite(n) && n >= 50 && n <= 4000) {
+                  p.setSearchWindowMs(n);
+                }
+              }}
+              onBlur={commitWindow}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  commitWindow();
+                }
+              }}
               className="sfx-num-input ds-tnum"
             />
           </div>
@@ -333,4 +352,5 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
       </div>
     </section>
   </div>
-);
+  );
+};

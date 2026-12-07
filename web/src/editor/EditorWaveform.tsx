@@ -30,12 +30,6 @@ export interface LoopMarkers {
   fadesApplied?: boolean;
 }
 
-export interface CandidateBand {
-  start: number;
-  end: number;
-  score: number;
-}
-
 /** Split page: the pieces, the cuts between them, and the piece in focus. */
 export interface SplitOverlay {
   segments: SplitSegment[];
@@ -110,7 +104,6 @@ const COLOR_VARS = {
   fadeLabel: "--accent-1-400",
   outsideLoop: "--scrim",
   candidate: "--accent-3-muted-bg",
-  candidateActive: "oklch(from var(--accent-3-seed) l c h / 0.40)",
   playhead: "--text-primary",
   legend: "--text-secondary",
   rulerBg: "--surface-panel",
@@ -138,7 +131,6 @@ const FALLBACKS: Palette = {
   fadeLabel: "#e6b85c",
   outsideLoop: "rgba(8, 9, 14, 0.62)",
   candidate: "rgba(226, 122, 184, 0.14)",
-  candidateActive: "rgba(226, 122, 184, 0.40)",
   playhead: "rgba(255, 255, 255, 0.92)",
   legend: "rgba(215, 222, 234, 0.78)",
   rulerBg: "rgba(20, 22, 30, 0.85)",

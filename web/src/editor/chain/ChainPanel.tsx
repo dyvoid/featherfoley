@@ -169,15 +169,17 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
     setPicking(false);
     addButton.current?.focus();
   }, []);
-  const remove = (id: string) => {
+  const remove = (id: string, moveFocus: boolean) => {
     const i = doc.modules.findIndex((m) => m.id === id);
     const next = doc.modules[i + 1] ?? doc.modules[i - 1];
     dispatch({ kind: "remove", id });
     onSelect(next?.id ?? OUTPUT_ID);
-    requestAnimationFrame(() => {
-      const sel = next ? `[data-module-row="${CSS.escape(next.id)}"] .sfx-chain-row-name` : ".sfx-chain-output-row";
-      listRef.current?.parentElement?.querySelector<HTMLElement>(sel)?.focus();
-    });
+    if (moveFocus) {
+      requestAnimationFrame(() => {
+        const sel = next ? `[data-module-row="${CSS.escape(next.id)}"] .sfx-chain-row-name` : ".sfx-chain-output-row";
+        listRef.current?.parentElement?.querySelector<HTMLElement>(sel)?.focus();
+      });
+    }
   };
   const focusRow = (id: string) =>
     requestAnimationFrame(() =>
@@ -215,7 +217,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       e.stopPropagation();
-      remove(m.id);
+      remove(m.id, true);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -339,7 +341,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                 className="sfx-chain-row-remove"
                 aria-label={`Remove ${labelOf(m)}`}
                 title="Remove"
-                onClick={() => remove(m.id)}
+                onClick={(e) => remove(m.id, e.detail === 0)}
               >
                 <X size={12} />
               </button>
@@ -476,7 +478,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                     title="Remove (Ctrl+Z brings it back)"
                     onClick={(e) => {
                       e.stopPropagation();
-                      remove(m.id);
+                      remove(m.id, e.detail === 0);
                     }}
                   >
                     <X size={14} />

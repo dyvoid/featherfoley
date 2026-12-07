@@ -446,6 +446,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
       sheetTimeRef.current.textContent = text;
     }
   }, []);
+  useLayoutEffect(() => {
+    if (editTimeRef.current) {
+      editTimeRef.current.textContent = timePosTextRef.current;
+    }
+    if (sheetTimeRef.current) {
+      sheetTimeRef.current.textContent = timePosTextRef.current;
+    }
+  }, [page]);
   const cursorRef = useRef<number>(0);
   const cursorVisibleRef = useRef<boolean>(false);
   const activeRef = useRef<boolean>(active);
@@ -527,7 +535,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
         format: "wav",
       });
       setSplitWavSpec({ bitDepth: wav.bitDepth, sampleRate: wav.sampleRate });
-      setOutputSpec({ ...outputSpec, bitDepth: wav.bitDepth, sampleRate: wav.sampleRate });
       setSaveName((name) => (name ? withExtension(formats, name, wav) : name));
     },
     [formats, splitAsOneFile, outputSpec, splitWavSpec, setOutputSpec]
@@ -2453,6 +2460,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setSaveName(`${outputStem}${extensionOf(formats, start)}`);
       }
       setOutputSpecState(start);
+      setSplitWavSpec({});
       setSaveOverwrite(false);
       setErrMsg(null);
       savedTakeIdsRef.current = new Set();
@@ -3716,7 +3724,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
             )}
 
             <div className="sfx-tp-time ds-tnum">
-              <span ref={editTimeRef}>{timePosTextRef.current}</span>
+              <span ref={stagePage === "edit" ? editTimeRef : sheetTimeRef}>
+                {timePosTextRef.current}
+              </span>
               <span className="sep"> / </span>
               <span className="tot">
                 {formatDuration(totalSamples, sampleRate)}

@@ -234,18 +234,6 @@ function stagesResponseDb(
   return 10 * Math.log10(Math.max(1e-6, totalMagSq));
 }
 
-/**
- * Evaluate the composite EQ magnitude response (in dB) at a given frequency `hz`
- * so the UI can draw an exact real-time response curve.
- */
-export function evaluateEqResponseDb(
-  spec: EqSpec,
-  hz: number,
-  sampleRate = 48000
-): number {
-  return stagesResponseDb(eqStages(spec, sampleRate), hz, sampleRate);
-}
-
 /** The composite response at many frequencies, building the stages once. */
 export function eqResponseCurveDb(
   spec: EqSpec,
@@ -326,8 +314,4 @@ export function eqBandResponseCurveDb(
     [id]: { ...spec[id], on: true },
   };
   return eqResponseCurveDb(solo, freqsHz, sampleRate);
-}
-
-export function isEqActive(eq: EqSpec): boolean {
-  return eqStages(eq, 48000).length > 0;
 }
