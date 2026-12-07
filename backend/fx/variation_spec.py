@@ -14,7 +14,7 @@ MAX_TAKES = 12
 class VariationSpec(BaseModel):
     """How the takes of a batch differ from the source and from each other."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     mode: Literal["foley", "melodic"] = Field(
         default="foley",

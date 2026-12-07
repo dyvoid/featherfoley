@@ -105,7 +105,7 @@ class VariationsBody(BaseModel):
 
 
 class LoopSearchBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     source_id: str = Field(min_length=1)
     #: The chain whose output is searched: the audio the Studio shows and loops.
     chain: ChainSpec

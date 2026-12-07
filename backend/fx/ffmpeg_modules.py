@@ -23,6 +23,8 @@ from .moduledef import num_field as _num
 
 def _opt(value: float, lo: float, hi: float) -> str:
     """A filter option value: clamped to the filter's own range, locale-free."""
+    if not math.isfinite(value):
+        raise ValueError(f"Non-finite filter option: {value!r}")
     return f"{min(max(value, lo), hi):.9g}"
 
 
@@ -224,7 +226,7 @@ _DEESS_MAX_REDUCTION_DB = 48.0
 class DeEsserParams(MixParams):
     # The schema's title is shown with the registry; the class name, lower-cased, contains the
     # filter's name.
-    model_config = ConfigDict(extra="forbid", frozen=True, title="De-esser")
+    model_config = ConfigDict(extra="forbid", frozen=True, title="De-esser", allow_inf_nan=False)
 
     intensity_pct: float = _num(
         50.0,

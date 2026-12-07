@@ -1271,7 +1271,7 @@ def _roots(ctx: CommandContext) -> list[RootEntry]:
     from .scan import normalize_path, to_os_path
 
     out: list[RootEntry] = []
-    for r in ctx.config.library.roots:
+    for r in ctx.config.reload_library_roots():
         if str(r).strip():
             norm = normalize_path(r)
             out.append(RootEntry(path=norm, available=_is_dir(to_os_path(norm))))
@@ -1352,7 +1352,7 @@ def roots_add(ctx: CommandContext, p: RootAddParams) -> RootsResult:
     norm = normalize_path(p.path.strip())
     if not _is_dir(to_os_path(norm)):
         raise CommandError("not_found", f"Folder not found: {norm}")
-    current = [r for r in ctx.config.library.roots if str(r).strip()]
+    current = [r for r in ctx.config.reload_library_roots() if str(r).strip()]
     changed = not any(_same_root(r, norm) for r in current)
     if changed:
         ctx.config.save_library_roots([*current, norm])
@@ -1378,7 +1378,7 @@ class RootRemoveParams(BaseModel):
 @command("roots_remove", RootRemoveParams, RootsResult, server=True, writes=True)
 def roots_remove(ctx: CommandContext, p: RootRemoveParams) -> RootsResult:
     """Remove a folder from the library roots and drop its sounds from the index."""
-    current = [r for r in ctx.config.library.roots if str(r).strip()]
+    current = [r for r in ctx.config.reload_library_roots() if str(r).strip()]
     keep = [r for r in current if not _same_root(r, p.path.strip())]
     if len(keep) == len(current):
         raise CommandError("not_found", f"Not a library root: {p.path}")

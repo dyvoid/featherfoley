@@ -40,7 +40,7 @@ def output_gain_factor(db: float) -> float:
 
 
 class ModuleSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     id: str = Field(min_length=1, max_length=64)
     type: str
@@ -57,7 +57,7 @@ class ModuleSpec(BaseModel):
 
 
 class ChainSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     version: Literal[1] = 1
     #: [start, end) in source frames; None renders the whole source.

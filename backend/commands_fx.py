@@ -20,7 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .commands import (
     MAX_SOUNDS,
@@ -231,6 +231,8 @@ def _encode_spec(p: OutputParams, default_format: str) -> EncodeSpec:
 
 
 class RegionParams(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     start: float | None = Field(
         default=None, ge=0, description="Start of the part to render, in seconds. Default 0."
     )
@@ -272,9 +274,11 @@ def _source_depth(spec: EncodeSpec, probe: Any, depth_from_source: bool) -> Enco
 
 def _run_chain(ctx: CommandContext, chain: ChainSpec, audio: Any, sr: int, name: str) -> Any:
     """`chain` rendered over `audio`."""
+    from .fx import ffmpeg_filter
     from .fx.chain import RenderError, render
     from .fx.store import FxStore
 
+    ffmpeg_filter.configure(ctx.config.paths.ffmpeg)
     store = FxStore(ctx.config.studio.fx_cache_mb * 1024 * 1024)
     try:
         return render(store, store.add_source(audio, sr), chain).audio
@@ -392,15 +396,7 @@ def _source_path(ctx: CommandContext, ref: str) -> tuple[str, str | None]:
 def _configured_roots(ctx: CommandContext) -> list[str]:
     """Current library roots, refreshing from `settings.json` when present so long-lived
     processes (MCP) see roots added or removed through the server or CLI."""
-    sf = ctx.config.settings_file
-    if sf is not None and sf.is_file():
-        try:
-            data = json.loads(sf.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and isinstance(data.get("roots"), list):
-                return [str(r) for r in data["roots"] if str(r).strip()]
-        except (OSError, ValueError):
-            pass
-    return [str(r) for r in ctx.config.library.roots if str(r).strip()]
+    return ctx.config.reload_library_roots()
 
 
 def _library_root(ctx: CommandContext, path: str) -> str | None:
@@ -563,9 +559,11 @@ def _expand(ctx: CommandContext, refs: list[str], recursive: bool) -> list[str]:
             )
             # Back to the plain form (no \\?\ prefix) for messages and results.
             found = (os.path.normpath(normalize_path(f)) for f in walker)
-            exts = {e.lower() for e in AUDIO_EXTENSIONS} | {
-                e.lower() for e in ctx.config.library.extensions
-            }
+            lib_exts = [
+                e.lower() if e.startswith(".") else f".{e.lower()}"
+                for e in ctx.config.library.extensions
+            ]
+            exts = {e.lower() for e in AUDIO_EXTENSIONS} | set(lib_exts)
             out += sorted((f for f in found if Path(f).suffix.lower() in exts), key=str.lower)
         else:
             out.append(ref)
@@ -808,10 +806,12 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
     reduction), measured from what it did to the sound."""
     import numpy as np
 
+    from .fx import ffmpeg_filter
     from .fx.chain import RenderError, clamp_region, module_trace
     from .fx.region import resolve_region
     from .fx.store import FxStore
 
+    ffmpeg_filter.configure(ctx.config.paths.ffmpeg)
     chain = load_chain(p.chain)
     ids = [m.id for m in chain.modules]
     if p.module not in ids:

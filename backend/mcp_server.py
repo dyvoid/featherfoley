@@ -167,7 +167,12 @@ def create_mcp_server(
     @asynccontextmanager
     async def lifespan(_server: MCPServer[None]) -> AsyncIterator[None]:
         install_connection_lost_filter()
-        yield
+        try:
+            yield
+        finally:
+            eng = ctx.__dict__.get("engine")
+            if eng is not None:
+                eng.model.close()
 
     server = MCPServer(
         name="FeatherFoley",

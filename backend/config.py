@@ -182,6 +182,18 @@ class Config(BaseModel):
                     pass
                 raise
 
+    def reload_library_roots(self) -> list[str]:
+        sf = self.settings_file
+        with _settings_lock:
+            if sf.is_file():
+                try:
+                    data = json.loads(sf.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and isinstance(data.get("roots"), list):
+                        self.library.roots = [str(r) for r in data["roots"] if str(r).strip()]
+                except Exception:
+                    pass
+        return list(self.library.roots)
+
     def with_overrides(self, overrides: dict[str, Any]) -> Config:
         data = self.model_dump()
         _deep_merge(data, overrides)

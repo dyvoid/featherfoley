@@ -24,7 +24,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from .asyncio_noise import install_connection_lost_filter
@@ -49,6 +49,8 @@ NATIVE_BROWSER_EXTS: set[str] = {".mp3", ".ogg", ".opus", ".m4a", ".aac", ".flac
 
 
 class SearchRequestBody(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     query: str = ""
     k: int = Field(50, ge=1, le=500)
     offset: int = Field(0, ge=0)
