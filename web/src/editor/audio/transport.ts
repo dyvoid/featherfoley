@@ -16,6 +16,8 @@ export class StudioTransport {
   private ctx: AudioContext;
   private gain: GainNode;
   public readonly analyser: AnalyserNode;
+  private split: ChannelSplitterNode;
+  private mute: GainNode;
   private source: AudioBufferSourceNode | null = null;
   /** The playing source's own gain, for crossfades. */
   private voice: GainNode | null = null;
@@ -52,6 +54,8 @@ export class StudioTransport {
     mute.gain.value = 0;
     mute.connect(ctx.destination);
     this.analyser.connect(split);
+    this.split = split;
+    this.mute = mute;
     this.meters = [0, 1].map((ch) => {
       const m = ctx.createAnalyser();
       m.fftSize = 2048; // ~43 ms at 48 kHz: covers a frame, so no peak falls between reads
@@ -300,11 +304,12 @@ export class StudioTransport {
 
   dispose(): void {
     this.stopInternal(true);
-    try {
-      this.gain.disconnect();
-      this.analyser.disconnect();
-    } catch {
-      // ignore
+    for (const node of [this.gain, this.analyser, this.split, ...this.meters, this.mute]) {
+      try {
+        node.disconnect();
+      } catch {
+        // ignore
+      }
     }
   }
 }

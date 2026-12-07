@@ -163,6 +163,8 @@ export const EqGraph: React.FC<EqGraphProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const paletteRef = useRef<Palette | null>(null);
   const liveRef = useRef<Float32Array | null>(null);
+  const getInputPositionRef = useRef(getInputPosition);
+  getInputPositionRef.current = getInputPosition;
 
   const averageDb = useMemo(() => {
     if (!inputChannels || inputChannels.length === 0 || inputEnd <= inputStart) {
@@ -346,7 +348,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     }
     let raf = 0;
     const tick = () => {
-      const pos = getInputPosition();
+      const pos = getInputPositionRef.current();
       if (pos !== null) {
         const frame = binsToCurveDb(
           frameSpectrumDb(inputChannels, pos),
@@ -366,7 +368,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
-  }, [isPlaying, inputChannels, sampleRate, getInputPosition]);
+  }, [isPlaying, inputChannels, sampleRate]);
 
   // Node dragging
   const dragRef = useRef<{
@@ -497,12 +499,13 @@ export const EqGraph: React.FC<EqGraphProps> = ({
         return;
       }
       e.preventDefault();
+      e.stopPropagation();
       const steps = -e.deltaY / 100;
       setEq((s) => withBand(s, id, { q: s[id].q * Math.pow(Q_STEP_RATIO, steps) }, sampleRate));
     };
     box.addEventListener("wheel", onWheel, { passive: false });
     return () => box.removeEventListener("wheel", onWheel);
-  }, [setEq]);
+  }, [setEq, sampleRate]);
 
   return (
     <div ref={boxRef} className="sfx-eq-graph">

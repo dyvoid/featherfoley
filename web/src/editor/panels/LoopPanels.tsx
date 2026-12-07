@@ -8,6 +8,9 @@ import { LabelWithTip } from "./LabelWithTip";
 
 export type LoopSearchMode = "auto" | "pairs" | "fixed-end";
 
+const clampWindowMs = (raw: string): number =>
+  Math.max(50, Math.min(4000, Number(raw) || 400));
+
 interface LoopPanelsProps {
   sampleRate: number;
   totalDurationS: number;
@@ -167,7 +170,9 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
             onKeyDown={(e) => {
               if (e.key === " " || e.key === "Enter") {
                 e.preventDefault();
-                e.currentTarget.click();
+                if (!e.repeat) {
+                  e.currentTarget.click();
+                }
               }
             }}
             onClick={p.onToggleSnap}
@@ -266,7 +271,8 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => (
               max={4000}
               step={50}
               value={p.searchWindowMs}
-              onChange={(e) => p.setSearchWindowMs(Math.max(50, Number(e.target.value) || 400))}
+              onChange={(e) => p.setSearchWindowMs(clampWindowMs(e.target.value))}
+              onBlur={(e) => p.setSearchWindowMs(clampWindowMs(e.target.value))}
               className="sfx-num-input ds-tnum"
             />
           </div>

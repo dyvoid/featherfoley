@@ -8,6 +8,7 @@ import React from "react";
 import { DsKnob } from "../../../components/DsKnob";
 import { Tip } from "../../../components/Tip";
 import type { FxModuleInfo } from "../../audio/fxClient";
+import { parseHz } from "../../panels/EqBandPopover";
 import { formatParam } from "../describe";
 import type { ChainModule } from "../model";
 import { resolveSchema, type ModuleDef, type ParamSchema } from "../registry";
@@ -70,6 +71,7 @@ export const ParamKnob: React.FC<{ p: CardProps; k: string }> = ({ p, k }) => {
       scale={s.scale}
       defaultValue={Number(s.default ?? min)}
       format={(v) => formatParam(s, v)}
+      parse={s.unit === "Hz" ? parseHz : undefined}
       onChange={(v) => setParam(p, k, v)}
     />
   );

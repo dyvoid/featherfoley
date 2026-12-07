@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 
 interface SeamScopeProps {
   bakedChannels: Float32Array[] | null;
@@ -6,12 +6,20 @@ interface SeamScopeProps {
   fadeSamples: number;
 }
 
+const tokenColorCache = new Map<string, string>();
+
 export function readTokenColor(varName: string, fallback: string): string {
+  const key = `${varName}\0${fallback}`;
+  const cached = tokenColorCache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
   const probe = document.createElement("div");
   document.body.appendChild(probe);
   probe.style.color = `var(${varName}, ${fallback})`;
   const c = getComputedStyle(probe).color || fallback;
   probe.remove();
+  tokenColorCache.set(key, c);
   return c;
 }
 
@@ -28,7 +36,7 @@ export const SeamScope: React.FC<SeamScopeProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
+  const draw = useCallback(() => {
     const cv = canvasRef.current;
     if (!cv) {
       return;
@@ -41,8 +49,12 @@ export const SeamScope: React.FC<SeamScopeProps> = ({
     const dpr = window.devicePixelRatio || 1;
     const w = cv.clientWidth || 260;
     const h = cv.clientHeight || 84;
-    cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
+    const rw = Math.round(w * dpr);
+    const rh = Math.round(h * dpr);
+    if (cv.width !== rw || cv.height !== rh) {
+      cv.width = rw;
+      cv.height = rh;
+    }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
 
@@ -156,6 +168,23 @@ export const SeamScope: React.FC<SeamScopeProps> = ({
     }
   }, [bakedChannels, sampleRate, fadeSamples]);
 
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
+
+  useEffect(() => {
+    draw();
+  }, [draw]);
+
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) {
+      return;
+    }
+    const ro = new ResizeObserver(() => drawRef.current());
+    ro.observe(cv);
+    return () => ro.disconnect();
+  }, []);
+
   return (
     <canvas
       ref={canvasRef}
@@ -178,7 +207,7 @@ export const VariationWaveCardCanvas: React.FC<
 > = ({ peaks, pitchCurve, volumeCurve, isActive, playheadRatio = null }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
+  const draw = useCallback(() => {
     const cv = canvasRef.current;
     if (!cv) {
       return;
@@ -190,8 +219,12 @@ export const VariationWaveCardCanvas: React.FC<
     const dpr = window.devicePixelRatio || 1;
     const w = cv.clientWidth || 180;
     const h = cv.clientHeight || 42;
-    cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
+    const rw = Math.round(w * dpr);
+    const rh = Math.round(h * dpr);
+    if (cv.width !== rw || cv.height !== rh) {
+      cv.width = rw;
+      cv.height = rh;
+    }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
 
@@ -271,6 +304,23 @@ export const VariationWaveCardCanvas: React.FC<
       g.lineWidth = 1;
     }
   }, [peaks, pitchCurve, volumeCurve, isActive, playheadRatio]);
+
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
+
+  useEffect(() => {
+    draw();
+  }, [draw]);
+
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) {
+      return;
+    }
+    const ro = new ResizeObserver(() => drawRef.current());
+    ro.observe(cv);
+    return () => ro.disconnect();
+  }, []);
 
   return (
     <canvas

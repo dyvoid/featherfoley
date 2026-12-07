@@ -431,9 +431,27 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   // The edit page's Loop toggle, kept per module: repeat the whole edited sound.
   const [editLoop, setEditLoop] = useState<boolean>(false);
-  const [timePosText, setTimePosText] = useState<string>("0:00.00");
+  const timePosTextRef = useRef<string>("0:00.00");
+  const editTimeRef = useRef<HTMLSpanElement | null>(null);
+  const sheetTimeRef = useRef<HTMLSpanElement | null>(null);
+  const setTimePosText = useCallback((text: string) => {
+    if (text === timePosTextRef.current) {
+      return;
+    }
+    timePosTextRef.current = text;
+    if (editTimeRef.current) {
+      editTimeRef.current.textContent = text;
+    }
+    if (sheetTimeRef.current) {
+      sheetTimeRef.current.textContent = text;
+    }
+  }, []);
   const cursorRef = useRef<number>(0);
   const cursorVisibleRef = useRef<boolean>(false);
+  const activeRef = useRef<boolean>(active);
+  activeRef.current = active;
+  const pageRef = useRef<StudioPage>(page);
+  pageRef.current = page;
 
   // Find similar sends the edit as 24-bit WAV; Save and Download use outputSpec.
   const exportFormat: WavFormat = "int24";
@@ -455,12 +473,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** The Split page as one file: markers live in WAV only, so that output is WAV whatever
    * format is remembered for the rest (which this choice leaves alone). */
   const splitAsOneFile = page === "split" && splitOneFile;
+  const [splitWavSpec, setSplitWavSpec] = useState<{
+    bitDepth?: number | null;
+    sampleRate?: number | null;
+  }>({});
   const exportSpec = useMemo(
     () =>
       splitAsOneFile && formats
-        ? normalizeSpec(formats, { ...outputSpec, format: "wav" })
+        ? normalizeSpec(formats, { ...outputSpec, ...splitWavSpec, format: "wav" })
         : outputSpec,
-    [splitAsOneFile, formats, outputSpec]
+    [splitAsOneFile, formats, outputSpec, splitWavSpec]
   );
   /** What the source file was stored as: the values "Source" stands for; null for audio
    * made in the Studio, or until the source is registered. */
@@ -479,30 +501,36 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return;
       }
       setSplitOneFileState(on);
-      const spec = on ? normalizeSpec(formats, { ...outputSpec, format: "wav" }) : outputSpec;
+      const spec = on
+        ? normalizeSpec(formats, { ...outputSpec, ...splitWavSpec, format: "wav" })
+        : outputSpec;
       setSaveName((name) => (name ? withExtension(formats, name, spec) : name));
     },
-    [formats, outputSpec]
+    [formats, outputSpec, splitWavSpec]
   );
-  /** The dialog's format and quality choices; with one file only the WAV depth can change. */
+  /** The dialog's format and quality choices; with one file, WAV depth and sample rate change. */
   const setExportSpec = useCallback(
     (next: OutputSpec) => {
       if (!formats) {
         return;
       }
       if (!splitAsOneFile) {
+        setSplitWavSpec({});
         setOutputSpec(next);
         return;
       }
-      setOutputSpec({ ...outputSpec, bitDepth: next.bitDepth });
       const wav = normalizeSpec(formats, {
         ...outputSpec,
+        ...splitWavSpec,
         bitDepth: next.bitDepth,
+        sampleRate: next.sampleRate,
         format: "wav",
       });
+      setSplitWavSpec({ bitDepth: wav.bitDepth, sampleRate: wav.sampleRate });
+      setOutputSpec({ ...outputSpec, bitDepth: wav.bitDepth, sampleRate: wav.sampleRate });
       setSaveName((name) => (name ? withExtension(formats, name, wav) : name));
     },
-    [formats, splitAsOneFile, outputSpec, setOutputSpec]
+    [formats, splitAsOneFile, outputSpec, splitWavSpec, setOutputSpec]
   );
   const [savingToLibrary, setSavingToLibrary] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string>("");
@@ -907,6 +935,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     if (rendersNothing(renderDoc)) {
       // Nothing to process: the trimmed source, without a round trip.
       jobs.next = null;
+      setRendering(false);
       const chs =
         renderSpec.region === null
           ? sourceChannels.slice()
@@ -1198,9 +1227,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
     if (!session || !sourceChannels || sourceChannels.length === 0) {
       return;
     }
+    const signal = renderJobs.current.controller.signal;
     session
-      .detectSilence()
+      .detectSilence(signal)
       .then((found) => {
+        if (signal.aborted) {
+          return;
+        }
         const trimStartMs = Math.round((found.start / sampleRate) * 1000);
         const trimEndMs = Math.round(((found.frames - found.end) / sampleRate) * 1000);
         dispatchChain({ kind: "trim", startMs: trimStartMs, endMs: trimEndMs });
@@ -1209,6 +1242,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
         );
       })
       .catch((err) => {
+        if (signal.aborted) {
+          return;
+        }
         reportError(`Could not trim silence: ${err instanceof Error ? err.message : String(err)}`);
       });
   }, [sourceChannels, sampleRate, dispatchChain, reportError]);
@@ -1460,15 +1496,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
       }
       setIsPlaying(false);
     } else {
-      bakeCurrent();
       cursorVisibleRef.current = true;
       const cur = cursorRef.current;
+      const len = processedChannels[0]?.length ?? 0;
       if (loopAudition) {
-        const offset =
-          cur >= loopStart && cur < loopEnd ? cur - loopStart : 0;
+        bakeCurrent();
+        const layout = loopLayout(loopStart, loopEnd, fadeSamples, bakeMode, len);
+        const rel = cur - (loopStart + layout.headSkip);
+        const offset = rel >= 0 && rel < layout.length ? rel : 0;
         tp.playLoop(offset);
       } else {
-        const len = processedChannels[0]?.length ?? 0;
         tp.playFile(cur >= len - 1 ? 0 : cur);
       }
       setIsPlaying(true);
@@ -1479,6 +1516,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     loopStart,
     loopEnd,
     loopHeadSkip,
+    fadeSamples,
+    bakeMode,
     loopAudition,
     bakeCurrent,
     stopVariationPlayback,
@@ -1566,7 +1605,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return;
       }
       if (loopAudition && s >= loopStart && s < loopEnd) {
-        tp.playLoop(s - loopStart);
+        const layout = loopLayout(loopStart, loopEnd, fadeSamples, bakeMode, len);
+        const offset = Math.max(
+          0,
+          Math.min(Math.max(0, layout.length - 1), s - loopStart - layout.headSkip)
+        );
+        tp.playLoop(offset);
       } else {
         tp.playFile(s);
       }
@@ -1578,6 +1622,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       loopAudition,
       loopStart,
       loopEnd,
+      fadeSamples,
+      bakeMode,
     ]
   );
 
@@ -1611,6 +1657,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
     (next: StudioPage) => {
       if (next === page) {
         return;
+      }
+      if (page === "loop") {
+        searchAbortRef.current?.abort();
+        searchAbortRef.current = null;
+        setSearching(false);
       }
       stopVariationPlayback();
       clearPiecePlayback();
@@ -1743,10 +1794,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
         controller.signal
       )
       .then((res) => {
-        if (controller.signal.aborted) {
+        if (controller.signal.aborted || pageRef.current !== "loop") {
           return;
         }
-        if (res.frames !== fileLen) {
+        if (
+          res.frames !== fileLen ||
+          (processedChainRef.current ?? DRY_CHAIN) !== chain
+        ) {
           // The edit changed while the search ran; its positions point into other audio.
           const msg = "The sound changed during the search. Find loops again.";
           setCandidates([]);
@@ -1801,8 +1855,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setStatusMsg("The whole sound loops again");
   }, [processedChannels]);
 
-  /** The loop as it would be saved now, without waiting for the debounced bake. */
-  /** The baked loop and the frame of the edited sound it starts at. */
+  /** The baked loop and the frame of the edited sound it starts at, rendered now without waiting for the debounced bake. */
   const bakeLoopWithStart = useCallback((): {
     channels: Float32Array[];
     start: number;
@@ -1997,7 +2050,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
       }
       stopVariationPlayback();
       const tp = ensureTransport();
-      bakeCurrent();
       setSplitActive(idx);
       cursorRef.current = seg.start;
       cursorVisibleRef.current = true;
@@ -2006,7 +2058,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       setPlayingSegIdx(idx);
       setIsPlaying(true);
     },
-    [splitPlan.segments, processedChannels, stopVariationPlayback, ensureTransport, bakeCurrent]
+    [splitPlan.segments, processedChannels, stopVariationPlayback, ensureTransport]
   );
 
   const stopSegment = useCallback(() => {
@@ -2123,8 +2175,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [source.kind, processedRegion, origin, sampleRate]
   );
 
-  /** The Split page as one file: the whole edited sound, a marker at each included piece. */
-  /** The included pieces as one sound; a left-out piece is cut out with the pause after it. */
+  /** The Split page as one file: the included pieces joined with a marker at each piece; a left-out piece is cut out with the pause after it. */
   const splitJoined = useMemo(() => {
     if (!splitAsOneFile || !processedChannels) {
       return null;
@@ -2172,6 +2223,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return false;
       }
       setStatusMsg(`Encoding ${filename}…`);
+      setErrMsg(null);
       setDownloading(true);
       try {
         const blob = await encodeForDownload(
@@ -2323,6 +2375,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       return false;
     }
     setSavingBatch(true);
+    setErrMsg(null);
     let done = 0;
     const n = multiOutputs.length;
     try {
@@ -2481,6 +2534,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // ----- Variations -----
   const playVariationOnce = useCallback(
     (v: GeneratedVariation, idx: number) => {
+      if (!activeRef.current || pageRef.current !== "variations") {
+        return;
+      }
       // Pause main transport if it was playing, without touching main playhead
       if (transportRef.current?.playing) {
         transportRef.current.pause();
@@ -2558,7 +2614,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
         // The edit these takes were made from: when it changes, they are marked stale.
         setTakesBasis(basis);
         if (batch.length > 0) {
-          auditionVariation(batch[0], 0);
+          if (activeRef.current && pageRef.current === "variations") {
+            auditionVariation(batch[0], 0);
+          }
           // On a short window the page scrolls: bring the new takes into view.
           window.requestAnimationFrame(() =>
             takesGridRef.current?.scrollIntoView({ block: "nearest" })
@@ -2599,7 +2657,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
           setVariations((prev) =>
             prev.map((item, i) => (i === idx ? { ...take, selected: item.selected } : item))
           );
-          auditionVariation(take, idx);
+          if (activeRef.current && pageRef.current === "variations") {
+            auditionVariation(take, idx);
+          }
         })
         .catch((err: unknown) => {
           if (!signal.aborted) {
@@ -2675,11 +2735,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (saveDlg && e.key === "Tab" && saveDlgRef.current) {
+        if ((document.activeElement as HTMLElement | null)?.closest?.(".ds-select-pop")) {
+          // DsSelect closes its own menu on Tab; let it finish rather than trapping on an option.
+          return;
+        }
         const f = Array.from(
           saveDlgRef.current.querySelectorAll<HTMLElement>(
             "input, button, [tabindex]:not([tabindex='-1'])"
           )
-        ).filter((el) => !(el as HTMLButtonElement).disabled);
+        ).filter((el) => !el.matches(":disabled") && !el.closest(".ds-select-pop"));
         if (f.length > 0) {
           const first = f[0];
           const last = f[f.length - 1];
@@ -3652,7 +3716,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             )}
 
             <div className="sfx-tp-time ds-tnum">
-              <span>{timePosText}</span>
+              <span ref={editTimeRef}>{timePosTextRef.current}</span>
               <span className="sep"> / </span>
               <span className="tot">
                 {formatDuration(totalSamples, sampleRate)}
@@ -3819,7 +3883,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
     return m.type === "de_esser" ? <DeEsserCard {...props} /> : <CompressorCard {...props} />;
   };
 
-  /** The EQ module's card body: the graph and band editor, on that module's parameters. */
   /** Edits an EQ module's settings as an EqSpec (its switch is the spec's `on`). */
   const eqSetter =
     (id: string) =>
@@ -3833,7 +3896,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (after.on !== before.on) {
         dispatchChain({ kind: "enable", id, enabled: after.on });
       }
-      dispatchChain({ kind: "params", id, params: eqParamsFromSpec(after) }, `params:${id}:eq`);
+      dispatchChain(
+        { kind: "params", id, params: { ...cur.params, ...eqParamsFromSpec(after) } },
+        `params:${id}:eq`
+      );
     };
 
   const eqCardBody = (m: ChainModule): React.ReactNode | null => {
@@ -4122,7 +4188,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             {isPlaying ? <Pause size={18} /> : <Play size={18} />}
                           </button>
                           <div className="sfx-tp-time ds-tnum">
-                            <span>{timePosText}</span>
+                            <span ref={sheetTimeRef}>{timePosTextRef.current}</span>
                             <span className="sep"> / </span>
                             <span className="tot">{formatDuration(totalSamples, sampleRate)}</span>
                           </div>
@@ -4200,7 +4266,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
       )}
 
       {/* Studio Footer Status Bar */}
-      {errMsg && active && <ErrorToast message={errMsg} onDismiss={() => setErrMsg(null)} />}
+      {errMsg && active && !saveDlg && (
+        <ErrorToast message={errMsg} onDismiss={() => setErrMsg(null)} />
+      )}
 
       <footer className="sfx-statusbar">
         <span className="ds-tnum">{statusMsg}</span>

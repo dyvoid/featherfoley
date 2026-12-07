@@ -24,7 +24,9 @@ const Check: React.FC<CheckProps> = ({ checked, label, onToggle }) => (
     onKeyDown={(e) => {
       if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
-        e.currentTarget.click();
+        if (!e.repeat) {
+          e.currentTarget.click();
+        }
       }
     }}
     onClick={onToggle}

@@ -51,6 +51,11 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
   const onHoldRef = useRef(onHoldChange);
   onHoldRef.current = onHoldChange;
   const heldDb = useRef(-Infinity);
+  const stateRef = useRef<{
+    n: number;
+    floorDb: number;
+    channels: { peak: number; rms: number; hold: number; holdAt: number }[];
+  } | null>(null);
 
   useEffect(() => {
     if (playing) {
@@ -64,12 +69,19 @@ export const OutputMeter: React.FC<OutputMeterProps> = ({
   }, [clearToken]);
 
   useEffect(() => {
-    const state = Array.from({ length: n }, () => ({
-      peak: FLOOR_DB,
-      rms: FLOOR_DB,
-      hold: FLOOR_DB,
-      holdAt: 0,
-    }));
+    if (!stateRef.current || stateRef.current.n !== n || stateRef.current.floorDb !== FLOOR_DB) {
+      stateRef.current = {
+        n,
+        floorDb: FLOOR_DB,
+        channels: Array.from({ length: n }, () => ({
+          peak: FLOOR_DB,
+          rms: FLOOR_DB,
+          hold: FLOOR_DB,
+          holdAt: 0,
+        })),
+      };
+    }
+    const state = stateRef.current.channels;
     const buf = new Float32Array(2048);
     let last = performance.now();
     let raf = 0;

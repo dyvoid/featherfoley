@@ -1180,7 +1180,7 @@ export const EditorWaveform = React.forwardRef<
       };
 
       const onPointerDown = (e: PointerEvent) => {
-        if (st.length === 0) {
+        if (e.button !== 0 || st.length === 0) {
           return;
         }
         try {
