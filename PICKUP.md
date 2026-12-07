@@ -26,9 +26,10 @@ only); version 1.0.0 in `pyproject.toml` and `web/package.json`.
 ## Open work
 
 v1, in this order:
-- [ADR 0029](docs/adr/0029-audio-logic-lives-on-the-backend.md) steps 3 and 4: Split; Loop bake
-  and seam view, which fixes the seam scope on end-point drags and adds loop search as a command
-  for agents. A new live browser formula gets a case in `tests/fixtures/live_parity.json`.
+- [ADR 0029](docs/adr/0029-audio-logic-lives-on-the-backend.md) step 4: Loop bake and seam view,
+  which fixes the seam scope on end-point drags and adds loop search as a command for agents; it
+  reuses `snap_to_zero_crossing` in `backend/fx/dsp.py` and `audio/coalesce.ts` for marker drags.
+  A new live browser formula gets a case in `tests/fixtures/live_parity.json`.
 - Limiter: a module of its own, apart from the Clipper, with a live card on the shared dynamics
   parts ([ADR 0016](docs/adr/0016-ffmpeg-filter-modules.md) item 7). It sets the ceiling, so the
   Clipper's overshoot of its threshold gets no separate fix.

@@ -54,3 +54,13 @@ the pieces exactly where they are, after the pause-based plan (`applyManualCuts`
 They snap to the nearest zero crossing (within 5 ms) to avoid clicks at a cut inside sound; a
 crossfade or a short fade at such cuts is not done. Drawn in `--primary` (user intent), the
 automatic cuts stay in `--accent-3` (machine-proposed).
+
+## Amendment (2026-12-07): planned by the backend
+
+Under [ADR 0029](0029-audio-logic-lives-on-the-backend.md) decision 1, decision 2 above and the
+`split.ts` named in the first amendment moved to `backend/fx/split.py`: the level envelope (cached
+per sound and chain while the page is open), the pauses, the plan, cuts by hand with their zero
+crossing snap, the piece names and the one-file layout, reached through `POST /api/fx/split` and
+the `split_plan` and `split_write` commands. Moving a slider or dragging a cut asks the backend
+again (one request in flight, only the latest waits behind it); a dragged cut line is drawn at
+the pointer at once and the pieces follow when the answer arrives.
