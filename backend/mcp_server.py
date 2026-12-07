@@ -126,7 +126,7 @@ def _signature(cmd: Command[Any, Any]) -> inspect.Signature:
 
 def _tool(cmd: Command[Any, Any], ctx: CommandContext, lock: threading.Lock) -> Callable[..., Any]:
     def call(**kwargs: Any) -> BaseModel | CallToolResult:
-        wait = bool(kwargs.pop("wait", False))
+        wait = bool(kwargs.pop("wait", False)) if cmd.name in TOOL_OPTIONS else False
         try:
             # One command at a time: they share this process's store and model.
             with lock:

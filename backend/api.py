@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import ipaddress
 import json
+import math
 import mimetypes
 import os
 import subprocess
@@ -266,17 +267,22 @@ def _ensure_transcoded_wav(
         "pcm_s16le",
         str(tmp_path),
     ]
-    proc = subprocess.run(cmd, capture_output=True, timeout=120.0, check=False)
-    if proc.returncode != 0 or not tmp_path.is_file():
-        stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
-        tmp_path.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail=f"Audio transcode failed: {stderr_txt}")
     try:
-        tmp_path.replace(cached_path)
-    except OSError:
-        # Another request may be streaming cached_path; serve it if valid.
-        if not (cached_path.is_file() and cached_path.stat().st_size > 44):
-            raise
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=120.0, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(status_code=500, detail="Audio transcode timed out") from exc
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Audio transcode failed: {exc}") from exc
+        if proc.returncode != 0 or not tmp_path.is_file():
+            stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
+            raise HTTPException(status_code=500, detail=f"Audio transcode failed: {stderr_txt}")
+        try:
+            tmp_path.replace(cached_path)
+        except OSError:
+            # Another request may be streaming cached_path; serve it if valid.
+            if not (cached_path.is_file() and cached_path.stat().st_size > 44):
+                raise
     finally:
         tmp_path.unlink(missing_ok=True)
     _prune_transcode_cache(transcode_dir)
@@ -339,11 +345,14 @@ def _serve_file_with_range(
     }
 
     if not range_header or not range_header.strip().lower().startswith("bytes="):
+        headers = {**common_headers, "Content-Length": str(file_size)}
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type=media_type, headers=headers)
         return StreamingResponse(
             _iter_file_range(os_path, 0, file_size),
             status_code=200,
             media_type=media_type,
-            headers={**common_headers, "Content-Length": str(file_size)},
+            headers=headers,
         )
 
     range_spec = range_header.strip()[6:].split(",")[0].strip()
@@ -375,6 +384,8 @@ def _serve_file_with_range(
         "Content-Range": f"bytes {start}-{end}/{file_size}",
         "Content-Length": str(content_length),
     }
+    if request.method == "HEAD":
+        return Response(status_code=206, media_type=media_type, headers=headers)
     return StreamingResponse(
         _iter_file_range(os_path, start, content_length),
         status_code=206,
@@ -404,7 +415,7 @@ async def _receive_wav(file: UploadFile, os_dest: str, max_bytes: int) -> None:
             written += len(chunk)
             if written > max_bytes:
                 raise HTTPException(status_code=413, detail="Edited audio file too large")
-            out_f.write(chunk)
+            await run_in_threadpool(out_f.write, chunk)
     if written < 44:
         raise HTTPException(status_code=400, detail="Edited audio payload is empty")
     try:
@@ -781,7 +792,9 @@ def create_app(
         file: UploadFile = File(...),
         k: int = Query(30, ge=1, le=500),
     ) -> dict[str, Any]:
-        suffix = Path(file.filename or "upload.wav").suffix or ".wav"
+        suffix = Path(file.filename or "upload.wav").suffix.lower()
+        if not suffix.isascii() or not suffix[1:].isalnum() or len(suffix) > 6:
+            suffix = ".wav"
         too_large = False
         tmp_path: Path | None = None
         try:
@@ -796,7 +809,7 @@ def create_app(
                     if written > _MAX_UPLOAD_BYTES:
                         too_large = True
                         break
-                    tmp.write(chunk)
+                    await run_in_threadpool(tmp.write, chunk)
             if too_large:
                 raise HTTPException(status_code=413, detail="Upload too large")
             hits = await run_in_threadpool(engine.find_similar_from_audio_file, tmp_path, k=k)
@@ -973,12 +986,14 @@ def create_app(
             "duration_s": round(float(f_row.get("duration_s") or 0.0), 4),
             "peaks": peaks,
         }
+        cache_tmp = cache_file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.json.tmp")
         try:
-            cache_tmp = cache_file.with_suffix(".json.tmp")
             cache_tmp.write_text(json.dumps(payload), encoding="utf-8")
             cache_tmp.replace(cache_file)
         except OSError:
             pass
+        finally:
+            cache_tmp.unlink(missing_ok=True)
         return JSONResponse(
             content=payload,
             headers={"Cache-Control": "public, max-age=86400"},
@@ -1037,7 +1052,7 @@ def create_app(
         bitrate: int | None = Query(None),
         sample_rate: int | None = Query(None),
         source_file_id: str | None = Query(None),
-        source_start_s: float | None = Query(None, ge=0),
+        source_start_s: float | None = Query(None, ge=0, allow_inf_nan=False),
         loop: bool = Query(False),
         markers: str | None = Form(None),
     ) -> Response:
@@ -1067,8 +1082,7 @@ def create_app(
                 )
             except TranscodeError as exc:
                 raise HTTPException(status_code=500, detail=f"Encoding failed: {exc}") from exc
-            with open(dst, "rb") as f:
-                data = f.read()
+            data = await run_in_threadpool(Path(dst).read_bytes)
         return Response(content=data, media_type=spec.media_type)
 
     def _library_folder(folder: str) -> tuple[Path, str]:
@@ -1105,6 +1119,8 @@ def create_app(
     ) -> SourceLink | None:
         """The source an export comes from, for carrying its metadata; without a library
         source, only a loop has anything to write."""
+        if start_s is not None and not math.isfinite(start_s):
+            raise HTTPException(status_code=400, detail="Invalid source_start_s")
         if row is None:
             return SourceLink(path=None, start_s=None, loop=True) if loop else None
         return SourceLink(path=str(row["path"]), start_s=start_s, loop=loop)
@@ -1238,6 +1254,9 @@ def create_app(
             "clap_score": None,
             "bm25_score": None,
             "rrf_score": 1.0,
+            "has_match": False,
+            "match_level": None,
+            "close_match": None,
             "favorite": u_rec.favorite,
             "user_tags": u_rec.user_tags,
             "note": u_rec.note,
@@ -1259,7 +1278,7 @@ def create_app(
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
         sample_rate: int | None = Query(None),
-        source_start_s: float | None = Query(None, ge=0),
+        source_start_s: float | None = Query(None, ge=0, allow_inf_nan=False),
     ) -> dict[str, Any]:
         _require_local(request)
         f_row = st.get_file_by_id_or_path(file_id)
@@ -1341,7 +1360,7 @@ def create_app(
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
         sample_rate: int | None = Query(None),
-        source_start_s: float | None = Query(None, ge=0),
+        source_start_s: float | None = Query(None, ge=0, allow_inf_nan=False),
         markers: str | None = Form(None),
     ) -> dict[str, Any]:
         """Save Studio output into a library folder; the source need not be in the library."""

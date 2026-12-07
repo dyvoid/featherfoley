@@ -56,6 +56,7 @@ async def test_tools_are_the_commands(library: dict[str, Any]) -> None:
     assert props["queries"]["description"].startswith("One or more queries")
     assert f'"maximum": {MAX_K}' in json.dumps(props["k"])  # constraints come through
     assert search.input_schema["required"] == ["queries"]
+    assert search.output_schema is not None
     assert "searches" in search.output_schema["properties"]
     search_hints, favorite_hints = tools["search"].annotations, tools["favorite"].annotations
     assert search_hints is not None and favorite_hints is not None
@@ -180,3 +181,28 @@ async def test_rescan_can_wait_for_the_run(
         done = await _call(client, "rescan", {"reindex": True, "wait": True})
     assert done["indexing"]["state"] == "idle"
     assert done["files"]["ok_files"] == 2
+
+
+async def test_mcp_sees_newly_added_root_when_indexing_fx_output(
+    library: dict[str, Any], tmp_path: Path
+) -> None:
+    extra_root = tmp_path / "extra_root"
+    extra_root.mkdir()
+    out = extra_root / "wind_extra.wav"
+    async with Client(_mcp(library)) as client:
+        # Simulate another process (Web UI / CLI) adding extra_root to settings.json
+        # after the MCP server has already started.
+        library["cfg"].save_library_roots([*library["cfg"].library.roots, str(extra_root)])
+        # Restore the in-memory list on a fresh config copy if shared, to prove MCP reads disk.
+        library["cfg"].library.roots = [
+            r for r in library["cfg"].library.roots if r != str(extra_root)
+        ]
+        res = await _call(
+            client,
+            "fx_render",
+            {"chain": NORMALIZE, "sound": compute_file_id(library["wind"]), "output": str(out)},
+        )
+        assert out.is_file()
+        assert res["in_library"] is True
+        assert res["indexed"] is not None
+        assert res["indexed"]["files"][0]["status"] == "ok"

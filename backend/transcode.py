@@ -147,7 +147,7 @@ def parse_spec(
 def _codec_args(spec: EncodeSpec) -> list[str]:
     if spec.format == "wav":
         codec = {16: "pcm_s16le", 24: "pcm_s24le", 32: "pcm_f32le"}[spec.bit_depth]
-        return ["-c:a", codec, "-f", "wav"]
+        return ["-c:a", codec, "-rf64", "auto", "-f", "wav"]
     if spec.format == "flac":
         fmt = "s16" if spec.bit_depth == 16 else "s32"
         return [
@@ -203,7 +203,17 @@ def _resample_loop(src: str | Path, dst: str, rate: int, ffmpeg_bin: str, timeou
         cmd = [
             resolve_ffmpeg(ffmpeg_bin),
             *("-nostdin", "-v", "error", "-y", "-i", tmp_in),
-            *("-af", f"aresample=osr={rate}", "-c:a", "pcm_f32le", "-f", "wav", tmp_out),
+            *(
+                "-af",
+                f"aresample=osr={rate}",
+                "-c:a",
+                "pcm_f32le",
+                "-rf64",
+                "auto",
+                "-f",
+                "wav",
+                tmp_out,
+            ),
         ]
         proc = subprocess.run(cmd, capture_output=True, timeout=timeout_s, check=False)
         if proc.returncode != 0:

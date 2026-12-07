@@ -620,9 +620,9 @@ def _read_stdin() -> str:
     puts in front of what it pipes into a program."""
     buffer = getattr(sys.stdin, "buffer", None)
     if buffer is None:
-        return sys.stdin.read().lstrip("ï»¿")
+        return sys.stdin.read().lstrip("\ufeffï»¿")
     try:
-        return bytes(buffer.read()).decode("utf-8-sig")
+        return bytes(buffer.read()).decode("utf-8-sig").lstrip("\ufeff")
     except UnicodeDecodeError as exc:
         raise CommandError("invalid_argument", "stdin is not UTF-8 text.") from exc
 
@@ -1497,10 +1497,12 @@ def _absolute_reference(reference: str) -> str:
     Only path-like text is touched (a separator, an extension, or an existing file), so a file_id
     or a mistyped id stays as it was typed; an indexed file that is gone still resolves by path."""
     text = reference.strip()
-    if not text or _FILE_ID.fullmatch(text) or os.path.isabs(text):
-        return reference
+    if not text or _FILE_ID.fullmatch(text):
+        return text
+    if os.path.isabs(text):
+        return text
     looks_like_path = "/" in text or "\\" in text or bool(Path(text).suffix) or Path(text).exists()
-    return os.path.abspath(text) if looks_like_path else reference
+    return os.path.abspath(text) if looks_like_path else text
 
 
 def _open_browser_when_ready(host: str, port: int) -> None:
@@ -1512,13 +1514,16 @@ def _open_browser_when_ready(host: str, port: int) -> None:
     import webbrowser
 
     display_host = host if host not in ("0.0.0.0", "::", "") else "127.0.0.1"
+    if ":" in display_host and not display_host.startswith("["):
+        display_host = f"[{display_host}]"
     url = f"http://{display_host}:{port}"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def wait_and_open() -> None:
         deadline = time.monotonic() + 120.0
         while time.monotonic() < deadline:
             try:
-                urllib.request.urlopen(f"{url}/api/health", timeout=2)
+                opener.open(f"{url}/api/health", timeout=2)
                 break
             except urllib.error.HTTPError:
                 # Server is up even if the endpoint itself errored.

@@ -26,7 +26,12 @@ RESCAN_POLL_S = 2.0
 
 
 def run(
-    name: str, params: dict[str, Any], ctx: CommandContext, server: bool | None
+    name: str,
+    params: dict[str, Any],
+    ctx: CommandContext,
+    server: bool | None,
+    *,
+    quiet: bool = False,
 ) -> tuple[BaseModel, str]:
     """Run on a running local server when the command allows it, else in this process; returns
     the result and where it ran (`server` or `in-process`). `server`: None tries the server
@@ -46,7 +51,8 @@ def run(
             if exc.kind != "none":
                 ctx.log(f"Running in-process: {exc}.")
         else:
-            ctx.log(f"Answered by the server at {url}.")
+            if not quiet:
+                ctx.log(f"Answered by the server at {url}.")
             try:
                 return cmd.result.model_validate(payload), "server"
             except ValidationError as exc:
@@ -175,7 +181,7 @@ def wait_for_index(
             last = line
         time.sleep(RESCAN_POLL_S)
         with lock or nullcontext():
-            result, execution = run("status", {}, ctx, True)
+            result, execution = run("status", {}, ctx, True, quiet=True)
     if result.indexing.state == "error":
         raise CommandError("failed", f"The index run failed: {result.indexing.error}")
     return result, execution

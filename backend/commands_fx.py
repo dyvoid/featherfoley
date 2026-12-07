@@ -12,6 +12,7 @@ path stays light.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from contextlib import suppress
@@ -34,7 +35,19 @@ if TYPE_CHECKING:
     from .transcode import EncodeSpec
 
 #: Extensions `fx_apply` picks up when it is given a folder (what the indexer reads).
-AUDIO_EXTENSIONS = (".wav", ".flac", ".mp3", ".ogg", ".opus", ".aif", ".aiff", ".m4a", ".wv")
+AUDIO_EXTENSIONS = (
+    ".wav",
+    ".flac",
+    ".mp3",
+    ".ogg",
+    ".opus",
+    ".aif",
+    ".aiff",
+    ".m4a",
+    ".wma",
+    ".aac",
+    ".wv",
+)
 #: Most files one `fx_apply` call renders, folders expanded.
 MAX_APPLY_FILES = 5000
 
@@ -295,13 +308,31 @@ def _write_audio(
         # A hard link, not a rename: os.rename replaces an existing target silently on POSIX.
         # os.link refuses one atomically on every OS, even one that appeared while this file
         # was rendering; the finally below removes the temporary name.
-        os.link(out_tmp, os_target)
+        try:
+            os.link(out_tmp, os_target)
+        except FileExistsError:
+            raise
+        except OSError as exc:
+            # Filesystems without hard-link support (e.g. exFAT/FAT32 or some network shares):
+            # fall back to replace only if the target still does not exist.
+            unsupported = exc.errno in (
+                errno.EPERM,
+                errno.ENOTSUP,
+                errno.EINVAL,
+                errno.EXDEV,
+            ) or getattr(exc, "winerror", None) in (1, 50)
+            if unsupported and not os.path.exists(os_target):
+                os.replace(out_tmp, os_target)
+            else:
+                raise CommandError("failed", f"Could not write {Path(target).name}: {exc}") from exc
     except FileExistsError as exc:
         raise CommandError(
             "invalid_argument", f"Already exists, not overwritten: {target}"
         ) from exc
     except TranscodeError as exc:
         raise CommandError("failed", f"Encoding {Path(target).name} failed: {exc}") from exc
+    except OSError as exc:
+        raise CommandError("failed", f"Could not write {Path(target).name}: {exc}") from exc
     finally:
         for leftover in (wav_tmp, out_tmp):
             with suppress(OSError):
@@ -358,12 +389,26 @@ def _source_path(ctx: CommandContext, ref: str) -> tuple[str, str | None]:
     return path, (str(row["file_id"]) if row is not None else None)
 
 
+def _configured_roots(ctx: CommandContext) -> list[str]:
+    """Current library roots, refreshing from `settings.json` when present so long-lived
+    processes (MCP) see roots added or removed through the server or CLI."""
+    sf = ctx.config.settings_file
+    if sf is not None and sf.is_file():
+        try:
+            data = json.loads(sf.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("roots"), list):
+                return [str(r) for r in data["roots"] if str(r).strip()]
+        except (OSError, ValueError):
+            pass
+    return [str(r) for r in ctx.config.library.roots if str(r).strip()]
+
+
 def _library_root(ctx: CommandContext, path: str) -> str | None:
     """The configured library root `path` lies under, or None."""
     from .scan import normalize_path
 
     key = normalize_path(path).lower()
-    roots = [normalize_path(r) for r in ctx.config.library.roots if str(r).strip()]
+    roots = [normalize_path(r) for r in _configured_roots(ctx)]
     for root in sorted(roots, key=len, reverse=True):
         if key.startswith(root.lower().rstrip("/") + "/"):
             return root
@@ -408,6 +453,14 @@ class FxRenderParams(OutputParams, RegionParams):
     chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
     sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
     output: str = Field(min_length=1, description="The file to write; must not exist.")
+
+    @field_validator("sound")
+    @classmethod
+    def _strip_sound(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("sound must not be empty")
+        return s
 
 
 @command("fx_render", FxRenderParams, FxRenderResult)
@@ -510,9 +563,10 @@ def _expand(ctx: CommandContext, refs: list[str], recursive: bool) -> list[str]:
             )
             # Back to the plain form (no \\?\ prefix) for messages and results.
             found = (os.path.normpath(normalize_path(f)) for f in walker)
-            out += sorted(
-                (f for f in found if Path(f).suffix.lower() in AUDIO_EXTENSIONS), key=str.lower
-            )
+            exts = {e.lower() for e in AUDIO_EXTENSIONS} | {
+                e.lower() for e in ctx.config.library.extensions
+            }
+            out += sorted((f for f in found if Path(f).suffix.lower() in exts), key=str.lower)
         else:
             out.append(ref)
     if len(out) > MAX_APPLY_FILES:
@@ -538,13 +592,15 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
     if os.path.exists(os_dest) and not os.path.isdir(os_dest):
         raise CommandError("invalid_argument", f"Not a folder: {dest}")
     refs = _expand(ctx, p.sounds, p.recursive)
-    os.makedirs(os_dest, exist_ok=True)
-    taken = {n.lower() for n in os.listdir(os_dest)}
+    taken: set[str] | None = None
 
     files: list[RenderedFile] = []
     for i, ref in enumerate(refs, start=1):
         try:
             source, fid = _source_path(ctx, ref)
+            if taken is None:
+                os.makedirs(os_dest, exist_ok=True)
+                taken = {n.lower() for n in os.listdir(os_dest)}
             name = _unique_name(Path(source).stem + p.suffix + spec.extension, taken)
             target = os.path.join(dest, name)
             duration, rate = _render_to(
@@ -595,6 +651,15 @@ class VariationsParams(OutputParams):
     destination: str = Field(
         min_length=1, description="The folder to write the takes into (created if needed)."
     )
+
+    @field_validator("sound")
+    @classmethod
+    def _strip_sound(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("sound must not be empty")
+        return s
+
     chain: str | dict[str, Any] | None = Field(
         default=None,
         description="A chain file's path, or the chain itself, run over the sound first: the "
@@ -697,6 +762,15 @@ MAX_TRACE_POINTS = 20000
 class FxTraceParams(RegionParams):
     chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
     sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
+
+    @field_validator("sound")
+    @classmethod
+    def _strip_sound(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("sound must not be empty")
+        return s
+
     module: str = Field(
         min_length=1,
         description="The id of the dynamics module to trace (compressor, gate or de_esser), "

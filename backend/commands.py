@@ -492,6 +492,14 @@ class SimilarParams(BaseModel):
     k: int | None = _k_field("Default: the configured default_k.")
     detail: bool = Field(False, description="Return every stored field and the full tag set.")
 
+    @field_validator("reference")
+    @classmethod
+    def _strip_reference(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("reference must not be empty")
+        return s
+
 
 class SimilarResult(BaseModel):
     reference: str
@@ -522,6 +530,14 @@ def similar(ctx: CommandContext, p: SimilarParams) -> SimilarResult:
 
 class DetailParams(BaseModel):
     sound: str = Field(min_length=1, description="A file_id or an indexed file path.")
+
+    @field_validator("sound")
+    @classmethod
+    def _strip_sound(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("sound must not be empty")
+        return s
 
 
 class ChunkInfo(BaseModel):
@@ -1071,6 +1087,14 @@ class NoteParams(BaseModel):
     sound: str = Field(min_length=1, description="A file_id or an indexed file path.")
     note: str = Field(max_length=MAX_NOTE_CHARS, description="The note; empty clears it.")
 
+    @field_validator("sound")
+    @classmethod
+    def _strip_sound(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("sound must not be empty")
+        return s
+
 
 @command("note", NoteParams, UserDataResult, server=True, writes=True)
 def note(ctx: CommandContext, p: NoteParams) -> UserDataResult:
@@ -1457,9 +1481,11 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
                     total += os.path.getsize(to_os_path(src))
                     files.append(ExportedFile(file_id=fid, source=src, target=arc))
             os.replace(to_os_path(partial), to_os_path(dest))
-        except BaseException:
+        except BaseException as exc:
             with suppress(OSError):
                 os.remove(to_os_path(partial))
+            if isinstance(exc, OSError):
+                raise CommandError("failed", f"Export stopped, nothing was kept: {exc}") from exc
             raise
     else:
         if os.path.exists(to_os_path(dest)) and not os.path.isdir(to_os_path(dest)):

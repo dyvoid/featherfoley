@@ -142,3 +142,15 @@ def test_route_searches_the_chain_output(tmp_path: Path) -> None:
         json={"source_id": "nope", "chain": {}, "min_length_s": 0.5},
     )
     assert r.status_code == 404
+
+
+def test_silence_and_nan_audio_return_no_loop_candidates() -> None:
+    silent = np.zeros((1, SR * 4), dtype=np.float32)
+    res_silent = find_loop_candidates(silent, SR, min_length=SR)
+    assert res_silent.candidates == []
+    assert res_silent.reason is not None
+
+    nans = np.full((1, SR * 4), np.nan, dtype=np.float32)
+    res_nan = find_loop_candidates(nans, SR, min_length=SR)
+    assert res_nan.candidates == []
+    assert res_nan.reason is not None

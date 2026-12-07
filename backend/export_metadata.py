@@ -16,6 +16,7 @@ and originator as text tags. Every export path calls `transcode_file`, which cal
 
 from __future__ import annotations
 
+import math
 import re
 import struct
 import xml.etree.ElementTree as ET
@@ -202,7 +203,11 @@ def plan(link: SourceLink | None, upload: str | Path, out_rate: int | None) -> C
         return Carried(None, None, {}, link.loop)
     src_rate = source[0]
     keep_content = _keeps_full_length(link, source, (up_rate, up_frames))
-    shift = None if link.start_s is None else round(link.start_s * src_rate)
+    shift = (
+        round(link.start_s * src_rate)
+        if link.start_s is not None and math.isfinite(link.start_s) and link.start_s >= 0
+        else None
+    )
 
     bext_raw = chunks.get(b"bext")
     bext = _bext(bext_raw, keep_content, shift, rate / src_rate) if bext_raw else None
