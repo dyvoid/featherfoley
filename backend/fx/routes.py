@@ -68,9 +68,8 @@ from ..store import SfxStore
 from ..transcode import stored_as
 from . import ffmpeg_filter
 from .chain import ChainSpec, RenderError, Superseded, module_trace, render
-from .dsp import Audio, peak_of
-from .loop import bake as bake_loop
-from .loop import crossfade_part, layout_for, overview, room, seam_metrics, seam_view
+from .dsp import Audio, encode_audio
+from .loop import layout_for, loop_answer
 from .loop_spec import LoopSpec
 from .modules import describe_registry
 from .region import detect_silence
@@ -213,16 +212,6 @@ def _source_json(src: Source, probe: ProbeInfo | None = None, name: str = "") ->
         "sample_rate": src.sample_rate,
         "stored_as": stored_as(name, src.sample_rate, bit_depth, float_samples, probe is not None),
     }
-
-
-def encode_audio(audio: Audio, fmt: Literal["f32", "i16"]) -> tuple[bytes, float]:
-    """Planar body bytes and the i16 scale (1.0 for f32)."""
-    if fmt == "f32":
-        return np.ascontiguousarray(audio, dtype="<f4").tobytes(), 1.0
-    peak = peak_of(audio)
-    s = peak if peak > 0 else 1.0
-    ints = np.rint(audio.astype(np.float64) * (32767.0 / s)).astype("<i2")
-    return ints.tobytes(), s
 
 
 def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRouter:
@@ -537,55 +526,9 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except RenderError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
-        frames = int(result.audio.shape[1])
-        baked = bake_loop(result.audio, layout, body.spec.curve)
-        metrics = seam_metrics(baked, sr)
-        tail, head = seam_view(baked, sr)
-        block, mins, maxs = overview(crossfade_part(baked, layout))
-        parts = [
-            tail.astype("<f4").tobytes(),
-            head.astype("<f4").tobytes(),
-            np.ascontiguousarray(mins, dtype="<f4").tobytes(),
-            np.ascontiguousarray(maxs, dtype="<f4").tobytes(),
-        ]
-        audio_head: dict[str, Any] | None = None
-        if body.audio:
-            payload, s = encode_audio(baked, format)
-            parts.append(payload)
-            audio_head = {"format": format, "scale": s, "channels": int(baked.shape[0])}
-        head_json = json.dumps(
-            {
-                "frames": frames,
-                "sample_rate": sr,
-                "start": layout.start,
-                "end": layout.end,
-                "mode": layout.mode,
-                "fade": layout.fade,
-                "head_skip": layout.head_skip,
-                "length": layout.length,
-                "fade_at_head": layout.fade_at_head,
-                "fits": room(layout, body.spec, sr, frames),
-                "metrics": {
-                    "step_delta": metrics.step_delta,
-                    "slope_continuity": metrics.slope_continuity,
-                    "energy_match": metrics.energy_match,
-                    "seam_score": metrics.seam_score,
-                },
-                "seam": {"frames": len(tail)},
-                "overview": {
-                    "at": layout.crossfade_at,
-                    "frames": layout.fade,
-                    "block": block,
-                    "blocks": int(mins.shape[1]),
-                    "channels": int(mins.shape[0]),
-                },
-                "audio": audio_head,
-            },
-            separators=(",", ":"),
-            allow_nan=False,
-        ).encode("utf-8")
+        body_bytes = loop_answer(result.audio, sr, layout, body.spec, body.audio, format)
         return Response(
-            content=b"".join([len(head_json).to_bytes(4, "little"), head_json, *parts]),
+            content=body_bytes,
             media_type="application/octet-stream",
             headers={"Cache-Control": "no-store"},
         )

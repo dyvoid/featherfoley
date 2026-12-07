@@ -1,9 +1,8 @@
 """Signal processing for the Studio effects modules (ADR 0011).
 
-A port of the client chain (`web/src/editor/audio/dspChain.ts`, `clipper.ts`, `loopdsp.ts`),
-kept sample-compatible with it: tests compare against its recorded output
-(`tests/fixtures/fx/`). Audio is float32, shaped (channels, frames); functions return new
-arrays and never write into their input.
+First ported from the browser's chain, and kept sample-compatible with it: tests compare against
+its recorded output (`tests/fixtures/fx/`). Audio is float32, shaped (channels, frames);
+functions return new arrays and never write into their input.
 """
 
 from __future__ import annotations
@@ -31,6 +30,16 @@ def ms_to_samples(ms: float, sample_rate: int) -> int:
 
 def peak_of(x: Audio) -> float:
     return float(np.max(np.abs(x))) if x.size else 0.0
+
+
+def encode_audio(audio: Audio, fmt: Literal["f32", "i16"]) -> tuple[bytes, float]:
+    """Planar body bytes and the i16 scale (1.0 for f32)."""
+    if fmt == "f32":
+        return np.ascontiguousarray(audio, dtype="<f4").tobytes(), 1.0
+    peak = peak_of(audio)
+    s = peak if peak > 0 else 1.0
+    ints = np.rint(audio.astype(np.float64) * (32767.0 / s)).astype("<i2")
+    return ints.tobytes(), s
 
 
 # ----- Level -----

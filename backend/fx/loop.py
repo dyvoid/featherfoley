@@ -20,9 +20,10 @@ room falls back the same way.
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -30,6 +31,7 @@ import numpy.typing as npt
 from .dsp import (
     Audio,
     FadeCurve,
+    encode_audio,
     fade_in_gain,
     fade_out_gain,
     js_round,
@@ -243,3 +245,64 @@ def overview(part: Audio, blocks: int = OVERVIEW_BLOCKS) -> tuple[int, Audio, Au
     padded = np.pad(part, ((0, 0), (0, count * block - frames)), mode="edge")
     shaped = padded.reshape(part.shape[0], count, block)
     return block, shaped.min(axis=2), shaped.max(axis=2)
+
+
+def loop_answer(
+    audio: Audio,
+    sample_rate: int,
+    layout: LoopLayout,
+    spec: LoopSpec,
+    with_audio: bool,
+    fmt: Literal["f32", "i16"],
+) -> bytes:
+    """The body POST /api/fx/loop answers with (laid out in backend/fx/routes.py): the loop of
+    `audio` that `layout` describes, its seam view and metrics, the baked crossfade's overview,
+    and with `with_audio` the baked loop in `fmt`."""
+    frames = int(audio.shape[1])
+    baked = bake(audio, layout, spec.curve)
+    metrics = seam_metrics(baked, sample_rate)
+    tail, head = seam_view(baked, sample_rate)
+    block, mins, maxs = overview(crossfade_part(baked, layout))
+    parts = [
+        tail.astype("<f4").tobytes(),
+        head.astype("<f4").tobytes(),
+        np.ascontiguousarray(mins, dtype="<f4").tobytes(),
+        np.ascontiguousarray(maxs, dtype="<f4").tobytes(),
+    ]
+    audio_head: dict[str, Any] | None = None
+    if with_audio:
+        payload, scale = encode_audio(baked, fmt)
+        parts.append(payload)
+        audio_head = {"format": fmt, "scale": scale, "channels": int(baked.shape[0])}
+    described = json.dumps(
+        {
+            "frames": frames,
+            "sample_rate": sample_rate,
+            "start": layout.start,
+            "end": layout.end,
+            "mode": layout.mode,
+            "fade": layout.fade,
+            "head_skip": layout.head_skip,
+            "length": layout.length,
+            "fade_at_head": layout.fade_at_head,
+            "fits": room(layout, spec, sample_rate, frames),
+            "metrics": {
+                "step_delta": metrics.step_delta,
+                "slope_continuity": metrics.slope_continuity,
+                "energy_match": metrics.energy_match,
+                "seam_score": metrics.seam_score,
+            },
+            "seam": {"frames": len(tail)},
+            "overview": {
+                "at": layout.crossfade_at,
+                "frames": layout.fade,
+                "block": block,
+                "blocks": int(mins.shape[1]),
+                "channels": int(mins.shape[0]),
+            },
+            "audio": audio_head,
+        },
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return b"".join([len(described).to_bytes(4, "little"), described, *parts])
