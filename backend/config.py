@@ -183,6 +183,9 @@ class Config(BaseModel):
                 raise
 
     def reload_library_roots(self) -> list[str]:
+        """The library roots, read again from `settings.json` (the one place they are saved) so a
+        long-running process sees roots another process added or removed. Without a readable
+        file, the roots from `config.toml` stay."""
         sf = self.settings_file
         with _settings_lock:
             if sf.is_file():
@@ -261,12 +264,5 @@ def load_config(config_path: str | Path | None = None, *, required: bool = False
         cfg = Config()
         cfg.paths.data_dir = str(Path(cfg.paths.data_dir).resolve())
 
-    if cfg.settings_file.is_file():
-        try:
-            saved = json.loads(cfg.settings_file.read_text(encoding="utf-8"))
-            if isinstance(saved.get("roots"), list):
-                cfg.library.roots = [str(r) for r in saved["roots"] if str(r).strip()]
-        except Exception:
-            pass
-
+    cfg.reload_library_roots()
     return cfg
