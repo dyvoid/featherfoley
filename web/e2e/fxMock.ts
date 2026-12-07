@@ -11,6 +11,7 @@ import { createInterface } from "node:readline";
 import { DEFAULT_EQ_SPEC, eqStages, type EqSpec } from "../src/editor/audio/eq";
 import { compressorSettings, staticGainDb } from "../src/editor/chain/compressor";
 import { gateSettings, gateStaticGainDb } from "../src/editor/chain/gate";
+import { limiterSettings, limiterStaticGainDb } from "../src/editor/chain/limiter";
 import type { ChainModule } from "../src/editor/chain/model";
 
 // The real registry, kept current by tests/test_fx.py (uv run python -m featherfoley.fx.snapshot).
@@ -157,6 +158,7 @@ function renderModule(
     case "compressor":
     case "gate":
     case "de_esser":
+    case "limiter":
       // Not processed: the real modules are tested in tests/test_fx_filters.py; length kept.
       return chs.map((ch) => ch.slice());
     case "clipper": {
@@ -284,6 +286,9 @@ function mockTrace(
       gainDb[h] = staticGainDb(level, s.thresholdDb, s.ratio, s.kneeDb);
     } else if (m.type === "gate") {
       gainDb[h] = gateStaticGainDb(level, gateSettings(mod));
+    } else if (m.type === "limiter") {
+      const s = limiterSettings(mod);
+      gainDb[h] = limiterStaticGainDb(level, s.driveDb, s.ceilingDb);
     } else {
       gainDb[h] = level > -60 ? (-num(p, "max_reduction_db", 12) * num(p, "intensity_pct", 50)) / 100 : 0;
     }
@@ -516,7 +521,7 @@ export class FxMock {
         return true;
       }
       const target = (body.chain.modules ?? []).find((m) => m.id === body.chain.stop_after);
-      if (!target || target.enabled === false || !["compressor", "gate", "de_esser"].includes(target.type)) {
+      if (!target || target.enabled === false || !["compressor", "gate", "de_esser", "limiter"].includes(target.type)) {
         await json({ detail: "no trace" }, 422);
         return true;
       }

@@ -61,6 +61,7 @@ import { CompressorCard } from "./chain/cards/CompressorCard";
 import type { DynamicsLive } from "./chain/cards/DynamicsParts";
 import { DeEsserCard } from "./chain/cards/DeEsserCard";
 import { GateCard } from "./chain/cards/GateCard";
+import { LimiterCard } from "./chain/cards/LimiterCard";
 import type { DynamicsTrace } from "./chain/dynamics";
 import { outputScale, type OutputRange } from "./chain/outputScale";
 import { summarizeChain } from "./chain/describe";
@@ -181,6 +182,7 @@ const DYNAMICS: Readonly<Record<string, { waveRangeDb: number }>> = {
   compressor: { waveRangeDb: 24 },
   gate: { waveRangeDb: 80 },
   de_esser: { waveRangeDb: 48 },
+  limiter: { waveRangeDb: 24 },
 };
 const isDynamics = (type: string): boolean => Object.prototype.hasOwnProperty.call(DYNAMICS, type);
 
@@ -3980,6 +3982,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
     };
     if (m.type === "gate") {
       return <GateCard {...props} />;
+    }
+    if (m.type === "limiter") {
+      return <LimiterCard {...props} />;
     }
     return m.type === "de_esser" ? <DeEsserCard {...props} /> : <CompressorCard {...props} />;
   };

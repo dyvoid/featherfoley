@@ -9,6 +9,7 @@ import { autoMakeupDb, staticGainDb } from "../src/editor/chain/compressor";
 import { deessFrequencyOption, type DeEsserTables } from "../src/editor/chain/deesser";
 import { eqSpecFromParams } from "../src/editor/chain/eqParams";
 import { gateStaticGainDb } from "../src/editor/chain/gate";
+import { limiterStaticGainDb } from "../src/editor/chain/limiter";
 import { clipThreshold } from "../src/editor/liveParams";
 import type { FadeCurve } from "../src/editor/audio/loopdsp";
 
@@ -23,6 +24,7 @@ interface Fixture {
     range_db: number;
     gain_db: number;
   }[];
+  limiter_static_gain: { level_db: number; drive_db: number; ceiling_db: number; gain_db: number }[];
   deesser_tables: DeEsserTables;
   deesser_frequency: { frequency_hz: number; sample_rate: number; option: number; hz: number }[];
   clip_threshold: { peak: number; reduction_db: number; max_reduction_db: number; threshold: number | null }[];
@@ -57,6 +59,12 @@ test("the Gate's static curve matches the backend", () => {
   for (const c of fx.gate_static_gain) {
     const s = { thresholdDb: c.threshold_db, ratio: c.ratio, kneeDb: c.knee_db, rangeDb: c.range_db };
     near(gateStaticGainDb(c.level_db, s), c.gain_db, 1e-9, JSON.stringify(c));
+  }
+});
+
+test("the Limiter's static curve matches the backend", () => {
+  for (const c of fx.limiter_static_gain) {
+    near(limiterStaticGainDb(c.level_db, c.drive_db, c.ceiling_db), c.gain_db, 1e-9, JSON.stringify(c));
   }
 });
 

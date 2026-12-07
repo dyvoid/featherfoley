@@ -70,6 +70,8 @@ function summarizeSettings(m: ChainModule, def: ModuleDef | undefined): string {
     }
     case "gate":
       return `Gate: threshold ${num(m, "threshold_db").toFixed(1)} dB, ${num(m, "ratio").toFixed(1)}:1, range ${num(m, "range_db").toFixed(1)} dB`;
+    case "limiter":
+      return `Limiter: ceiling ${num(m, "ceiling_db").toFixed(1)} dB, drive ${signed(num(m, "drive_db"))} dB`;
     case "de_esser": {
       return `De-esser: above ${Math.round(num(m, "frequency_hz"))} Hz, intensity ${num(m, "intensity_pct").toFixed(0)}%, at most ${num(m, "max_reduction_db").toFixed(1)} dB`;
     }

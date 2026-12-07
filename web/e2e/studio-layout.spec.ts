@@ -54,8 +54,8 @@ test.describe("Studio layout on short windows", () => {
 // card body scrolls when the window leaves the panel its basis. The chain's scrollbar is always
 // there, so this holds whether or not the cards overflow sideways.
 test.describe("module cards at the panel's full height", () => {
-  const MODS = ["Gain", "Normalize", "Clipper", "Fades", "Reverse", "Utility", "EQ", "Pitch", "Compressor", "De-esser", "Gate"];
-  const DYNAMICS = ["Compressor", "De-esser", "Gate"];
+  const MODS = ["Gain", "Normalize", "Clipper", "Fades", "Reverse", "Utility", "EQ", "Pitch", "Compressor", "De-esser", "Gate", "Limiter"];
+  const DYNAMICS = ["Compressor", "De-esser", "Gate", "Limiter"];
 
   const bodyOverflow = (app: Page, mod: string) =>
     moduleCard(app, mod)

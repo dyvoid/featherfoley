@@ -7,6 +7,7 @@
 import {
   ArrowUpToLine,
   Blocks,
+  BrickWall,
   ChevronsDownUp,
   DoorClosed,
   Music,
@@ -34,6 +35,7 @@ const ICONS: Record<string, LucideIcon> = {
   compressor: ChevronsDownUp,
   gate: DoorClosed,
   de_esser: Wind,
+  limiter: BrickWall,
 };
 
 export function moduleIcon(type: string): LucideIcon {

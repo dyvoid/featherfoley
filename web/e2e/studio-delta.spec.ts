@@ -106,7 +106,7 @@ test.describe("Studio delta", () => {
     const box = await deltaToggle(app).boundingBox();
     await addModule(app, "Compressor");
     expect((await deltaToggle(app).boundingBox())?.x).toBeCloseTo(box?.x ?? 0, 0);
-    for (const label of ["EQ", "Gate", "De-esser"]) {
+    for (const label of ["EQ", "Gate", "De-esser", "Limiter"]) {
       await addModule(app, label);
       await expect(deltaToggle(app)).toBeEnabled();
     }

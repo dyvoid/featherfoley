@@ -1041,6 +1041,73 @@ test.describe("Compressor card", () => {
   });
 });
 
+test.describe("Limiter card", () => {
+  test.use({ apiOptions: { audioPauses: true } });
+
+  test("P13 the curve follows the knobs at once; the reduction comes with the render", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Limiter");
+    const card = moduleCard(app, "Limiter");
+    const knob = (name: string) => card.getByRole("button", { name: `${name} value, type to set` });
+    for (const name of ["Drive", "Ceiling", "Attack", "Release"]) {
+      await expect(knob(name)).toBeVisible();
+    }
+    await expect(card.getByRole("slider", { name: "Mix" })).toBeVisible();
+    const meter = card.getByRole("meter", { name: "Gain reduction" });
+    // The test tone peaks well under the default -1 dB ceiling: nothing to limit.
+    await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
+    // Hold every render: the curve must not wait for one, the measured reduction does.
+    const release = await holdRenders(app);
+    const curve = card.locator(".sfx-dyn-curve polyline");
+    const curveBefore = await curve.getAttribute("points");
+    await setKnob(app, "Limiter", "Ceiling", "-18");
+    await expect(curve).not.toHaveAttribute("points", curveBefore ?? "");
+    await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
+    release();
+    await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeGreaterThan(3);
+    // Drive pushes more of it into the ceiling; the drive itself is no reduction.
+    const before = Number(await meter.getAttribute("aria-valuenow"));
+    await setKnob(app, "Limiter", "Drive", "6");
+    await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeCloseTo(before + 6, 0);
+    await setKnob(app, "Limiter", "Ceiling", "0");
+    await setKnob(app, "Limiter", "Drive", "0");
+    await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
+  });
+
+  test("P13 behind another module and not selected, the card does not guess its input", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Gain");
+    await addModule(app, "Limiter");
+    const card = moduleCard(app, "Limiter");
+    const meter = card.getByRole("meter", { name: "Gain reduction" });
+    await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
+    await moduleRow(app, "Gain").getByRole("button", { name: "Gain", exact: true }).click();
+    await expect(card.getByText("Select this module to measure its input.")).toBeVisible();
+    await expect(meter).toHaveCount(0);
+    await moduleRow(app, "Limiter").getByRole("button", { name: "Limiter", exact: true }).click();
+    await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
+  });
+
+  test("P14 a viewed Limiter draws its gain reduction over the waveform", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Limiter");
+    const wave = studioShell(app).locator("canvas.sfx-editor-wave-canvas").first();
+    await expect(wave).toHaveAttribute("data-reduction", "true");
+    await moduleRow(app, "Limiter").getByRole("switch", { name: "Limiter on" }).click();
+    await expect(wave).not.toHaveAttribute("data-reduction", "true");
+  });
+
+  test("P19 its Presets set every knob", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Limiter");
+    const card = moduleCard(app, "Limiter");
+    await card.getByRole("button", { name: /^Presets/ }).click();
+    await card.getByRole("menuitem", { name: "Loudest" }).click();
+    await expect(card.getByRole("button", { name: "Drive value, type to set" })).toContainText("12.0");
+    await expect(card.getByRole("button", { name: /^Presets/ })).toContainText("Loudest");
+  });
+});
+
 test("P15 a category with no modules drops out of the picker", async ({ app }) => {
   // The real registry without its Cleanup modules (routes added later take precedence).
   const registry = JSON.parse(readFileSync(new URL("./fxModules.json", import.meta.url), "utf-8")) as {
