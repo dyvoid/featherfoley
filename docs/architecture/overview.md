@@ -86,7 +86,7 @@ featherfoley/
     fx/               Studio effects chain: modules (numpy and ffmpeg-filter), chain render + stage cache, /api/fx routes
     eval/             Evaluation runner and metrics
   web/                React + TypeScript + Vite + dyvoided.2 design system frontend
-  .github/workflows/  GitHub Actions CI (backend + web checks on main & PRs)
+  .github/workflows/  GitHub Actions CI (backend + web checks on main, develop & PRs)
   start.bat           Windows one-step install, build, and launch script
   start.sh            Shell one-step install, build, and launch script
   eval/               queries.example.yaml and eval/runs/ outputs
