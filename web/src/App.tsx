@@ -661,6 +661,7 @@ export const App: React.FC = () => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchBoxWrapRef = useRef<HTMLDivElement | null>(null);
+  const historyButtonRef = useRef<HTMLButtonElement | null>(null);
   const matchFileInputRef = useRef<HTMLInputElement | null>(null);
   const resultsListRef = useRef<HTMLDivElement | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
@@ -1367,6 +1368,10 @@ export const App: React.FC = () => {
       if (e.key === "Escape") {
         // Not inside an input (handled above); an open dropdown or history menu owns Escape.
         if (showHistory) {
+          // Focus on a menu item would be lost with the menu: back to the menu's button.
+          if (targetEl?.closest(".sfx-history-menu")) {
+            historyButtonRef.current?.focus();
+          }
           setShowHistory(false);
         } else if (!document.querySelector(".ds-select-pop")) {
           setDetailOpen(false);
@@ -2152,6 +2157,7 @@ export const App: React.FC = () => {
                           }
                           setShowHistory((prev) => !prev);
                         }}
+                        ref={historyButtonRef}
                         className="sfx-icon-btn"
                         aria-label="Recent searches"
                         title="Recent searches"
@@ -2163,7 +2169,7 @@ export const App: React.FC = () => {
 
                   {showHistory && history.length > 0 && (
                     <div
-                      className="ds-menu"
+                      className="ds-menu sfx-history-menu"
                       style={{
                         position: "absolute",
                         left: 0,

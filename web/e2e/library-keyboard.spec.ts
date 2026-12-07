@@ -191,6 +191,43 @@ test.describe("results navigation and actions", () => {
   });
 });
 
+test.describe("L23 recent searches menu", () => {
+  const menu = (page: Page) => page.locator(".ds-menu", { hasText: "Recent searches" });
+  const historyButton = (page: Page) => page.getByRole("button", { name: "Recent searches" });
+
+  async function openHistory(page: Page): Promise<void> {
+    await searchBox(page).fill("door");
+    await searchBox(page).press("Enter");
+    await searchBox(page).press("Escape");
+    await expect(menu(page)).toHaveCount(0);
+    await historyButton(page).click();
+    await expect(menu(page)).toBeVisible();
+  }
+
+  test("Escape closes only the menu; the inspector stays open", async ({ app }) => {
+    await openHistory(app);
+    await expect(inspector(app)).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(menu(app)).toHaveCount(0);
+    await expect(inspector(app)).toBeVisible();
+  });
+
+  test("Escape from a menu item returns focus to the menu's button", async ({ app }) => {
+    await openHistory(app);
+    await app.keyboard.press("Tab");
+    await expect(menu(app).getByRole("button", { name: "door" })).toBeFocused();
+    await app.keyboard.press("Escape");
+    await expect(menu(app)).toHaveCount(0);
+    await expect(historyButton(app)).toBeFocused();
+  });
+
+  test("a click outside the search box closes the menu", async ({ app }) => {
+    await openHistory(app);
+    await statusbar(app).click();
+    await expect(menu(app)).toHaveCount(0);
+  });
+});
+
 test.describe("focus handling around mouse and Tab", () => {
   for (const name of ["Play", "Reveal file in Explorer", "Find similar sounds", "Add to favorites"]) {
     test(`L9 after a mouse click on the row's "${name}" button, arrows/Enter/Space act on the library`, async ({
