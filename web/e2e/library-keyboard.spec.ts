@@ -65,11 +65,14 @@ test.describe("results navigation and actions", () => {
 
   test("L1 ArrowDown past the loaded rows loads more results", async ({ app, api }) => {
     expect(await app.locator(".sfx-row").count()).toBe(50);
-    for (let i = 0; i < 52; i++) await app.keyboard.press("ArrowDown");
+    // Stop on the last loaded row: the next page loads from a scroll sentinel, and extra
+    // presses while it is in flight are clamped, so their count would be a race.
+    for (let i = 0; i < 49; i++) await app.keyboard.press("ArrowDown");
+    expect(await selectedIndex(app)).toBe(49);
     await expect.poll(() => app.locator(".sfx-row").count()).toBeGreaterThan(50);
     expect(api.callsTo("POST /api/search").length).toBeGreaterThan(1);
     await app.keyboard.press("ArrowDown");
-    expect(await selectedIndex(app)).toBe(53);
+    expect(await selectedIndex(app)).toBe(50);
   });
 
   test.describe("short list", () => {

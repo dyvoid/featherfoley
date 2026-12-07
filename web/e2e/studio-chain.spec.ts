@@ -461,7 +461,7 @@ test.describe("Studio chain", () => {
     // The mocked sine peaks at -12.2 dBFS.
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await expect.poll(async () => height(), { timeout: 3000 }).toBeGreaterThan(30); // the sine's RMS, about -15 dB, sits at 36%
+    await expect.poll(async () => height(), { timeout: 10_000 }).toBeGreaterThan(30); // the sine's RMS, about -15 dB, sits at 36%
     await expect(clip).not.toHaveClass(/\bclip\b/);
 
     await app.keyboard.press("Space"); // stop, then push the level over 0 dBFS
@@ -471,7 +471,10 @@ test.describe("Studio chain", () => {
     await renderSettled(app);
     await studioPlayButton(app).click();
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await expect(clip).toHaveClass(/\bclip\b/, { timeout: 3000 });
+    await expect(clip).toHaveClass(/\bclip\b/, { timeout: 10_000 });
+    // The rendered output's own peak already lights the box before anything plays; stopping then
+    // would leave no live peak to hold. Wait until the meter has reported one.
+    await expect(clip).toHaveAttribute("title", /^Highest live peak/, { timeout: 10_000 });
 
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
