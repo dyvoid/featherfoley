@@ -113,6 +113,16 @@ def _keeps_full_length(link: SourceLink, source: tuple[int, int], output: tuple[
     return abs(src_frames / src_rate - out_frames / out_rate) <= tolerance
 
 
+def keeps_full_length(link: SourceLink | None, upload: str | Path) -> bool:
+    """The upload is the whole source, unchanged in length (any source format): what decides
+    whether source-describing data, content fields and user data, may carry over."""
+    if link is None or link.path is None:
+        return False
+    source = _source_rate_and_frames(link.path)
+    output = _source_rate_and_frames(str(upload))
+    return source is not None and output is not None and _keeps_full_length(link, source, output)
+
+
 def _bext(raw: bytes, keep_content: bool, shift: int | None, ratio: float) -> bytes:
     buf = bytearray(raw.ljust(_BEXT_FIXED, b"\x00"))
     if not keep_content:

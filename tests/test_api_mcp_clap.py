@@ -199,9 +199,9 @@ def test_fastapi_endpoints_range_and_transcode(tmp_path: Path) -> None:
     assert saved_payload["saved"] is True
     saved_hit = saved_payload["hit"]
     assert saved_hit["filename"] == "laser_zap_01.loop.wav"
-    assert saved_hit["favorite"] is True
-    assert "loop" in saved_hit["user_tags"]
-    assert "laser" in saved_hit["user_tags"]
+    # A re-lengthened save is a different sound: no favorite or user tags, only "loop".
+    assert saved_hit["favorite"] is False
+    assert saved_hit["user_tags"] == ["loop"]
     assert (lib_root / "SciFi" / "laser_zap_01.loop.wav").is_file()
 
     # Second save with same suffix auto-increments (_2) instead of colliding
@@ -392,9 +392,9 @@ def test_save_edited_ignores_orphan_target_user_data(tmp_path: Path) -> None:
     assert client.put(f"/api/files/{oid}/user", json=stale).status_code == 200
     (wav.parent / "other.wav").unlink()
     hit = _post_edit(client, wid, tmp_path, name="other").json()["hit"]
-    assert hit["note"] == "srcnote"
+    assert hit["note"] == ""
     assert hit["favorite"] is False
-    assert hit["user_tags"] == ["src", "loop"]
+    assert hit["user_tags"] == ["loop"]
 
 
 def test_save_edited_long_name_is_bounded(tmp_path: Path) -> None:
@@ -454,15 +454,15 @@ def test_library_save_without_library_source(tmp_path: Path) -> None:
     assert r.json()["hit"]["filename"] == "fresh_2.wav"
     r = _post_library_save(client, tmp_path, folder=folder, name="fresh", overwrite="true")
     assert r.json()["hit"]["filename"] == "fresh.wav"
-    # A loop gets the "loop" tag; a library source lends its user data.
+    # A loop gets the "loop" tag but not the source's user data.
     body = {"favorite": True, "user_tags": ["src"], "note": "n"}
     assert client.put(f"/api/files/{wid}/user", json=body).status_code == 200
     r = _post_library_save(
         client, tmp_path, folder=folder, name="zl", source_file_id=wid, loop="true"
     )
     hit = r.json()["hit"]
-    assert hit["favorite"] is True
-    assert hit["user_tags"] == ["src", "loop"]
+    assert hit["favorite"] is False
+    assert hit["user_tags"] == ["loop"]
     assert _post_library_save(client, tmp_path, folder=folder, name="  ").status_code == 400
     outside = tmp_path / "outside"
     outside.mkdir()

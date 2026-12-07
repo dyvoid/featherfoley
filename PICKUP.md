@@ -35,8 +35,6 @@ v1, in this order:
   parts ([ADR 0016](docs/adr/0016-ffmpeg-filter-modules.md) item 7). It sets the ceiling, so the
   Clipper's overshoot of its threshold gets no separate fix.
 - Clipper card live preview, like the other cards.
-- Exports: user tags, favorite and note follow the content-field rule (kept only when the length
-  is unchanged); check the code does this.
 
 After v1:
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32

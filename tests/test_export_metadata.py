@@ -259,6 +259,34 @@ def test_full_length_save_keeps_the_description_searchable(tmp_path: Path) -> No
     assert "frogs" in hit["search_text"]
 
 
+def _save_with_user_data(tmp_path: Path, seconds: float, start: str | None) -> dict:
+    client, fid = _client(tmp_path)
+    body = {"favorite": True, "user_tags": ["frogs"], "note": "keeper"}
+    assert client.put(f"/api/files/{fid}/user", json=body).status_code == 200
+    up = _upload(tmp_path / "up.wav", seconds)
+    params = {"folder": str(tmp_path / "sfx" / "Swamp"), "name": "out", "source_file_id": fid}
+    if start is not None:
+        params["source_start_s"] = start
+    with up.open("rb") as f:
+        r = client.post(
+            "/api/library/save", params=params, files={"file": ("x.wav", f, "audio/wav")}
+        )
+    assert r.status_code == 200, r.text
+    return r.json()["hit"]
+
+
+def test_full_length_save_keeps_user_data(tmp_path: Path) -> None:
+    hit = _save_with_user_data(tmp_path, 2.0, "0")
+    assert (hit["favorite"], hit["user_tags"], hit["note"]) == (True, ["frogs"], "keeper")
+
+
+def test_trimmed_save_drops_user_data(tmp_path: Path) -> None:
+    hit = _save_with_user_data(tmp_path, 1.0, "0")
+    assert (hit["favorite"], hit["user_tags"], hit["note"]) == (False, [], "")
+    hit = _save_with_user_data(tmp_path / "b", 2.0, "0.5")
+    assert (hit["favorite"], hit["user_tags"], hit["note"]) == (False, [], "")
+
+
 def test_loop_from_outside_the_library_gets_loop_points(tmp_path: Path) -> None:
     client, _ = _client(tmp_path)
     up = _upload(tmp_path / "up.wav", 1.0)

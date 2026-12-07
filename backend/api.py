@@ -31,7 +31,7 @@ from .commands import COMMANDS, HTTP_STATUS, CommandContext, CommandError, run_c
 from .config import Config, load_config
 from .decode import decode_audio_pcm
 from .embed_common import EmbedderProtocol
-from .export_metadata import Marker, SourceLink
+from .export_metadata import Marker, SourceLink, keeps_full_length
 from .features import compute_waveform_peaks
 from .ffmpeg import AUTO, resolve_ffmpeg
 from .fx.routes import FX_HEADERS, build_fx_router
@@ -1127,12 +1127,15 @@ def create_app(
         target_fid = compute_file_id(target_norm)
         u_map = st.get_user_data_map([fid for fid in (source_fid, target_fid) if fid])
         target_existed = False
+        carry_user_data = False
         os_target = to_os_path(target_norm)
         tmp_tag = f"{os.getpid()}_{threading.get_ident()}"
         os_tmp = f"{os_target}.{tmp_tag}.tmp"
         os_tmp_out = f"{os_target}.{tmp_tag}.out.tmp"
         try:
             await _receive_wav(file, os_tmp, _MAX_UPLOAD_BYTES)
+            # A trimmed or looped export is a different sound: it keeps no user data (ADR 0032).
+            carry_user_data = copy_user_data and keeps_full_length(source, os_tmp)
             await run_in_threadpool(
                 transcode_file,
                 os_tmp,
@@ -1182,8 +1185,10 @@ def create_app(
         existing = st.get_user_data_map([f_rec.file_id]).get(
             f_rec.file_id, UserDataRecord(file_id=f_rec.file_id)
         )
-        base_u = existing
-        if copy_user_data and source_fid is not None:
+        # A target that was not there before has no user data of its own: a record left under
+        # its id by an earlier file is stale.
+        base_u = existing if target_existed else UserDataRecord(file_id=f_rec.file_id)
+        if carry_user_data and source_fid is not None:
             base_u = u_map.get(source_fid, UserDataRecord(file_id=source_fid))
             if overwrite and target_existed and target_fid != source_fid and target_fid in u_map:
                 base_u = u_map[target_fid]
