@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { FolderEntry } from "../types";
+import { folderKey, folderPath } from "../folderPath";
 
 interface FolderNode {
   path: string;
@@ -20,8 +21,8 @@ interface FolderTreeProps {
   mode?: "filter" | "pick";
 }
 
-const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
-const normKey = (p: string) => norm(p).toLowerCase();
+const norm = folderPath;
+const normKey = folderKey;
 
 function ensureNode(
   byPath: Map<string, FolderNode>,

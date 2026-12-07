@@ -45,6 +45,7 @@ import { DetailPanel } from "./components/DetailPanel";
 import { useHostAccess } from "./hostAccess";
 import { DsSelect } from "./components/DsSelect";
 import { FolderTree } from "./components/FolderTree";
+import { folderPath, isInFolder } from "./folderPath";
 import { LibraryModal } from "./components/LibraryModal";
 import { useModelWait } from "./useModelWait";
 import { EmptyState } from "./components/EmptyState";
@@ -142,8 +143,8 @@ function FilterCheck({ label, checked, onChange }: FilterCheckProps) {
 }
 
 function formatQuietFolder(folder: string, root: string): string {
-  const normFolder = folder.replace(/\\/g, "/").replace(/\/+$/, "");
-  const normRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");
+  const normFolder = folderPath(folder);
+  const normRoot = folderPath(root);
   if (
     normRoot &&
     normFolder.toLowerCase().startsWith(normRoot.toLowerCase())
@@ -1477,11 +1478,7 @@ export const App: React.FC = () => {
       setIndexing(res.indexing);
       prevOkFilesRef.current = res.stats.ok_files;
 
-      const normRemoved = path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-      const underRemoved = (p: string) => {
-        const n = p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-        return n === normRemoved || n.startsWith(normRemoved + "/");
-      };
+      const underRemoved = (p: string) => isInFolder(p, path);
 
       const prunedFolders = filters.folders.filter((fd) => !underRemoved(fd));
       const nextFilters =
@@ -1621,7 +1618,7 @@ export const App: React.FC = () => {
 
   const toggleFolderFilter = useCallback(
     (path: string) => {
-      const normPath = path.replace(/\\/g, "/").replace(/\/+$/, "");
+      const normPath = folderPath(path);
       const sel = new Set(filters.folders);
       if (sel.has(normPath)) {
         sel.delete(normPath);
