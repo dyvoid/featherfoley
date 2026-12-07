@@ -66,7 +66,8 @@ untouched. It is a tool, not a step every handoff has to go through.
   branch, so the Python environment and node_modules are installed once and reused; it builds the
   web UI and serves it on port 8800 with a copy of the library index, so edits made while testing
   never reach the real library. Run it as a background process and give the user
-  `http://127.0.0.1:8800`.
+  `http://127.0.0.1:8800`. Afterwards `--stop` ends the server (found by its port, and only if it
+  runs from the test folder) and `--remove` also deletes the worktree.
 - **Checking it yourself:** drive the served branch in a browser only where the change needs it
   (an interaction or keyboard behavior the checks can't cover), and keep it to what that change
   touches. Not for a basic fix.

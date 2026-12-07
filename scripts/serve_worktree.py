@@ -1,12 +1,16 @@
 """Serve a branch as a test build next to the running app, without touching the checkout.
 
     uv run --no-project python scripts/serve_worktree.py <branch> [--port 8800] [--refresh]
+    uv run --no-project python scripts/serve_worktree.py --stop [--port 8800]
     uv run --no-project python scripts/serve_worktree.py --remove
 
 Uses one git worktree beside the checkout (in `featherfoley-test/`, a sibling of the checkout
 folder), created on first use and moved to <branch> on every later run, so its Python environment
 and node_modules are installed once and reused. It syncs the Python environment, builds the web
-UI, then serves it in the foreground on --port. Stop it with Ctrl-C (or by killing the process tree it was started as).
+UI, then serves it in the foreground on --port. Stop it with Ctrl-C, or from anywhere with --stop:
+that finds the process listening on --port (nothing is written to disk to track it), refuses
+unless the process runs from `featherfoley-test/`, and kills its process tree. --remove stops the
+server on --port first, then deletes the worktree.
 
 The checkout's own config, running app and library data are only read. The test build gets a
 generated config (`featherfoley-test/config.toml`: a copy of the checkout's config.toml with its
@@ -56,6 +60,55 @@ def _port_in_use(port: int) -> bool:
     with socket.socket() as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _listener_pid(port: int) -> int | None:
+    """PID of the process listening on `port` on localhost, found live (no state files)."""
+    if sys.platform == "win32":
+        out = subprocess.run(
+            ["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True
+        ).stdout
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[3] == "LISTENING" and parts[1].endswith(f":{port}"):
+                return int(parts[4])
+        return None
+    out = subprocess.run(
+        ["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"], capture_output=True, text=True
+    ).stdout.split()
+    return int(out[0]) if out else None
+
+
+def _process_path(pid: int) -> str:
+    if sys.platform == "win32":
+        cmd = ["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {pid}).Path"]
+    else:
+        cmd = ["readlink", f"/proc/{pid}/exe"]
+    return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+
+
+def _norm(path: str | Path) -> str:
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def _stop_server(port: int, test_dir: Path) -> None:
+    """Kill the test server on `port`, but only if it runs from the test folder."""
+    pid = _listener_pid(port)
+    if pid is None:
+        print(f"[test-link] Nothing is listening on port {port}.")
+        return
+    exe = _process_path(pid)
+    if not exe or not _norm(exe).startswith(_norm(test_dir) + os.sep):
+        sys.exit(
+            f"Port {port} is held by PID {pid} ({exe or 'unknown'}), not a test server. Left alone."
+        )
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], check=True)
+    else:
+        import signal
+
+        os.kill(pid, signal.SIGTERM)
+    print(f"[test-link] Stopped the server on port {port} (PID {pid}).")
 
 
 def _set_keys(text: str, section: str, values: dict[str, str]) -> str:
@@ -122,18 +175,25 @@ def main() -> None:
     ap.add_argument("branch", nargs="?", help="Branch to serve (local, or fetched from origin).")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--refresh", action="store_true", help="Recopy the library index.")
+    ap.add_argument("--stop", action="store_true", help="Stop the test server on --port.")
     ap.add_argument(
-        "--remove", action="store_true", help="Delete the test worktree (drops its caches)."
+        "--remove",
+        action="store_true",
+        help="Stop the test server on --port, then delete the test worktree (drops its caches).",
     )
     args = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
 
-    if not args.branch and not args.remove:
+    if not args.branch and not (args.remove or args.stop):
         ap.error("a branch is required")
     root = _checkout_root()
     test_dir = root.parent / "featherfoley-test"
     worktree = test_dir / "wt"
 
+    if args.stop or args.remove:
+        _stop_server(args.port, test_dir)
+    if args.stop:
+        return
     if args.remove:
         if worktree.exists():
             _git(["worktree", "remove", "--force", str(worktree)], root)
