@@ -70,8 +70,12 @@ Never claim a runtime, audio or visual result you did not observe; say what you 
   `ds-segmented`, `DsKnob`). One audio stream plays at a time.
 - Accents by category, never per element: `--primary` user intent, `--accent-2` live audio signal,
   `--accent-1` processing, `--accent-3` machine-proposed, `--success/--danger/--warning` status only.
-- Verify with `npm run build`; for keyboard, focus or dialog changes also `npm run test:e2e` and
-  `typecheck:e2e`. Browser checks reuse `web/e2e/fixtures.ts` (typed mock of every `/api/*` route).
+- Verify with `npm run build`; for keyboard, focus or dialog changes also `typecheck:e2e` and the
+  e2e specs for the area you touched plus `smoke.spec.ts` (`npx playwright test <files>`). CI runs
+  the full e2e suite on every push, so run it locally (`npm run test:e2e`) only when you change
+  shared code: `web/e2e/fixtures.ts`, the app shell or keyboard routing. A new keyboard rule still
+  needs a Keyboard Contract row and a test. Browser checks reuse `web/e2e/fixtures.ts` (typed mock
+  of every `/api/*` route).
 
 ## Handing off
 When the user wants to try a branch, or only using it can judge it, serve it as a test link
