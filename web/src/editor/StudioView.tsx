@@ -1936,6 +1936,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [draggedCut, setDraggedCut] = useState<{ id: number; at: number; from: number | null } | null>(
     null
   );
+  const dragIdRef = useRef<number | null>(null);
+  dragIdRef.current = draggedCut?.id ?? null;
   const splitRequests = useMemo(
     () =>
       coalescer(
@@ -1949,6 +1951,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
           // The edit changed meanwhile: its positions point into other audio.
           if (res.frames === q.len && (processedChainRef.current ?? DRY_CHAIN) === q.chain) {
             setSplitResult(res);
+            // A cut by hand that snapped onto another one's frame was dropped by the backend:
+            // forget it too, or removing the other would bring it back.
+            const kept = new Set(res.cuts.flatMap((c) => (c.state === "manual" ? [c.id] : [])));
+            setManualCuts((prev) =>
+              prev === q.req.manualCuts && prev.some((m) => !kept.has(m.id) && m.id !== dragIdRef.current)
+                ? prev.filter((m) => kept.has(m.id) || m.id === dragIdRef.current)
+                : prev
+            );
           }
         },
         (err: unknown) => {
@@ -1959,10 +1969,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
       ),
     [reportError]
   );
+  // Joins, hand-placed cuts and left-out pieces belong to the sound they were made on: cleared
+  // while rendering, so no request ever pairs them with a new sound.
+  const [splitBasis, setSplitBasis] = useState(processedChannels);
+  if (splitBasis !== processedChannels) {
+    setSplitBasis(processedChannels);
+    setJoinedCuts(new Set());
+    setManualCuts([]);
+    setLeftOutAt(new Set());
+    setSplitResult(EMPTY_SPLIT);
+    setDraggedCut(null);
+  }
   // Every change asks the backend again; while a request runs, only the latest waits.
   useEffect(() => {
     if (!onSplitPage || !processedChannels || !splitSpec) {
       splitRequests.cancel();
+      setDraggedCut(null);
       return;
     }
     splitRequests.request({
@@ -1986,13 +2008,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
     stemBase,
     splitRequests,
   ]);
-  // Joins and hand-placed cuts belong to the sound they were made on.
-  useEffect(() => {
-    setJoinedCuts(new Set());
-    setManualCuts([]);
-    setLeftOutAt(new Set());
-    setSplitResult(EMPTY_SPLIT);
-  }, [processedChannels]);
   const splitPlan = splitResult;
   const splitIncluded = splitResult.included;
   const splitStems = splitResult.names;
@@ -2161,7 +2176,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const splitOverlay = useMemo(() => {
     let cuts = splitPlan.cuts;
     const d = draggedCut;
-    if (d) {
+    if (d && manualCuts.some((m) => m.id === d.id)) {
       // The dragged line is drawn where the pointer has it; an automatic cut it came from
       // shows as joined.
       cuts = cuts
@@ -2176,7 +2191,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       activeSegment: splitActive,
       included: splitIncluded,
     };
-  }, [splitPlan, draggedCut, splitActive, splitIncluded]);
+  }, [splitPlan, draggedCut, manualCuts, splitActive, splitIncluded]);
 
   // ----- Output: each page saves and downloads its own result -----
   const selectedTakes = useMemo(

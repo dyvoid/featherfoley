@@ -186,6 +186,10 @@ def encode_audio(audio: Audio, fmt: Literal["f32", "i16"]) -> tuple[bytes, float
 def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRouter:
     router = APIRouter(prefix="/api/fx")
     ffmpeg_filter.configure(cfg.paths.ffmpeg)
+    # (source id, chain) -> the level envelope of the chain's output, newest last; a
+    # source's entries go with it.
+    envelopes: OrderedDict[tuple[str, str], tuple[LevelEnvelope, Audio]] = OrderedDict()
+    envelopes_lock = threading.Lock()
 
     @router.get("/modules")
     def fx_modules() -> dict[str, Any]:
@@ -270,6 +274,9 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
 
     @router.delete("/sources/{source_id}")
     def fx_source_delete(source_id: str) -> dict[str, bool]:
+        with envelopes_lock:
+            for key in [k for k in envelopes if k[0] == source_id]:
+                del envelopes[key]
         return {"removed": fx_store.remove_source(source_id)}
 
     @router.post("/sources/{source_id}/silence")
@@ -383,10 +390,6 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             media_type="application/octet-stream",
             headers={"Cache-Control": "no-store"},
         )
-
-    # (source id, chain) -> the level envelope of the chain's output, newest last.
-    envelopes: OrderedDict[tuple[str, str], tuple[LevelEnvelope, Audio]] = OrderedDict()
-    envelopes_lock = threading.Lock()
 
     def split_input(src: Source, chain: ChainSpec) -> tuple[LevelEnvelope, Audio]:
         key = (src.id, chain.model_dump_json())

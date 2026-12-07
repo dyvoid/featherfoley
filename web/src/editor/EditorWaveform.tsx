@@ -417,7 +417,7 @@ export const EditorWaveform = React.forwardRef<
       peakCache: PeakCache | null;
       dragging: "start" | "end" | null;
       /** A cut line held down (Split page); `moved` once it is dragged, not clicked. */
-      cutDrag: { cut: SplitCut; downX: number; moved: boolean } | null;
+      cutDrag: { cut: SplitCut; downX: number; moved: boolean; at?: number } | null;
       panning: boolean;
       lastX: number;
       downX: number;
@@ -1210,6 +1210,7 @@ export const EditorWaveform = React.forwardRef<
           if (cd.moved) {
             cv.style.cursor = "ew-resize";
             const at = Math.max(1, Math.min(st.length - 1, Math.round(s)));
+            cd.at = at;
             callbacksRef.current.onCutMove?.(cd.cut, at, false);
           }
           render();
@@ -1252,6 +1253,16 @@ export const EditorWaveform = React.forwardRef<
         st.dragging = null;
         st.panning = false;
         st.cutDrag = null;
+      };
+
+      /** A cancelled drag (e.g. the pointer was taken away) ends a moved cut where it was. */
+      const onPointerCancel = () => {
+        const cd = st.cutDrag;
+        if (cd?.moved && cd.at !== undefined) {
+          callbacksRef.current.onCutMove?.(cd.cut, cd.at, true);
+        }
+        endDrag();
+        render();
       };
 
       const onPointerUp = (e: PointerEvent) => {
@@ -1325,7 +1336,7 @@ export const EditorWaveform = React.forwardRef<
       cv.addEventListener("pointerdown", onPointerDown);
       cv.addEventListener("pointermove", onPointerMove);
       cv.addEventListener("pointerup", onPointerUp);
-      cv.addEventListener("pointercancel", endDrag);
+      cv.addEventListener("pointercancel", onPointerCancel);
       cv.addEventListener("pointerleave", onPointerLeave);
       cv.addEventListener("wheel", onWheel, { passive: false });
       cv.addEventListener("dblclick", onDblClick);
