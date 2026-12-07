@@ -41,7 +41,6 @@ v1, in this order:
 After v1:
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
   locally and scaled int16 from other machines ([ADR 0011](docs/adr/0011-backend-effects-chain.md)).
-- Browser memory: the trim-view composites are still full copies.
 
 ## Open questions
 
