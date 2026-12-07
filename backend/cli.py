@@ -58,6 +58,8 @@ from .commands_fx import (
     FxModulesResult,
     FxRenderResult,
     FxTraceResult,
+    LoopFindResult,
+    LoopWriteResult,
     OutputFormatsResult,
     SplitPlanResult,
     SplitWriteResult,
@@ -66,6 +68,7 @@ from .commands_fx import (
 from .config import Config, ConfigNotFoundError, load_config
 from .dispatch import run as _run
 from .dispatch import wait_for_index, with_indexed_outputs
+from .fx.loop_spec import LoopSpec
 from .fx.split_spec import SplitSpec
 from .fx.variation_spec import VariationSpec
 from .search_types import SearchMode
@@ -1601,6 +1604,161 @@ def cmd_split_write(
             "destination": os.path.abspath(to),
             "leave_out": leave_out or [],
             "one_file": one_file,
+            "format": fmt,
+            "bit_depth": bit_depth,
+            "bitrate_kbps": bitrate,
+            "sample_rate": sample_rate,
+        },
+        as_json,
+        config_file,
+        render,
+        then=None if no_index else with_indexed_outputs,
+    )
+
+
+# --- Loop --------------------------------------------------------------------------------------
+
+loop_app = typer.Typer(
+    help="Find where a sound loops cleanly, and write a seamless loop of it.",
+    no_args_is_help=True,
+)
+app.add_typer(loop_app, name="loop")
+
+_LOOP = LoopSpec.model_fields
+
+LoopSound = Annotated[
+    str, typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False)
+]
+LoopChain = Annotated[
+    Path | None, typer.Option("--chain", help="A chain JSON file run over the sound first.")
+]
+
+
+@loop_app.command("find")
+@_runs("loop_find")
+def cmd_loop_find(
+    sound: LoopSound,
+    min_length: Annotated[
+        float, typer.Option("--min-length", help="Shortest loop to suggest (s).")
+    ] = 1.5,
+    end: Annotated[
+        float | None,
+        typer.Option(
+            "--end",
+            help="Keep the loop's end here (s) and find starts for it. Default: both ends free.",
+            show_default=False,
+        ),
+    ] = None,
+    window: Annotated[
+        float, typer.Option("--window", help="Audio compared on each side of a join (ms).")
+    ] = 400,
+    count: Annotated[int, typer.Option("--count", help="Most suggestions to list.")] = 8,
+    chain: LoopChain = None,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """List where a sound loops cleanly, best first."""
+
+    def render(res: LoopFindResult) -> None:
+        if not res.candidates:
+            console.print(f"No loops found. {escape(res.reason or '')}", highlight=False)
+            return
+        for c in res.candidates:
+            console.print(
+                f"  {c.number:>2}  {c.start_s:.3f}-{c.end_s:.3f} s  ({c.duration_s:.2f} s)  "
+                f"join {round(c.score * 100)}%{'  repeats' if c.period else ''}",
+                highlight=False,
+            )
+
+    _execute(
+        "loop_find",
+        {
+            "sound": _absolute_reference(sound),
+            "chain": os.path.abspath(chain) if chain else None,
+            "min_length_s": min_length,
+            "end_s": end,
+            "window_ms": window,
+            "count": count,
+        },
+        as_json,
+        config_file,
+        render,
+    )
+
+
+@loop_app.command("write")
+@_runs("loop_write", "index_files")
+def cmd_loop_write(
+    sound: LoopSound,
+    to: Annotated[Path, typer.Option("--to", help="The folder to write into.")],
+    start: Annotated[float, typer.Option("--start", help="Loop start (s).")] = 0,
+    end: Annotated[
+        float | None,
+        typer.Option(
+            "--end", help="Loop end (s). Default: the end of the sound.", show_default=False
+        ),
+    ] = None,
+    fade: Annotated[
+        float | None,
+        typer.Option(
+            "--fade",
+            help=f"{_LOOP['fade_ms'].description} Default {_LOOP['fade_ms'].default}.",
+            show_default=False,
+        ),
+    ] = None,
+    curve: Annotated[
+        str | None,
+        typer.Option(
+            "--curve",
+            help=f"{_LOOP['curve'].description} Default {_LOOP['curve'].default}.",
+            show_default=False,
+        ),
+    ] = None,
+    placement: Annotated[
+        str | None,
+        typer.Option(
+            "--placement",
+            help=f"{_LOOP['placement'].description} Default {_LOOP['placement'].default}.",
+            show_default=False,
+        ),
+    ] = None,
+    snap: Annotated[
+        bool,
+        typer.Option(
+            "--snap/--no-snap", help="Move both points onto the nearest rising zero crossing."
+        ),
+    ] = True,
+    chain: LoopChain = None,
+    fmt: Annotated[
+        str | None, typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default wav.")
+    ] = None,
+    bit_depth: BitDepthOpt = None,
+    bitrate: BitrateOpt = None,
+    sample_rate: SampleRateOpt = None,
+    no_index: NoIndexOpt = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Write a seamless loop of a sound (<name>.loop): its end crossfaded into its start. A WAV
+    gets loop points a sampler reads; an existing file is kept (a new name gets " (2)")."""
+
+    def render(res: LoopWriteResult) -> None:
+        console.print(
+            f"[bold green]Wrote[/bold green] {escape(res.file.target or '')}  "
+            f"{res.duration_s:.2f} s, seam {round(res.seam_score * 100)}%"
+        )
+
+    given = {"fade_ms": fade, "curve": curve, "placement": placement}
+    _execute(
+        "loop_write",
+        {
+            "sound": _absolute_reference(sound),
+            "chain": os.path.abspath(chain) if chain else None,
+            "destination": os.path.abspath(to),
+            "start_s": start,
+            "end_s": end,
+            "snap": snap,
+            "spec": {k: v for k, v in given.items() if v is not None},
             "format": fmt,
             "bit_depth": bit_depth,
             "bitrate_kbps": bitrate,

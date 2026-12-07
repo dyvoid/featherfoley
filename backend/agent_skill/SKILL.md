@@ -138,6 +138,16 @@ its marker label in one file). Then `featherfoley split write` with the same opt
 and `--to <folder>` writes the pieces; `--leave-out <n>` skips a piece by its number, `--one-file`
 writes one WAV with a marker per piece, with each piece faded in and out at its cut edges (`--fade-ms <ms>` sets the length, `--no-fade` turns it off). Output formats and indexing work as for `fx render`.
 
+## Loop a sound
+
+`featherfoley loop find <file_id or file> --json` suggests where a sound loops cleanly: start and
+end times, best first, each with how cleanly its end joins its start (`score`) and whether the
+length is the sound's own repetition (`period`). `--min-length` sets the shortest loop; `--end`
+keeps the end and finds starts for it. Then `featherfoley loop write --start <s> --end <s> --to
+<folder>` writes `<name>.loop`, its end crossfaded into its start (`--fade` ms, `--curve`,
+`--placement`); the result gives the seam score. A WAV gets loop points a sampler reads. Output
+formats and indexing work as for `fx render`.
+
 ## Deliver files
 
 ```

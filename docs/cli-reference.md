@@ -452,6 +452,50 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--sample-rate` INT | Resample the output (Hz). |
 | `--no-index` | Do not index outputs written inside a library folder (they are by default). |
 
+### `loop find`
+
+`featherfoley loop find SOUND [OPTIONS]`
+
+List where a sound loops cleanly, best first.
+
+Runs `loop_find` (always runs here). JSON result: `LoopFindResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--min-length` FLOAT | Shortest loop to suggest (s). Default: `1.5`. |
+| `--end` FLOAT | Keep the loop's end here (s) and find starts for it. Default: both ends free. |
+| `--window` FLOAT | Audio compared on each side of a join (ms). Default: `400`. |
+| `--count` INT | Most suggestions to list. Default: `8`. |
+| `--chain` PATH | A chain JSON file run over the sound first. |
+
+### `loop write`
+
+`featherfoley loop write SOUND [OPTIONS]`
+
+Write a seamless loop of a sound (<name>.loop): its end crossfaded into its start. A WAV gets loop points a sampler reads; an existing file is kept (a new name gets " (2)").
+
+Runs `loop_write` (always runs here). JSON result: `LoopWriteResult`.
+
+Then runs `index_files` (changes the library; goes through the server serving it when one runs, else runs here).
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--to` PATH (required) | The folder to write into. |
+| `--start` FLOAT | Loop start (s). Default: `0`. |
+| `--end` FLOAT | Loop end (s). Default: the end of the sound. |
+| `--fade` FLOAT | Crossfade length (ms) across the loop's seam. Default 350. |
+| `--curve` STR | Crossfade shape: equal-power keeps the level up through the blend, cosine is an S-curve, linear a straight ramp. Default equal-power. |
+| `--placement` STR | pre: the end blends into the audio just before the start; post: the start blends in from the audio just after the end; head: only the loop itself (it comes out one crossfade shorter); auto: pre, else post, else head, whichever has room. Default auto. |
+| `--snap` / `--no-snap` | Move both points onto the nearest rising zero crossing. |
+| `--chain` PATH | A chain JSON file run over the sound first. |
+| `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
+| `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
+| `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
+| `--sample-rate` INT | Resample the output (Hz). |
+| `--no-index` | Do not index outputs written inside a library folder (they are by default). |
+
 ### `skill install`
 
 `featherfoley skill install [AGENT] [OPTIONS]`
@@ -731,6 +775,35 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `roots` (list of string)
 - `formats` (map of integer)
 - `favorites_count` (integer)
+
+`LoopCandidateInfo`
+
+- `number` (integer): The suggestion's number, from 1, best first.
+- `start_s` (number)
+- `end_s` (number)
+- `duration_s` (number)
+- `score` (number): How cleanly the end joins the start, 0 to 1.
+- `period` (boolean): The length is the sound's own repetition period.
+
+`LoopFindResult`
+
+- `duration_s` (number): Length of the sound searched.
+- `sample_rate` (integer)
+- `candidates` (list of LoopCandidateInfo)
+- `reason` (string or null): Why there are none.
+
+`LoopWriteResult`
+
+- `destination` (string)
+- `file` (RenderedFile)
+- `start_s` (number): Where the loop starts, after snapping.
+- `end_s` (number): Where the loop ends, after snapping.
+- `duration_s` (number): The loop's length (head placement: one fade shorter).
+- `placement` ("pre" \| "post" \| "head"): The crossfade placement used (auto, or one without room, falls back).
+- `fade_ms` (number): The crossfade used (head placement: at most half).
+- `seam_score` (number): How smooth the wrap is, 0 to 1.
+- `in_library` (boolean): The destination is inside a library root, so `index_files` can index it.
+- `indexed` (IndexFilesResult or null): Set when the CLI indexed the outputs right away.
 
 `OutputFormat`
 

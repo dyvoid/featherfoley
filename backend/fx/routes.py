@@ -10,6 +10,10 @@
 - POST /api/fx/render?format=f32|i16  {source_id, chain}  render; planar audio in the body
 - POST /api/fx/loop-candidates  {source_id, chain, mode, ...}  loop suggestions for a chain's
                                                      output (ADR 0030)
+- POST /api/fx/loop?format=f32|i16 {source_id, chain, start, end, snap, spec, audio}
+                                                     the Loop page's loop of the chain's output:
+                                                     layout, seam view and metrics, the baked
+                                                     crossfade, and with `audio` the baked loop
 - POST /api/fx/variations?format=f32|i16 {source_id, chain, spec, seed, indices, base_name}
                                                      round-robin takes of the chain's output
 - POST /api/fx/split/output {as /split, one_file}   the audio Download and Save write, fades in
@@ -28,6 +32,12 @@ sample * scale / 32767, so levels above full scale survive at half the bytes of 
 A variations body is a little-endian uint32 byte length, that many bytes of UTF-8 JSON (the
 batch seed and each take's frames, scale and description), then each take's planar audio in
 the order the JSON lists them.
+
+A loop body is laid out like a variations body: a uint32 byte length and that many bytes of JSON
+(the layout, the seam metrics and what follows), then float32 parts in this order: the seam view
+(channel 0's last `seam.frames` frames of the loop, then its first), the crossfade overview's
+mins then maxs (planar, `overview.blocks` per channel; a block of 1 frame is the audio itself),
+and, when asked for, the baked loop as a render body in the requested format.
 
 A trace body is float32 little-endian: every hop's input level (dB), then every hop's gain
 (dB, <= 0); the X-Fx-Trace-* headers give the hop, the count and the most reduction.
@@ -59,6 +69,9 @@ from ..transcode import stored_as
 from . import ffmpeg_filter
 from .chain import ChainSpec, RenderError, Superseded, module_trace, render
 from .dsp import Audio, peak_of
+from .loop import bake as bake_loop
+from .loop import crossfade_part, layout_for, overview, room, seam_metrics, seam_view
+from .loop_spec import LoopSpec
 from .modules import describe_registry
 from .region import detect_silence
 from .split import (
@@ -156,6 +169,21 @@ class SplitBody(BaseModel):
 class SplitOutputBody(SplitBody):
     #: One joined sound instead of the pieces.
     one_file: bool = False
+
+
+class LoopBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    source_id: str = Field(min_length=1)
+    #: The chain whose output loops: the audio the Studio shows.
+    chain: ChainSpec
+    #: The loop points asked for, in frames of the chain's output; clamped to it.
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    #: Move both points onto the nearest rising zero crossing first.
+    snap: bool = False
+    spec: LoopSpec = LoopSpec()
+    #: Send the baked loop too (the Studio asks once the points settle).
+    audio: bool = False
 
 
 class LoopSearchBody(BaseModel):
@@ -489,6 +517,75 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         ).encode("utf-8")
         return Response(
             content=b"".join([len(head).to_bytes(4, "little"), head, *parts]),
+            media_type="application/octet-stream",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.post("/loop")
+    def fx_loop(body: LoopBody, format: Literal["f32", "i16"] = "f32") -> Response:
+        src = fx_store.get_source(body.source_id)
+        if src is None:
+            raise HTTPException(status_code=404, detail="source not found")
+        if body.chain.stop_after is not None:
+            raise HTTPException(status_code=422, detail="the loop is made of the whole chain")
+        try:
+            # Usually a cache hit: the Studio rendered this chain to show it.
+            result = render(fx_store, src, body.chain)
+            sr = result.sample_rate
+            layout = layout_for(result.audio, sr, body.start, body.end, body.spec, body.snap)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RenderError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        frames = int(result.audio.shape[1])
+        baked = bake_loop(result.audio, layout, body.spec.curve)
+        metrics = seam_metrics(baked, sr)
+        tail, head = seam_view(baked, sr)
+        block, mins, maxs = overview(crossfade_part(baked, layout))
+        parts = [
+            tail.astype("<f4").tobytes(),
+            head.astype("<f4").tobytes(),
+            np.ascontiguousarray(mins, dtype="<f4").tobytes(),
+            np.ascontiguousarray(maxs, dtype="<f4").tobytes(),
+        ]
+        audio_head: dict[str, Any] | None = None
+        if body.audio:
+            payload, s = encode_audio(baked, format)
+            parts.append(payload)
+            audio_head = {"format": format, "scale": s, "channels": int(baked.shape[0])}
+        head_json = json.dumps(
+            {
+                "frames": frames,
+                "sample_rate": sr,
+                "start": layout.start,
+                "end": layout.end,
+                "mode": layout.mode,
+                "fade": layout.fade,
+                "head_skip": layout.head_skip,
+                "length": layout.length,
+                "fade_at_head": layout.fade_at_head,
+                "fits": room(layout, body.spec, sr, frames),
+                "metrics": {
+                    "step_delta": metrics.step_delta,
+                    "slope_continuity": metrics.slope_continuity,
+                    "energy_match": metrics.energy_match,
+                    "seam_score": metrics.seam_score,
+                },
+                "seam": {"frames": len(tail)},
+                "overview": {
+                    "at": layout.crossfade_at,
+                    "frames": layout.fade,
+                    "block": block,
+                    "blocks": int(mins.shape[1]),
+                    "channels": int(mins.shape[0]),
+                },
+                "audio": audio_head,
+            },
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+        return Response(
+            content=b"".join([len(head_json).to_bytes(4, "little"), head_json, *parts]),
             media_type="application/octet-stream",
             headers={"Cache-Control": "no-store"},
         )

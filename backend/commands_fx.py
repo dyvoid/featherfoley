@@ -29,6 +29,7 @@ from .commands import (
     SoundRef,
     command,
 )
+from .fx.loop_spec import LoopSpec
 from .fx.split_spec import SplitSpec
 from .fx.variation_spec import VariationSpec
 
@@ -830,18 +831,16 @@ class SplitPlanResult(BaseModel):
     cuts: list[SplitCutInfo]
 
 
-def _split(
-    ctx: CommandContext, p: SplitParams
-) -> tuple[str, str | None, Any, int, Any, Any, int | None]:
-    """Decode the sound, run the chain and plan the split: the source path, its file_id, the
-    audio split, its rate, the probe, the plan, and the source frame the audio starts at (None
-    when the chain plays it backwards)."""
+def _chain_output(
+    ctx: CommandContext, sound: str, chain_ref: str | dict[str, Any] | None
+) -> tuple[str, str | None, Any, int, Any, int | None]:
+    """Decode a sound and run a chain over it, for commands that work on a chain's output: the
+    source path, its file_id, the audio, its rate, the probe, and the source frame the audio
+    starts at (None when the chain plays it backwards)."""
     from .fx.chain import clamp_region
-    from .fx.dsp import js_round
-    from .fx.split import ManualCut, level_envelope, snap_manual_cuts, split_plan
 
-    chain = load_chain(p.chain) if p.chain is not None else None
-    source, fid = _source_path(ctx, p.sound)
+    chain = load_chain(chain_ref) if chain_ref is not None else None
+    source, fid = _source_path(ctx, sound)
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate
     origin: int | None = 0
@@ -849,6 +848,19 @@ def _split(
         reversed_ = sum(m.enabled and m.type == "reverse" for m in chain.modules) % 2 == 1
         origin = None if reversed_ else clamp_region(chain.region, int(audio.shape[1]))[0]
         audio = _run_chain(ctx, chain, audio, sr, Path(source).name)
+    return source, fid, audio, sr, probe, origin
+
+
+def _split(
+    ctx: CommandContext, p: SplitParams
+) -> tuple[str, str | None, Any, int, Any, Any, int | None]:
+    """Decode the sound, run the chain and plan the split: the source path, its file_id, the
+    audio split, its rate, the probe, the plan, and the source frame the audio starts at (None
+    when the chain plays it backwards)."""
+    from .fx.dsp import js_round
+    from .fx.split import ManualCut, level_envelope, snap_manual_cuts, split_plan
+
+    source, fid, audio, sr, probe, origin = _chain_output(ctx, p.sound, p.chain)
     manual = snap_manual_cuts(
         audio, sr, (ManualCut(i, js_round(t * sr)) for i, t in enumerate(p.cuts_s))
     )
@@ -1037,6 +1049,187 @@ def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
         count=len(files),
         files=files,
         pieces=written,
+        in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
+    )
+
+
+# --- loop_find, loop_write ----------------------------------------------------------------------
+
+
+class LoopSoundParams(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    sound: SoundRef = Field(
+        min_length=1, description="A file_id, an indexed path or any audio file."
+    )
+    chain: str | dict[str, Any] | None = Field(
+        default=None,
+        description="A chain file's path, or the chain itself, run over the sound first: the "
+        "loop is made of its output.",
+    )
+
+
+class LoopFindParams(LoopSoundParams):
+    min_length_s: float = Field(
+        default=1.5, gt=0, le=3600, description="Shortest loop to suggest, in seconds."
+    )
+    end_s: float | None = Field(
+        default=None,
+        ge=0,
+        description="Keep the loop's end here (s) and find starts for it; both ends are free "
+        "when left out.",
+    )
+    window_ms: float = Field(
+        default=400, ge=20, le=4000, description="Audio compared on each side of a join (ms)."
+    )
+    count: int = Field(default=8, ge=1, le=32, description="Most suggestions to return.")
+
+
+class LoopCandidateInfo(BaseModel):
+    number: int = Field(description="The suggestion's number, from 1, best first.")
+    start_s: float
+    end_s: float
+    duration_s: float
+    score: float = Field(description="How cleanly the end joins the start, 0 to 1.")
+    period: bool = Field(description="The length is the sound's own repetition period.")
+
+
+class LoopFindResult(BaseModel):
+    duration_s: float = Field(description="Length of the sound searched.")
+    sample_rate: int
+    candidates: list[LoopCandidateInfo]
+    reason: str | None = Field(default=None, description="Why there are none.")
+
+
+@command("loop_find", LoopFindParams, LoopFindResult)
+def loop_find(ctx: CommandContext, p: LoopFindParams) -> LoopFindResult:
+    """Suggest where a sound loops cleanly: start and end times, best first, each with how
+    cleanly its end joins its start. Then write one with loop_write."""
+    from .fx.dsp import js_round
+    from .loop_search import find_loop_candidates
+
+    _, _, audio, sr, _, _ = _chain_output(ctx, p.sound, p.chain)
+    frames = int(audio.shape[1])
+    end = None if p.end_s is None else max(1, min(frames, js_round(p.end_s * sr)))
+    found = find_loop_candidates(
+        audio,
+        sr,
+        mode="pairs" if end is None else "fixed_end",
+        loop_end=end,
+        min_length=max(2, js_round(p.min_length_s * sr)),
+        max_length_s=ctx.config.studio.loop_max_length_s,
+        window_ms=p.window_ms,
+        count=p.count,
+    )
+    return LoopFindResult(
+        duration_s=_seconds(frames, sr),
+        sample_rate=sr,
+        candidates=[
+            LoopCandidateInfo(
+                number=i + 1,
+                start_s=_seconds(c.start, sr),
+                end_s=_seconds(c.end, sr),
+                duration_s=_seconds(c.end - c.start, sr),
+                score=round(c.score, 3),
+                period=c.period,
+            )
+            for i, c in enumerate(found.candidates)
+        ],
+        reason=found.reason,
+    )
+
+
+class LoopWriteParams(LoopSoundParams, OutputParams):
+    destination: str = Field(
+        min_length=1, description="The folder to write into (created if needed)."
+    )
+    start_s: float = Field(default=0, ge=0, description="Loop start (s). Default the start.")
+    end_s: float | None = Field(
+        default=None, ge=0, description="Loop end (s). Default the end of the sound."
+    )
+    snap: bool = Field(
+        default=True,
+        description="Move both points onto the nearest rising zero crossing first, as the "
+        "Studio does by default.",
+    )
+    spec: LoopSpec = Field(default_factory=LoopSpec, description="How the seam is blended.")
+
+
+class LoopWriteResult(BaseModel):
+    destination: str
+    file: RenderedFile
+    start_s: float = Field(description="Where the loop starts, after snapping.")
+    end_s: float = Field(description="Where the loop ends, after snapping.")
+    duration_s: float = Field(description="The loop's length (head placement: one fade shorter).")
+    placement: Literal["pre", "post", "head"] = Field(
+        description="The crossfade placement used (auto, or one without room, falls back)."
+    )
+    fade_ms: float = Field(description="The crossfade used (head placement: at most half).")
+    seam_score: float = Field(description="How smooth the wrap is, 0 to 1.")
+    in_library: bool = Field(
+        description="The destination is inside a library root, so `index_files` can index it."
+    )
+    indexed: IndexFilesResult | None = Field(
+        default=None, description="Set when the CLI indexed the outputs right away."
+    )
+
+
+@command("loop_write", LoopWriteParams, LoopWriteResult)
+def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
+    """Bake a loop of a sound and write it as <name>.loop: the region between start_s and end_s
+    with its end crossfaded into its start, so it repeats without a click. A WAV gets loop points
+    a sampler reads. Use loop_find for good start and end times."""
+    from .commands import _unique_name
+    from .export_metadata import SourceLink
+    from .fx.dsp import js_round
+    from .fx.loop import bake, layout_for, seam_metrics
+    from .scan import to_os_path
+
+    spec = _encode_spec(p, "wav")
+    dest = os.path.abspath(p.destination)
+    os_dest = to_os_path(dest)
+    if os.path.exists(os_dest) and not os.path.isdir(os_dest):
+        raise CommandError("invalid_argument", f"Not a folder: {dest}")
+    source, fid, audio, sr, probe, origin = _chain_output(ctx, p.sound, p.chain)
+    spec = _source_depth(spec, probe, p.bit_depth is None)
+    frames = int(audio.shape[1])
+    end = frames if p.end_s is None else js_round(p.end_s * sr)
+    start = js_round(p.start_s * sr)
+    if end - start < 2 or start >= frames:
+        raise CommandError(
+            "invalid_argument", "The loop must end after it starts, inside the sound."
+        )
+    try:
+        layout = layout_for(audio, sr, start, end, p.spec, p.snap)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", str(exc)) from exc
+    baked = bake(audio, layout, p.spec.curve)
+    del audio
+    metrics = seam_metrics(baked, sr)
+
+    os.makedirs(os_dest, exist_ok=True)
+    taken = {n.lower() for n in os.listdir(os_dest)}
+    target = os.path.join(dest, _unique_name(f"{Path(source).stem}.loop{spec.extension}", taken))
+    first = layout.start + layout.head_skip
+    link = SourceLink(
+        path=source, start_s=None if origin is None else (origin + first) / sr, loop=True
+    )
+    duration, rate = _write_audio(ctx, baked, sr, target, spec, link)
+    return LoopWriteResult(
+        destination=dest,
+        file=RenderedFile(
+            source=source,
+            source_file_id=fid,
+            target=target,
+            duration_s=duration,
+            sample_rate=rate,
+        ),
+        start_s=_seconds(layout.start, sr),
+        end_s=_seconds(layout.end, sr),
+        duration_s=_seconds(layout.length, sr),
+        placement=layout.mode,
+        fade_ms=round(layout.fade / sr * 1000, 1),
+        seam_score=round(metrics.seam_score, 3),
         in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
     )
 
