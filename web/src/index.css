@@ -2991,7 +2991,7 @@ button.ds-check:focus-visible {
   left: 50%;
   bottom: 52px;
   transform: translateX(-50%);
-  z-index: 60;
+  z-index: 120;
   pointer-events: none;
 }
 

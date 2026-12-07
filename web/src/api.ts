@@ -151,7 +151,7 @@ export async function revealInExplorer(fileId: string): Promise<void> {
 export async function fetchFolders(): Promise<FolderEntry[]> {
   const res = await fetch("/api/folders");
   if (!res.ok) {
-    throw new Error("Failed to fetch folders");
+    throw new Error(await failureReason(res));
   }
   const data = await res.json();
   return (data.folders as FolderEntry[]) || [];
@@ -160,7 +160,7 @@ export async function fetchFolders(): Promise<FolderEntry[]> {
 export async function fetchAvailableFilters(): Promise<AvailableFilters> {
   const res = await fetch("/api/filters");
   if (!res.ok) {
-    throw new Error("Failed to fetch filters");
+    throw new Error(await failureReason(res));
   }
   return (await res.json()) as AvailableFilters;
 }
@@ -168,7 +168,7 @@ export async function fetchAvailableFilters(): Promise<AvailableFilters> {
 export async function fetchLibraryState(): Promise<LibraryStateResponse> {
   const res = await fetch("/api/library");
   if (!res.ok) {
-    throw new Error("Failed to fetch library state");
+    throw new Error(await failureReason(res));
   }
   return (await res.json()) as LibraryStateResponse;
 }

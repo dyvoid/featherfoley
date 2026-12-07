@@ -95,7 +95,14 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
         copiedTimerRef.current = null;
       }
     };
-  }, [hit.file_id]);
+  }, [hit.file_id, hit.tags]);
+
+  useEffect(() => {
+    if (!noteDirtyRef.current) {
+      savedNoteRef.current = hit.note || "";
+      setNoteInput(hit.note || "");
+    }
+  }, [hit.note]);
 
   const reportError = (err: unknown) => {
     setActionError(

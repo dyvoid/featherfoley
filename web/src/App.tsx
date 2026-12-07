@@ -370,7 +370,7 @@ const ResultRow = React.memo(function ResultRow({
           const active = document.activeElement;
           if (
             active instanceof HTMLElement &&
-            !e.currentTarget.contains(active)
+            !active.contains(e.target)
           ) {
             active.blur();
           }
@@ -660,6 +660,7 @@ export const App: React.FC = () => {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchBoxWrapRef = useRef<HTMLDivElement | null>(null);
   const matchFileInputRef = useRef<HTMLInputElement | null>(null);
   const resultsListRef = useRef<HTMLDivElement | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
@@ -1304,6 +1305,30 @@ export const App: React.FC = () => {
     [openInStudio]
   );
 
+  // Close the recent-searches menu when clicking or focusing outside the search box.
+  useEffect(() => {
+    if (!showHistory) {
+      return;
+    }
+    const closeIfOutside = (target: EventTarget | null) => {
+      if (
+        searchBoxWrapRef.current &&
+        target instanceof Node &&
+        !searchBoxWrapRef.current.contains(target)
+      ) {
+        setShowHistory(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => closeIfOutside(e.target);
+    const onFocusIn = (e: FocusEvent) => closeIfOutside(e.target);
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("focusin", onFocusIn);
+    };
+  }, [showHistory]);
+
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1333,15 +1358,17 @@ export const App: React.FC = () => {
       // Space/Enter on a focused control must activate it natively, not the app.
       // (Row buttons blur after a mouse click, so lingering focus never lands here.)
       const onControl = !!targetEl?.closest?.(
-        "button, a, [role='button'], [role='option'], [role='menuitem'], [role='switch'], [role='checkbox']"
+        "button, a, summary, [role='button'], [role='option'], [role='menuitem'], [role='switch'], [role='checkbox']"
       );
       if (onControl && (e.key === " " || e.key === "Enter")) {
         return;
       }
 
       if (e.key === "Escape") {
-        // Not inside an input (handled above); an open dropdown owns Escape.
-        if (!document.querySelector(".ds-select-pop")) {
+        // Not inside an input (handled above); an open dropdown or history menu owns Escape.
+        if (showHistory) {
+          setShowHistory(false);
+        } else if (!document.querySelector(".ds-select-pop")) {
           setDetailOpen(false);
         }
         return;
@@ -1420,7 +1447,7 @@ export const App: React.FC = () => {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [results, selectedIndex, playHit, libraryModalOpen, tab, editInStudio, isLocal]);
+  }, [results, selectedIndex, playHit, libraryModalOpen, showHistory, tab, editInStudio, isLocal]);
 
   const handleAddRoot = async (path: string) => {
     const res = await addLibraryRoot(path);
@@ -2043,8 +2070,6 @@ export const App: React.FC = () => {
               Studio's empty state is; the folder actions live in it. */}
           {hasIndexedFiles && (
           <header className="sfx-toolbar">
-
-            {hasIndexedFiles && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -2057,7 +2082,7 @@ export const App: React.FC = () => {
                 }}
                 className="sfx-command-row"
               >
-                <div className="sfx-search-box-wrap">
+                <div ref={searchBoxWrapRef} className="sfx-search-box-wrap">
                   <div className="sfx-search-hero-box">
                     <Search size={17} className="sfx-search-hero-icon" />
                     {isSimilarityView && similarLabel && (
@@ -2260,10 +2285,9 @@ export const App: React.FC = () => {
                   )}
                 </div>
               </form>
-            )}
 
             {/* Collapsible filter drawer: changes apply immediately */}
-            {showFilters && hasIndexedFiles && (
+            {showFilters && (
               <div className="sfx-filter-drawer">
                 <div className="sfx-filter-grid">
                   <div className="ds-input-field">
