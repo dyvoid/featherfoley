@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef } from "react";
 
 interface SeamScopeProps {
-  bakedChannels: Float32Array[] | null;
-  sampleRate: number;
-  fadeSamples: number;
+  /** Channel 0 on both sides of the baked loop's wrap, as the backend sends it
+   * (backend/fx/loop.py seam_view): its last frames, then its first, equally many. */
+  seam: { tail: Float32Array; head: Float32Array } | null;
+  hasCrossfade: boolean;
 }
 
 const tokenColorCache = new Map<string, string>();
@@ -24,16 +25,10 @@ export function readTokenColor(varName: string, fallback: string): string {
 }
 
 /**
- * Real-time oscilloscope across the baked loop wrap boundary:
- * Left half shows the last `N` samples (`out[len-N .. len-1]`),
- * Right half shows the first `N` samples (`out[0 .. N-1]`),
- * with the center hairline marking the exact loop wrap point (`E -> S`).
+ * Oscilloscope across the baked loop's wrap: the left half shows its last frames, the right
+ * half its first, with the center hairline at the wrap (E -> S).
  */
-export const SeamScope: React.FC<SeamScopeProps> = ({
-  bakedChannels,
-  sampleRate,
-  fadeSamples,
-}) => {
+export const SeamScope: React.FC<SeamScopeProps> = ({ seam, hasCrossfade }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const draw = useCallback(() => {
@@ -87,26 +82,14 @@ export const SeamScope: React.FC<SeamScopeProps> = ({
     g.stroke();
     g.restore();
 
-    const ch = bakedChannels?.[0];
-    if (!ch || ch.length < 8) {
+    const tail = seam?.tail;
+    const head = seam?.head;
+    if (!tail || !head || tail.length === 0 || head.length === 0) {
       return;
     }
-
-    // Show ~25 ms before and ~25 ms after the wrap seam
-    const halfSpan = Math.min(
-      Math.floor(ch.length / 2),
-      Math.max(64, Math.round(sampleRate * 0.025))
-    );
     let peak = 0.05;
-    for (let i = 0; i < halfSpan; i++) {
-      const a = Math.abs(ch[ch.length - halfSpan + i]);
-      const b = Math.abs(ch[i]);
-      if (a > peak) {
-        peak = a;
-      }
-      if (b > peak) {
-        peak = b;
-      }
+    for (let i = 0; i < tail.length; i++) {
+      peak = Math.max(peak, Math.abs(tail[i]), Math.abs(head[i] ?? 0));
     }
     const amp = (h / 2 - 6) / peak;
 
@@ -116,11 +99,8 @@ export const SeamScope: React.FC<SeamScopeProps> = ({
     g.beginPath();
     for (let px = 0; px <= midX; px++) {
       const t = px / Math.max(1, midX);
-      const idx = Math.min(
-        ch.length - 1,
-        ch.length - halfSpan + Math.floor(t * (halfSpan - 1))
-      );
-      const y = midY - ch[idx] * amp;
+      const idx = Math.min(tail.length - 1, Math.floor(t * (tail.length - 1)));
+      const y = midY - tail[idx] * amp;
       if (px === 0) {
         g.moveTo(px, y);
       } else {
@@ -135,11 +115,8 @@ export const SeamScope: React.FC<SeamScopeProps> = ({
     g.beginPath();
     for (let px = midX; px <= w; px++) {
       const t = (px - midX) / Math.max(1, w - midX);
-      const idx = Math.min(
-        ch.length - 1,
-        Math.floor(t * (halfSpan - 1))
-      );
-      const y = midY - ch[idx] * amp;
+      const idx = Math.min(head.length - 1, Math.floor(t * (head.length - 1)));
+      const y = midY - head[idx] * amp;
       if (px === midX) {
         g.moveTo(px, y);
       } else {
@@ -163,10 +140,10 @@ export const SeamScope: React.FC<SeamScopeProps> = ({
     };
     label("Tail", 6, 15, tailColor);
     label("Head", w - g.measureText("Head").width - 6, 15, headColor);
-    if (fadeSamples > 0) {
+    if (hasCrossfade) {
       label("Seam", midX + 4, h - 6, seamColor);
     }
-  }, [bakedChannels, sampleRate, fadeSamples]);
+  }, [seam, hasCrossfade]);
 
   const drawRef = useRef(draw);
   drawRef.current = draw;

@@ -1,8 +1,8 @@
 import React from "react";
 import { Wand2 } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
-import { BakeMode, FadeCurve, ResolvedMode } from "../audio/loopdsp";
-import { LoopCandidate } from "../audio/fxClient";
+import type { FadeCurve } from "../audio/fades";
+import type { BakeMode, LoopCandidate, ResolvedMode } from "../audio/fxClient";
 import { SeamScope } from "../SeamScope";
 import { LabelWithTip } from "./LabelWithTip";
 
@@ -21,8 +21,9 @@ interface LoopPanelsProps {
   setFadeCurve: (c: FadeCurve) => void;
   bakeMode: BakeMode;
   setBakeMode: (m: BakeMode) => void;
-  /** The placement in use (Auto, or a pick that does not fit, falls back to it). */
-  resolvedMode: ResolvedMode;
+  /** The placement in use (Auto, or a pick that does not fit, falls back to it); unknown until
+   * the backend answers. */
+  resolvedMode: ResolvedMode | undefined;
   /** Whether Pre-roll and Post-roll have room around the loop now. */
   fits: { pre: boolean; post: boolean };
   snapZero: boolean;
@@ -43,8 +44,10 @@ interface LoopPanelsProps {
   setMinLoopSec: (s: number) => void;
   searchWindowMs: number;
   setSearchWindowMs: (ms: number) => void;
-  bakedChannels: Float32Array[] | null;
-  fadeSamples: number;
+  /** The backend's view of the loop's wrap (null until it answers). */
+  seam: { tail: Float32Array; head: Float32Array } | null;
+  /** The loop has a crossfade at its seam. */
+  hasCrossfade: boolean;
 }
 
 /** Loop page rack: crossfade & seam blend, loop finder, seam continuity scope. */
@@ -338,11 +341,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
       <div className="sfx-rack-card-head">
         <span className="ds-panel-title">Seam Continuity Scope</span>
       </div>
-      <SeamScope
-        bakedChannels={p.bakedChannels}
-        sampleRate={p.sampleRate}
-        fadeSamples={p.fadeSamples}
-      />
+      <SeamScope seam={p.seam} hasCrossfade={p.hasCrossfade} />
       <div className="sfx-seam-caption">
         <span>
           The last 25 ms of the loop (

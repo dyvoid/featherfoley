@@ -4,14 +4,13 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { eqResponseCurveDb } from "../src/editor/audio/eq";
-import { fadeInGain, fadeOutGain } from "../src/editor/audio/loopdsp";
+import { fadeInGain, fadeOutGain, type FadeCurve } from "../src/editor/audio/fades";
 import { autoMakeupDb, staticGainDb } from "../src/editor/chain/compressor";
 import { deessFrequencyOption, type DeEsserTables } from "../src/editor/chain/deesser";
 import { eqSpecFromParams } from "../src/editor/chain/eqParams";
 import { gateStaticGainDb } from "../src/editor/chain/gate";
 import { limiterStaticGainDb } from "../src/editor/chain/limiter";
 import { clipThreshold } from "../src/editor/liveParams";
-import type { FadeCurve } from "../src/editor/audio/loopdsp";
 
 interface Fixture {
   compressor_static_gain: { level_db: number; threshold_db: number; ratio: number; knee_db: number; gain_db: number }[];

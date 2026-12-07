@@ -1319,6 +1319,11 @@
       "max": 500
     }
   },
+  "loop": {
+    "fade_ms": 350,
+    "curve": "equal-power",
+    "placement": "auto"
+  },
   "output_gain": {
     "max_db": 6.0,
     "silent_db": -90.0

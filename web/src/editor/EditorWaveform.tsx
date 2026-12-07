@@ -1,11 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef } from "react";
-import {
-  FadeCurve,
-  ResolvedMode,
-  fadeInGain,
-  fadeOutGain,
-} from "./audio/loopdsp";
-import type { SplitCut, SplitSegment } from "./audio/fxClient";
+import { fadeInGain, fadeOutGain, type FadeCurve } from "./audio/fades";
+import type { LoopResult, ResolvedMode, SplitCut, SplitSegment } from "./audio/fxClient";
 
 export interface LoopMarkers {
   start: number;
@@ -22,8 +17,10 @@ export interface LoopMarkers {
   fadeOutSamples?: number;
   /** Curve of the fades and crossfade; drawn as the overlay and applied to the waveform. */
   curve?: FadeCurve;
-  /** Crossfade placement as baked; lets the waveform show the mixed seam. */
+  /** Crossfade placement as baked (an Internal loop's head is dimmed). */
   mode?: ResolvedMode;
+  /** The baked crossfade (the backend's), drawn in place of the sound where it sits. */
+  crossfade?: LoopResult["crossfade"] | null;
   /** Draw outside start..end as silence, the original kept as a ghost (Trim & Gain). */
   silenceOutside?: boolean;
   /** The channels already contain the fades: draw their curves, but do not apply them again. */
@@ -253,7 +250,7 @@ function traceCurve(
 /**
  * Peaks of one channel as the fades and crossfade will render them, or null
  * when nothing visible changes. Fades scale each bucket by the gain at its
- * centre; the crossfade is mixed per sample, the same way bakeLoop does.
+ * centre; the crossfade is drawn from the backend's bake.
  */
 function fadedPeaks(
   ch: Float32Array,
@@ -319,44 +316,38 @@ function fadedPeaks(
     scale(loop.end - fo, fo, (t) => fadeOutGain(curve, t));
   }
 
-  const F = Math.max(0, Math.min(Math.floor(loop.fade), regionLen));
-  if (F > 0 && loop.mode) {
-    // Where the seam is shown, and which source runs fade out (a) / in (b).
-    const [shown, aBase, bBase] =
-      loop.mode === "pre"
-        ? [loop.end - F, loop.end - F, loop.start - F]
-        : loop.mode === "post"
-        ? [loop.start, loop.end, loop.start]
-        : [loop.end - F, loop.end - F, loop.start];
-    if (aBase >= 0 && bBase >= 0 && aBase + F <= ch.length && bBase + F <= ch.length) {
-      const [b0, b1] = bucketRange(shown, shown + F);
-      for (let b = b0; b <= b1; b++) {
-        const a = Math.max(0, Math.floor(from + b * span));
-        const c = Math.min(ch.length, Math.floor(from + (b + 1) * span));
-        let lo = Infinity;
-        let hi = -Infinity;
-        for (let i = a; i < c; i++) {
-          const q = i - shown;
-          const v =
-            q >= 0 && q < F
-              ? ch[aBase + q] * fadeOutGain(curve, (q + 0.5) / F) +
-                ch[bBase + q] * fadeInGain(curve, (q + 0.5) / F)
-              : ch[i];
-          if (v < lo) {
-            lo = v;
-          }
-          if (v > hi) {
-            hi = v;
-          }
+  const xf = loop.crossfade;
+  const xMins = xf?.mins[ci];
+  const xMaxs = xf?.maxs[ci];
+  if (xf && xMins && xMaxs && xf.frames > 0) {
+    // The crossfade as baked, in blocks of `block` frames from `at`; each bucket takes the
+    // extremes of the blocks it covers, the sound itself outside them.
+    const blockEnd = xf.at + xMins.length * xf.block;
+    const [b0, b1] = bucketRange(xf.at, xf.at + xf.frames);
+    for (let b = b0; b <= b1; b++) {
+      const a = Math.max(0, Math.floor(from + b * span));
+      const c = Math.min(ch.length, Math.floor(from + (b + 1) * span));
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = a; i < c; ) {
+        if (i >= xf.at && i < blockEnd) {
+          const k = Math.floor((i - xf.at) / xf.block);
+          lo = Math.min(lo, xMins[k]);
+          hi = Math.max(hi, xMaxs[k]);
+          i = xf.at + (k + 1) * xf.block;
+        } else {
+          lo = Math.min(lo, ch[i]);
+          hi = Math.max(hi, ch[i]);
+          i++;
         }
-        if (lo === Infinity) {
-          continue;
-        }
-        outMin ??= mins.slice();
-        outMax ??= maxs.slice();
-        outMin[b] = lo;
-        outMax[b] = hi;
       }
+      if (lo === Infinity) {
+        continue;
+      }
+      outMin ??= mins.slice();
+      outMax ??= maxs.slice();
+      outMin[b] = lo;
+      outMax[b] = hi;
     }
   }
 

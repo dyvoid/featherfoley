@@ -1,7 +1,7 @@
 /** Cards of the shaping modules: Fades with curve previews, Reverse, and Utility. */
 
 import React from "react";
-import { fadeInGain, fadeOutGain, type FadeCurve } from "../../audio/loopdsp";
+import { fadeInGain, fadeOutGain, type FadeCurve } from "../../audio/fades";
 import {
   ParamChoice,
   ParamKnob,

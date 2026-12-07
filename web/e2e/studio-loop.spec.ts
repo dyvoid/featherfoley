@@ -4,6 +4,7 @@ import {
   expect,
   openPage,
   openStudio,
+  studioFront,
   studioPlayButton,
   test,
 } from "./fixtures";
@@ -98,5 +99,52 @@ test.describe("Studio, blend placement needs room", () => {
     await placement(app, "Pre-roll").click();
     await expect(placement(app, "Pre-roll")).toHaveAttribute("aria-pressed", "true");
     await expect(app.locator(".sfx-hud-pill.fade")).toContainText("Pre-roll");
+  });
+});
+
+test.describe("Studio, loop baked on the backend", () => {
+  test("a marker drag asks one request at a time; the loop to play comes snapped once it settles", async ({
+    app,
+    api,
+  }) => {
+    await openStudio(app);
+    await openPage(app, "loop");
+    await expect(app.getByTitle("Computed loop seam continuity score")).toContainText("%");
+    await expect.poll(() => api.fx.loopCalls.some((c) => c.audio)).toBe(true);
+
+    api.fx.loopDelayMs = 100;
+    api.fx.loopMaxInFlight = 0;
+    const before = api.fx.loopCalls.length;
+    const wave = studioFront(app).locator(".sfx-editor-wave-canvas");
+    const box = await wave.boundingBox();
+    if (!box) throw new Error("no waveform");
+    // The 10 s test file, fitted: the view runs from -2% to 102% of its length.
+    const xAt = (s: number) => box.x + ((s / 10 + 0.02) / 1.04) * box.width;
+    const y = box.y + box.height / 2;
+    await app.mouse.move(xAt(0), y);
+    await app.mouse.down();
+    await app.mouse.move(xAt(3), y, { steps: 30 });
+    await app.mouse.up();
+
+    const settled = () => {
+      const c = api.fx.loopCalls.at(-1);
+      return Boolean(c?.audio && c.answer);
+    };
+    await expect.poll(settled).toBe(true);
+    const calls = api.fx.loopCalls.slice(before);
+    expect(api.fx.loopMaxInFlight).toBe(1);
+    // Most of the drag's positions were replaced while a request ran and never sent.
+    expect(calls.length).toBeLessThan(20);
+    expect(calls.some((c) => c.snap)).toBe(true);
+    // The backend snapped the start: the 440 Hz sine rises through zero there, the S pill shows
+    // it, and the loop that plays is that one.
+    const start = calls[calls.length - 1].answer?.start ?? -1;
+    const period = 44100 / 440;
+    const cycles = start / period;
+    expect(Math.abs(cycles - Math.round(cycles)) * period).toBeLessThan(2);
+    expect(start / 44100).toBeCloseTo(3, 1);
+    await expect(app.locator("span.sfx-hud-pill.start")).toContainText(`${(start / 44100).toFixed(3)}s`);
+    await app.waitForTimeout(300);
+    expect(api.fx.loopCalls.at(-1)?.answer?.start).toBe(start); // settled: nothing asked since
   });
 });

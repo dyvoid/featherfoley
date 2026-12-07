@@ -49,6 +49,9 @@ import {
   FxSuperseded,
   VariationSpec,
   LoopCandidate,
+  type BakeMode,
+  type LoopResult,
+  type LoopSpec,
   type ManualCut,
   type SplitCut,
   type SplitRequest,
@@ -81,17 +84,7 @@ import {
 import { fetchRegistry, ModuleDef, type Registry } from "./chain/registry";
 import { clipThreshold, peakOf, useSettled } from "./liveParams";
 import { TimeField } from "./TimeField";
-import {
-  bakeLoop,
-  loopLayout,
-  BakeMode,
-  evaluateBakedSeam,
-  FadeCurve,
-  ResolvedMode,
-  placementFits,
-  SeamMetrics,
-  snapToZeroCrossing,
-} from "./audio/loopdsp";
+import type { FadeCurve } from "./audio/fades";
 import { deltaOf, reversedCopy } from "./audio/delta";
 import { StudioTransport, SWAP_CROSSFADE_S } from "./audio/transport";
 import {
@@ -118,7 +111,7 @@ import {
 import { coalescer } from "./audio/coalesce";
 import { encodeWav, WavFormat } from "./audio/wav";
 import { buildZip } from "./audio/zip";
-import { EditorWaveform, EditorWaveformHandle } from "./EditorWaveform";
+import { EditorWaveform, EditorWaveformHandle, type LoopMarkers } from "./EditorWaveform";
 import { OutputDialog } from "./OutputDialog";
 import {
   trapTab,
@@ -145,6 +138,47 @@ import {
 export type StudioPage = "edit" | "loop" | "variations" | "split";
 
 /** Several outputs (selected takes, split pieces) saved or downloaded together. */
+/** A request for the loop of the sound on screen (backend/fx/loop.py): the chain whose output
+ * loops and its length, the loop points, the crossfade, and whether the baked loop comes too. */
+interface LoopQuery {
+  chain: FxChainSpec;
+  len: number;
+  start: number;
+  end: number;
+  snap: boolean;
+  spec: LoopSpec;
+  audio: boolean;
+}
+
+/** Requests that ask for the same loop share a key (the chain is the one on screen). */
+const loopKey = (q: Omit<LoopQuery, "chain" | "audio">): string =>
+  JSON.stringify([q.len, q.start, q.end, q.snap, q.spec.fade_ms, q.spec.curve, q.spec.placement]);
+
+/** Answers kept for keys seen lately (their seam views and crossfades are small). */
+const LOOP_ANSWERS_KEPT = 16;
+
+function rememberLoop(map: Map<string, LoopResult>, key: string, res: LoopResult): void {
+  map.delete(key);
+  // The baked audio stays with the one loop that plays, not here.
+  map.set(key, res.channels ? { ...res, channels: null } : res);
+  while (map.size > LOOP_ANSWERS_KEPT) {
+    const oldest = map.keys().next();
+    if (oldest.done) {
+      break;
+    }
+    map.delete(oldest.value);
+  }
+}
+
+/** The seam audition starts this long before the loop's wrap, at most 3/4 into the loop. */
+const SEAM_PREROLL_S = 1.2;
+
+function seamAuditionOffset(length: number, sampleRate: number): number {
+  const loopLen = Math.max(2, length);
+  const preRoll = Math.min(Math.floor(loopLen * 0.75), Math.round(sampleRate * SEAM_PREROLL_S));
+  return Math.max(0, loopLen - preRoll);
+}
+
 interface MultiOutput {
   id: string;
   name: string;
@@ -154,10 +188,10 @@ interface MultiOutput {
   start: number | null;
 }
 
-const DEFAULT_LOOP_FADE_MS = 350;
 /** Renders the source as it is: what the Studio shows and plays before any edit. */
 const DRY_CHAIN: FxChainSpec = { version: 1, region: null, modules: [] };
-const DEFAULT_LOOP_CURVE: FadeCurve = "equal-power";
+/** After the loop points stop moving this long (ms), the baked loop is fetched to play. */
+const LOOP_SETTLE_MS = 120;
 
 const CURVE_NAMES: Record<FadeCurve, string> = {
   "equal-power": "equal-power",
@@ -249,7 +283,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const searchAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const takesGridRef = useRef<HTMLDivElement | null>(null);
-  const bakeTimerRef = useRef<number>(0);
 
   const sourceName = sourceFilename(source);
   const libHit = source.kind === "library" ? source.hit : null;
@@ -274,9 +307,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Loop page state. The whole sound loops by default; nothing needs changing for that.
   const [loopStart, setLoopStart] = useState<number>(0);
   const [loopEnd, setLoopEnd] = useState<number>(0);
-  const [fadeMs, setFadeMs] = useState<number>(DEFAULT_LOOP_FADE_MS);
-  const [fadeCurve, setFadeCurve] = useState<FadeCurve>(DEFAULT_LOOP_CURVE);
-  const [bakeMode, setBakeMode] = useState<BakeMode>("auto");
+  /** Snap both loop points to zero crossings when the backend bakes them next (they were just
+   * moved with Snap on); the answer's snapped points replace them. */
+  const [loopSnap, setLoopSnap] = useState<boolean>(false);
+  /** The crossfade settings, and their defaults from the backend; null until the registry has
+   * loaded. */
+  const [loopDefaults, setLoopDefaults] = useState<LoopSpec | null>(null);
+  const [loopSpec, setLoopSpec] = useState<LoopSpec | null>(null);
+  const fadeMs = loopSpec?.fade_ms ?? 0;
+  const setFadeMs = useCallback((ms: number) => setLoopSpec((s) => s && { ...s, fade_ms: ms }), []);
+  const setFadeCurve = useCallback(
+    (curve: FadeCurve) => setLoopSpec((s) => s && { ...s, curve }),
+    []
+  );
+  const setBakeMode = useCallback(
+    (placement: BakeMode) => setLoopSpec((s) => s && { ...s, placement }),
+    []
+  );
   const [snapZero, setSnapZero] = useState<boolean>(true);
   const [activeMarker, setActiveMarker] = useState<"start" | "end">("start");
 
@@ -354,6 +401,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           setVarSpec((s) => s ?? reg.variation_defaults);
           setSplitLimits(reg.split);
           setSplitSpec((s) => s ?? splitDefaults(reg.split));
+          setLoopDefaults(reg.loop);
+          setLoopSpec((s) => s ?? reg.loop);
         }
       })
       .catch((err: unknown) => {
@@ -453,19 +502,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const showFinal = viewPref === "final";
   /** A backend render of the edit is queued or running. */
   const [rendering, setRendering] = useState<boolean>(false);
-  const [bakedChannels, setBakedChannels] = useState<Float32Array[] | null>(
-    null
-  );
-  const [resolvedMode, setResolvedMode] = useState<ResolvedMode>("head");
-  const [fadeAtHead, setFadeAtHead] = useState<boolean>(false);
-  /** Source samples between S and the baked loop's first sample (an Internal loop's fade). */
-  const [loopHeadSkip, setLoopHeadSkip] = useState<number>(0);
-  const [seamMetrics, setSeamMetrics] = useState<SeamMetrics>({
-    stepDelta: 0,
-    slopeContinuity: 1,
-    energyMatch: 1,
-    seamScore: 1,
-  });
+  /** The backend's latest answer for the loop: its layout, seam view, metrics and crossfade,
+   * with the request it answers. Follows the loop points a round trip behind. */
+  const [loopView, setLoopView] = useState<{ q: LoopQuery; res: LoopResult } | null>(null);
+  /** The baked loop that plays and is output, and the keys of the requests it answers. */
+  const [loopBaked, setLoopBaked] = useState<{ keys: string[]; res: LoopResult } | null>(null);
+  const bakedChannels = loopBaked?.res.channels ?? null;
+  /** Frame of the edited sound where the playing loop's first frame sits (past an Internal
+   * loop's head). */
+  const loopPlayStart = loopBaked ? loopBaked.res.start + loopBaked.res.headSkip : loopStart;
   const [signalStats, setSignalStats] = useState<SignalStats>({
     peakDbfs: -120,
     rmsDbfs: -120,
@@ -620,11 +665,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const fileLoopRef = useRef(fileLoopOn);
   fileLoopRef.current = fileLoopOn;
 
-  const fadeSamples = useMemo(
-    () => Math.max(0, Math.round((fadeMs / 1000) * sampleRate)),
-    [fadeMs, sampleRate]
-  );
-
   // Ensure Web Audio transport exists
   const ensureTransport = useCallback((): StudioTransport => {
     if (!transportRef.current) {
@@ -667,7 +707,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   useEffect(() => {
     return () => {
       searchAbortRef.current?.abort();
-      window.clearTimeout(bakeTimerRef.current);
       const activeVar = varSourceRef.current;
       varSourceRef.current = null;
       try {
@@ -692,6 +731,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       setSampleRate(sr);
       setLoopStart(0);
       setLoopEnd(len);
+      setLoopSnap(false);
       cursorRef.current = 0;
       cursorVisibleRef.current = false;
       setTimePosText("0:00.00");
@@ -851,6 +891,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         // the same (a shifted trim): loop the whole edited sound again.
         setLoopStart(0);
         setLoopEnd(newLen);
+        setLoopSnap(false);
         setCandidates([]);
         setNoLoopsReason(null);
         setCandIndex(-1);
@@ -1168,13 +1209,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
   // re-registers the handler build on the newest position, not a stale one.
-  const markersRef = useRef({ cropIn: 0, cropOut: 0, loopStart: 0, loopEnd: 0, loopHeadSkip: 0 });
+  const markersRef = useRef({ cropIn: 0, cropOut: 0, loopStart: 0, loopEnd: 0, loopPlayStart: 0 });
   markersRef.current = {
     cropIn: cropStartSamples,
     cropOut: cropEndSamples,
     loopStart,
     loopEnd,
-    loopHeadSkip,
+    loopPlayStart,
   };
 
   // Where the playhead is in an EQ's input, for its live input spectrum: `reversed` when an
@@ -1187,7 +1228,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return null;
       }
       const m = markersRef.current;
-      const inEdit = tp.mode === "loop" ? m.loopStart + m.loopHeadSkip + p : p;
+      const inEdit = tp.mode === "loop" ? m.loopPlayStart + p : p;
       const { cropIn, cropOut } = markersRef.current;
       // In the trimmed region's frame (the module view's input) or in the source's.
       const base = inRegion ? 0 : cropIn;
@@ -1271,81 +1312,120 @@ export const StudioView: React.FC<StudioViewProps> = ({
       });
   }, [sourceChannels, sampleRate, dispatchChain, reportError]);
 
-  // Bake the loop & update the transport whenever the edit or loop params change
-  const performBake = useCallback(
-    (
-      proc: Float32Array[],
-      sr: number,
-      start: number,
-      end: number,
-      fadeS: number,
-      curve: FadeCurve,
-      mode: BakeMode
-    ) => {
-      const len = proc[0]?.length ?? 0;
-      if (len < 2) {
-        return;
-      }
-      const clampedStart = Math.max(0, Math.min(Math.floor(start), len - 2));
-      const clampedEnd = Math.max(
-        clampedStart + 2,
-        Math.min(Math.floor(end), len)
-      );
-
-      try {
-        const res = bakeLoop(proc, {
-          start: clampedStart,
-          end: clampedEnd,
-          fadeLength: fadeS,
-          curve,
-          mode,
-        });
-        setBakedChannels(res.buffers);
-        setResolvedMode(res.mode);
-        setFadeAtHead(res.fadeAtHead);
-        setLoopHeadSkip(res.headSkip);
-        setSeamMetrics(evaluateBakedSeam(res.buffers, sr));
-
-        const tp = ensureTransport();
-        tp.setLoopAudio(tp.makeBuffer(res.buffers, sr));
-      } catch (err) {
-        reportError(err instanceof Error ? err.message : String(err));
-      }
-    },
+  // The loop (ADR 0029): the backend bakes it. Every change to the points or the crossfade asks
+  // for its layout, seam view, metrics and crossfade (coalesced: one request in flight, only the
+  // latest waits); once the points settle, the baked loop itself comes, to play and output.
+  /** Answers without audio, by request key, newest last: a change back, or the snapped points'
+   * own request, needs no round trip. Cleared with the sound. */
+  const loopAnswers = useRef(new Map<string, LoopResult>());
+  /** The key of the loop on screen now; an answer for another one is only shown, never played. */
+  const loopKeyRef = useRef<string | null>(null);
+  const loopBakedRef = useRef(loopBaked);
+  loopBakedRef.current = loopBaked;
+  /** Play was asked for before any baked loop arrived: from the loop's start, or shortly
+   * before its wrap (the seam audition). */
+  const playLoopOnBake = useRef<"start" | "seam" | null>(null);
+  /** The next baked loop is fetched without waiting for the points to settle. */
+  const loopSettleNow = useRef(false);
+  const loopRequests = useMemo(
+    () =>
+      coalescer(
+        (q: LoopQuery) => {
+          const session = fxRef.current;
+          return session
+            ? session.loop(q.chain, q, renderJobs.current.controller.signal)
+            : Promise.reject(new Error("No sound loaded"));
+        },
+        (res: LoopResult, q) => {
+          // The edit changed meanwhile: its positions point into other audio.
+          if (res.frames !== q.len || (processedChainRef.current ?? DRY_CHAIN) !== q.chain) {
+            return;
+          }
+          const key = loopKey(q);
+          const current = key === loopKeyRef.current;
+          const keys = [key];
+          rememberLoop(loopAnswers.current, key, res);
+          if (current && q.snap) {
+            // The snapped points replace the ones asked for; this answer stands for them too.
+            const snapped = loopKey({ ...q, start: res.start, end: res.end, snap: false });
+            keys.push(snapped);
+            rememberLoop(loopAnswers.current, snapped, res);
+            loopKeyRef.current = snapped;
+            setLoopStart(res.start);
+            setLoopEnd(res.end);
+            setLoopSnap(false);
+          }
+          setLoopView({ q, res });
+          if (res.channels && current) {
+            setLoopBaked({ keys, res });
+            const tp = ensureTransport();
+            tp.setLoopAudio(tp.makeBuffer(res.channels, res.sampleRate));
+            const pending = playLoopOnBake.current;
+            playLoopOnBake.current = null;
+            if (pending) {
+              tp.playLoop(pending === "seam" ? seamAuditionOffset(res.length, res.sampleRate) : 0);
+            }
+          }
+        },
+        (err: unknown) => {
+          playLoopOnBake.current = null;
+          if (!renderJobs.current.controller.signal.aborted) {
+            reportError(`Loop failed: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      ),
     [ensureTransport, reportError]
   );
-
-  const bakeCurrent = useCallback(() => {
-    if (processedChannels) {
-      performBake(
-        processedChannels,
-        sampleRate,
-        loopStart,
-        loopEnd,
-        fadeSamples,
-        fadeCurve,
-        bakeMode
-      );
-    }
-  }, [
-    processedChannels,
-    sampleRate,
-    loopStart,
-    loopEnd,
-    fadeSamples,
-    fadeCurve,
-    bakeMode,
-    performBake,
-  ]);
-
+  // Answers belong to the sound they were made of: dropped while it renders anew.
+  const [loopBasis, setLoopBasis] = useState(processedChannels);
+  if (loopBasis !== processedChannels) {
+    setLoopBasis(processedChannels);
+    setLoopView(null);
+    setLoopBaked(null);
+    loopAnswers.current.clear();
+  }
+  const loopQuery = useMemo(
+    (): Omit<LoopQuery, "audio"> | null =>
+      onLoopPage && processedChannels && loopSpec
+        ? {
+            chain: processedChainRef.current ?? DRY_CHAIN,
+            len: processedChannels[0]?.length ?? 0,
+            start: loopStart,
+            end: loopEnd,
+            snap: loopSnap,
+            spec: loopSpec,
+          }
+        : null,
+    [onLoopPage, processedChannels, loopSpec, loopStart, loopEnd, loopSnap]
+  );
   useEffect(() => {
-    if (!processedChannels || processedChannels.length === 0) {
+    if (!loopQuery) {
+      loopRequests.cancel();
+      loopKeyRef.current = null;
       return;
     }
-    window.clearTimeout(bakeTimerRef.current);
-    bakeTimerRef.current = window.setTimeout(bakeCurrent, 60);
-    return () => window.clearTimeout(bakeTimerRef.current);
-  }, [processedChannels, bakeCurrent]);
+    const key = loopKey(loopQuery);
+    loopKeyRef.current = key;
+    const baked = loopBakedRef.current;
+    if (baked?.keys.includes(key)) {
+      setLoopView({ q: { ...loopQuery, audio: true }, res: baked.res });
+      return;
+    }
+    const known = loopAnswers.current.get(key);
+    // Nothing to play yet: the baked loop comes at once, with the rest of the answer.
+    const now = !baked || loopSettleNow.current;
+    loopSettleNow.current = false;
+    if (known) {
+      setLoopView({ q: { ...loopQuery, audio: false }, res: known });
+    } else if (!now) {
+      loopRequests.request({ ...loopQuery, audio: false });
+    }
+    const timer = window.setTimeout(
+      () => loopRequests.request({ ...loopQuery, audio: true }),
+      now ? 0 : LOOP_SETTLE_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [loopQuery, loopRequests]);
 
   // What 'file' playback plays: the edit's result, or the selected module's delta while that is
   // on. The delta is in the module's own frame; an odd number of Reverse modules after it flips
@@ -1395,40 +1475,26 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
   }, [onLoopPage, bakedChannels, processedChannels]);
 
-  // Snap helper
-  const snapSample = useCallback(
-    (sample: number, doSnap = snapZero): number => {
-      const ch = processedChannels?.[0] ?? sourceChannels?.[0];
-      if (!ch) {
-        return Math.round(sample);
-      }
-      return doSnap
-        ? snapToZeroCrossing(ch, sample, 4096, "rising")
-        : Math.round(sample);
-    },
-    [processedChannels, sourceChannels, snapZero]
-  );
-
+  /** Move the loop points (kept inside the sound, at least two frames apart). With `shouldSnap`
+   * the backend moves them onto zero crossings when it bakes them, and they follow. */
   const updateLoopPoints = useCallback(
     (
       nextStart: number,
       nextEnd: number,
       shouldSnap = snapZero
     ): [number, number] | null => {
-      const ch = processedChannels?.[0] ?? sourceChannels?.[0];
-      if (!ch) {
+      const len = (processedChannels ?? sourceChannels)?.[0]?.length ?? 0;
+      if (len < 2) {
         return null;
       }
-      const len = ch.length;
-      const s = shouldSnap ? snapSample(nextStart, true) : Math.round(nextStart);
-      const e = shouldSnap ? snapSample(nextEnd, true) : Math.round(nextEnd);
-      const clampedS = Math.max(0, Math.min(s, len - 2));
-      const clampedE = Math.max(clampedS + 2, Math.min(e, len));
-      setLoopStart(clampedS);
-      setLoopEnd(clampedE);
-      return [clampedS, clampedE];
+      const s = Math.max(0, Math.min(Math.round(nextStart), len - 2));
+      const e = Math.max(s + 2, Math.min(Math.round(nextEnd), len));
+      setLoopStart(s);
+      setLoopEnd(e);
+      setLoopSnap(shouldSnap);
+      return [s, e];
     },
-    [processedChannels, sourceChannels, snapZero, snapSample]
+    [processedChannels, sourceChannels, snapZero]
   );
 
   // Playhead RAF loop (only for the session in front)
@@ -1448,7 +1514,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             p === null
               ? null
               : tp.mode === "loop"
-              ? offsetInRaw + loopStart + loopHeadSkip + p
+              ? offsetInRaw + loopPlayStart + p
               : offsetInRaw + p;
           if (shown !== null) {
             cursorRef.current = shown - offsetInRaw;
@@ -1494,7 +1560,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [active, processedChannels, loopStart, loopHeadSkip, sampleRate, showCrop, cropStartSamples]);
+  }, [active, processedChannels, loopPlayStart, sampleRate, showCrop, cropStartSamples]);
 
   // Transport actions
   /** Plain playback takes over from a piece: no stop at its end any more. */
@@ -1510,11 +1576,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     stopVariationPlayback();
     clearPiecePlayback();
     const tp = ensureTransport();
-    if (tp.playing) {
+    if (tp.playing || playLoopOnBake.current) {
+      playLoopOnBake.current = null;
       tp.pause();
       const p = tp.positionSamples();
       if (p !== null) {
-        cursorRef.current = tp.mode === "loop" ? loopStart + loopHeadSkip + p : p;
+        cursorRef.current = tp.mode === "loop" ? loopPlayStart + p : p;
       }
       setIsPlaying(false);
     } else {
@@ -1522,11 +1589,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const cur = cursorRef.current;
       const len = processedChannels[0]?.length ?? 0;
       if (loopAudition) {
-        bakeCurrent();
-        const layout = loopLayout(loopStart, loopEnd, fadeSamples, bakeMode, len);
-        const rel = cur - (loopStart + layout.headSkip);
-        const offset = rel >= 0 && rel < layout.length ? rel : 0;
-        tp.playLoop(offset);
+        const baked = loopBaked?.res;
+        if (baked) {
+          const rel = cur - loopPlayStart;
+          tp.playLoop(rel >= 0 && rel < baked.length ? rel : 0);
+        } else {
+          // Starts when the backend's bake arrives.
+          playLoopOnBake.current = "start";
+        }
       } else {
         tp.playFile(cur >= len - 1 ? 0 : cur);
       }
@@ -1535,13 +1605,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, [
     processedChannels,
     ensureTransport,
-    loopStart,
-    loopEnd,
-    loopHeadSkip,
-    fadeSamples,
-    bakeMode,
+    loopBaked,
+    loopPlayStart,
     loopAudition,
-    bakeCurrent,
     stopVariationPlayback,
     clearPiecePlayback,
   ]);
@@ -1549,6 +1615,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const stopPlayback = useCallback(() => {
     stopVariationPlayback();
     clearPiecePlayback();
+    playLoopOnBake.current = null;
     const tp = transportRef.current;
     if (!tp) {
       return;
@@ -1578,37 +1645,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
       return;
     }
     const tp = ensureTransport();
-    bakeCurrent();
-    // The baked loop: an Internal one starts a fade after S and is that much shorter.
-    const layout = loopLayout(
-      loopStart,
-      loopEnd,
-      fadeSamples,
-      bakeMode,
-      processedChannels[0]?.length ?? 0
-    );
-    const loopLen = Math.max(2, layout.length);
-    // Start 1.2 seconds before the seam wrap so the listener immediately hears the wrap
-    const preRollSamples = Math.min(
-      Math.floor(loopLen * 0.75),
-      Math.round(sampleRate * 1.2)
-    );
-    const startOffset = Math.max(0, loopLen - preRollSamples);
-    cursorRef.current = loopStart + layout.headSkip + startOffset;
+    const baked = loopBaked?.res;
+    if (baked) {
+      // Start shortly before the wrap, so the listener hears it at once.
+      const offset = seamAuditionOffset(baked.length, sampleRate);
+      cursorRef.current = loopPlayStart + offset;
+      tp.playLoop(offset);
+    } else {
+      playLoopOnBake.current = "seam";
+    }
     cursorVisibleRef.current = true;
-    tp.playLoop(startOffset);
     setIsPlaying(true);
     setStatusMsg("Auditioning loop seam wrap (E → S)…");
-  }, [
-    processedChannels,
-    ensureTransport,
-    bakeCurrent,
-    sampleRate,
-    loopStart,
-    loopEnd,
-    fadeSamples,
-    bakeMode,
-  ]);
+  }, [processedChannels, ensureTransport, loopBaked, loopPlayStart, sampleRate]);
 
   const seekToSample = useCallback(
     (sample: number) => {
@@ -1626,13 +1675,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (!tp || !tp.playing) {
         return;
       }
-      if (loopAudition && s >= loopStart && s < loopEnd) {
-        const layout = loopLayout(loopStart, loopEnd, fadeSamples, bakeMode, len);
-        const offset = Math.max(
-          0,
-          Math.min(Math.max(0, layout.length - 1), s - loopStart - layout.headSkip)
-        );
-        tp.playLoop(offset);
+      const baked = loopBaked?.res;
+      if (loopAudition && baked && s >= loopStart && s < loopEnd) {
+        tp.playLoop(Math.max(0, Math.min(baked.length - 1, s - loopPlayStart)));
       } else {
         tp.playFile(s);
       }
@@ -1642,10 +1687,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
       showCrop,
       cropStartSamples,
       loopAudition,
+      loopBaked,
       loopStart,
       loopEnd,
-      fadeSamples,
-      bakeMode,
+      loopPlayStart,
     ]
   );
 
@@ -1687,6 +1732,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       }
       stopVariationPlayback();
       clearPiecePlayback();
+      playLoopOnBake.current = null;
       transportRef.current?.stop();
       cursorRef.current = 0;
       cursorVisibleRef.current = false;
@@ -1706,6 +1752,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
     // A replaced session is held for Undo: it comes back without a dialog in front.
     setSaveDlg(null);
     stopVariationPlayback();
+    if (playLoopOnBake.current) {
+      playLoopOnBake.current = null;
+      setIsPlaying(false);
+    }
     const tp = transportRef.current;
     if (tp?.playing) {
       const p = tp.positionSamples();
@@ -1713,7 +1763,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (p !== null) {
         cursorRef.current =
           tp.mode === "loop"
-            ? markersRef.current.loopStart + markersRef.current.loopHeadSkip + p
+            ? markersRef.current.loopPlayStart + p
             : p;
       }
       setIsPlaying(false);
@@ -1732,26 +1782,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (!pts) {
         return;
       }
-      // Seek against the new region: the loop state hasn't updated yet, so
-      // seekToSample would test against the old one and drop to file playback.
-      const [s, e] = pts;
-      cursorRef.current = s;
+      cursorRef.current = pts[0];
       cursorVisibleRef.current = true;
       const tp = transportRef.current;
       if (tp?.playing) {
-        if (loopAudition) {
-          performBake(
-            processedChannels,
-            sampleRate,
-            s,
-            e,
-            fadeSamples,
-            fadeCurve,
-            bakeMode
+        const len = processedChannels[0]?.length ?? 0;
+        const same =
+          loopSpec &&
+          loopBaked?.keys.includes(
+            loopKey({ len, start: pts[0], end: pts[1], snap: snapZero, spec: loopSpec })
           );
+        if (loopAudition && same) {
           tp.playLoop(0);
+        } else if (loopAudition) {
+          // The new loop plays from its start as soon as it is baked; the old one plays until.
+          playLoopOnBake.current = "start";
+          loopSettleNow.current = true;
         } else {
-          tp.playFile(s);
+          tp.playFile(pts[0]);
         }
       }
       const pct = Math.round(c.score * 100);
@@ -1769,10 +1817,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       snapZero,
       sampleRate,
       loopAudition,
-      performBake,
-      fadeSamples,
-      fadeCurve,
-      bakeMode,
+      loopSpec,
+      loopBaked,
     ]
   );
 
@@ -1868,42 +1914,28 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const resetLoop = useCallback(() => {
     setLoopStart(0);
     setLoopEnd(processedChannels?.[0]?.length ?? 0);
-    setFadeMs(DEFAULT_LOOP_FADE_MS);
-    setFadeCurve(DEFAULT_LOOP_CURVE);
-    setBakeMode("auto");
+    setLoopSnap(false);
+    setLoopSpec(loopDefaults);
     setCandidates([]);
     setNoLoopsReason(null);
     setCandIndex(-1);
     setStatusMsg("The whole sound loops again");
-  }, [processedChannels]);
+  }, [processedChannels, loopDefaults]);
 
-  /** The baked loop and the frame of the edited sound it starts at, rendered now without waiting for the debounced bake. */
-  const bakeLoopWithStart = useCallback((): {
+  /** The baked loop of the points and crossfade on screen, and the frame of the edited sound
+   * it starts at: the one playing when it is current, else baked now. */
+  const bakedLoopNow = useCallback(async (): Promise<{
     channels: Float32Array[];
     start: number;
-  } | null => {
-    if (!processedChannels) {
+  } | null> => {
+    const session = fxRef.current;
+    if (!loopQuery || !session) {
       return null;
     }
-    const len = processedChannels[0]?.length ?? 0;
-    if (len < 2) {
-      return null;
-    }
-    const s = Math.max(0, Math.min(Math.floor(loopStart), len - 2));
-    const e = Math.max(s + 2, Math.min(Math.floor(loopEnd), len));
-    const baked = bakeLoop(processedChannels, {
-      start: s,
-      end: e,
-      fadeLength: fadeSamples,
-      curve: fadeCurve,
-      mode: bakeMode,
-    });
-    return { channels: baked.buffers, start: s + baked.headSkip };
-  }, [processedChannels, loopStart, loopEnd, fadeSamples, fadeCurve, bakeMode]);
-  const bakeLoopNow = useCallback(
-    (): Float32Array[] | null => bakeLoopWithStart()?.channels ?? null,
-    [bakeLoopWithStart]
-  );
+    const baked = loopBaked?.keys.includes(loopKey(loopQuery)) ? loopBaked.res : null;
+    const res = baked ?? (await session.loop(loopQuery.chain, { ...loopQuery, audio: true }));
+    return res.channels && { channels: res.channels, start: res.start + res.headSkip };
+  }, [loopQuery, loopBaked]);
 
   // A loop made here and edited again saves as "x.edit", not "x.loop.edit";
   // only derived names are stripped, so a real "foo.edit.wav" keeps its name.
@@ -2247,7 +2279,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     () => variations.filter((v) => v.selected),
     [variations]
   );
-  const outputChannels = onLoopPage ? bakedChannels : processedChannels;
+  /** The loop is baked when it is output, so it needs only the sound and its settings. */
+  const outputReady = Boolean(processedChannels && (!onLoopPage || loopSpec));
   const outputStem = `${stemBase}${onLoopPage ? ".loop" : ".edit"}`;
   /** The Variations and Split pages output several files; the others one. */
   const multiOutputs = useMemo((): MultiOutput[] | null => {
@@ -2360,11 +2393,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   ]);
 
   /** This page's single-file output, rendered now (the debounced bake may lag the markers). */
-  const currentOutput = useCallback((): {
+  const currentOutput = useCallback(async (): Promise<{
     channels: Float32Array[];
     source: OutputSource;
     markers?: OutputMarker[];
-  } | null => {
+  } | null> => {
     if (splitAsOneFile) {
       return (
         splitJoined && {
@@ -2376,7 +2409,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
       );
     }
     if (onLoopPage) {
-      const baked = bakeLoopWithStart();
+      const baked = await bakedLoopNow().catch((err: unknown) => {
+        reportError(`Loop failed: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      });
       return baked && { channels: baked.channels, source: outputSource(baked.start, true) };
     }
     return processedChannels && { channels: processedChannels, source: outputSource(0, false) };
@@ -2384,14 +2420,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
     splitAsOneFile,
     splitJoined,
     onLoopPage,
-    bakeLoopWithStart,
+    bakedLoopNow,
+    reportError,
     processedChannels,
     outputSource,
   ]);
 
   const downloadOutput = useCallback(
     async (filename: string): Promise<boolean> => {
-      const out = currentOutput();
+      const out = await currentOutput();
       if (!formats || !resolvedExport || !out || out.channels.length === 0) {
         return false;
       }
@@ -2426,7 +2463,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const saveOutputToLibrary = useCallback(
     async (name: string, overwrite: boolean): Promise<boolean> => {
-      const out = currentOutput();
+      const out = await currentOutput();
       if (!formats || !resolvedExport || !saveFolder || !out || out.channels.length === 0) {
         return false;
       }
@@ -2620,7 +2657,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         const ext = splitAsOneFile ? normalizeSpec(formats, { ...start, format: "wav" }) : start;
         setSaveName(`${stem}${extensionOf(formats, ext)}`);
       } else {
-        if (!outputChannels) {
+        if (!outputReady) {
           return;
         }
         setSaveName(`${outputStem}${extensionOf(formats, start)}`);
@@ -2640,7 +2677,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       page,
       multiOutputs,
       stemBase,
-      outputChannels,
+      outputReady,
       outputStem,
       splitAsOneFile,
     ]
@@ -2880,9 +2917,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const loopTouched =
     loopStart !== 0 ||
     (procLen > 0 && loopEnd !== procLen) ||
-    fadeMs !== DEFAULT_LOOP_FADE_MS ||
-    fadeCurve !== DEFAULT_LOOP_CURVE ||
-    bakeMode !== "auto";
+    (loopSpec !== null &&
+      loopDefaults !== null &&
+      (loopSpec.fade_ms !== loopDefaults.fade_ms ||
+        loopSpec.curve !== loopDefaults.curve ||
+        loopSpec.placement !== loopDefaults.placement));
   const chainActive = doc.modules.some((m) => m.enabled) || Math.abs(doc.outputGainDb) > 0.01;
   const dirty =
     source.kind === "derived" ||
@@ -3224,8 +3263,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   ]);
 
   const totalSamples = procLen;
-  // What loops: an Internal loop is a fade shorter than its region (see bakeLoop).
-  const loopDurationS = Math.max(0, (loopEnd - loopStart - loopHeadSkip) / sampleRate);
+  // What loops: an Internal loop is a fade shorter than its region (backend/fx/loop.py).
+  const loopDurationS = Math.max(
+    0,
+    (loopView ? loopView.res.length : loopEnd - loopStart) / sampleRate
+  );
   const totalDurationS = Math.max(0, totalSamples / sampleRate);
 
   const cropMarkers = useMemo(() => {
@@ -3258,42 +3300,42 @@ export const StudioView: React.FC<StudioViewProps> = ({
     cropEndSamples,
   ]);
 
-  const loopRegionMarkers = useMemo(() => {
+  const loopRegionMarkers = useMemo((): LoopMarkers | null => {
     if (!processedChannels || !onLoopPage) {
       return null;
     }
+    const res = loopView?.res;
+    // With the baked loop at hand its crossfade is drawn exactly, from its own frames.
+    const played = res && loopBaked?.res === res ? res.channels : null;
+    const exact =
+      res && played
+        ? played.map((ch) =>
+            res.fadeAtHead ? ch.subarray(0, res.fade) : ch.subarray(ch.length - res.fade)
+          )
+        : null;
+    const crossfade = res
+      ? exact
+        ? { ...res.crossfade, block: 1, mins: exact, maxs: exact }
+        : res.crossfade
+      : null;
     return {
       start: loopStart,
       end: loopEnd,
-      // An Internal crossfade is at most half the region (see loopLayout).
-      fade:
-        resolvedMode === "head"
-          ? Math.min(fadeSamples, Math.floor((loopEnd - loopStart) / 2))
-          : fadeSamples,
-      fadeAtHead,
+      fade: res?.fade ?? 0,
+      fadeAtHead: res?.fadeAtHead ?? false,
       startLabel: "S",
       endLabel: "E",
-      curve: fadeCurve,
-      mode: resolvedMode,
+      curve: loopView?.q.spec.curve,
+      mode: res?.mode,
+      crossfade,
     };
-  }, [
-    processedChannels,
-    onLoopPage,
-    loopStart,
-    loopEnd,
-    fadeSamples,
-    fadeAtHead,
-    fadeCurve,
-    resolvedMode,
-  ]);
+  }, [processedChannels, onLoopPage, loopStart, loopEnd, loopView, loopBaked]);
 
-  const placementRoom = useMemo(() => {
-    const len = processedChannels?.[0]?.length ?? 0;
-    return {
-      pre: placementFits("pre", loopStart, loopEnd, fadeSamples, len),
-      post: placementFits("post", loopStart, loopEnd, fadeSamples, len),
-    };
-  }, [processedChannels, loopStart, loopEnd, fadeSamples]);
+  /** Whether Pre-roll and Post-roll have room for the crossfade (unknown until the backend
+   * answers: neither). */
+  const placementRoom = loopView?.res.fits ?? { pre: false, post: false };
+  const resolvedMode = loopView?.res.mode;
+  const seamScore = loopView?.res.metrics.seamScore ?? null;
 
   const resolvedModeLabel =
     resolvedMode === "pre"
@@ -3326,8 +3368,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       : page === "loop"
       ? [
           fromEdit,
-          fadeMs > 0
-            ? `${Math.round(fadeMs)} ms ${CURVE_NAMES[fadeCurve]} crossfade baked in`
+          loopSpec && fadeMs > 0
+            ? `${Math.round(fadeMs)} ms ${CURVE_NAMES[loopSpec.curve]} crossfade baked in`
             : "No crossfade",
         ]
       : page === "split"
@@ -3353,7 +3395,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const ready =
       forPage === "variations" || forPage === "split"
         ? multiCount > 0
-        : Boolean(forPage === "loop" ? bakedChannels : processedChannels);
+        : Boolean(processedChannels && (forPage !== "loop" || loopSpec));
     return (
       <>
         {canSaveToLibrary && (
@@ -3475,7 +3517,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 type="button"
                 disabled={!processedChannels}
                 onClick={() =>
-                  replaceSourceWith(`${baseName}.loop`, bakeLoopNow(), sampleRate)
+                  void bakedLoopNow().then(
+                    (baked) => replaceSourceWith(`${baseName}.loop`, baked?.channels ?? null, sampleRate),
+                    (err: unknown) =>
+                      reportError(`Loop failed: ${err instanceof Error ? err.message : String(err)}`)
+                  )
                 }
                 className="ds-btn ds-btn-ghost"
                 aria-label="Edit loop"
@@ -3599,7 +3645,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <span className="sfx-hud-pill">
                     Length <b>{loopDurationS.toFixed(3)}s</b>
                   </span>
-                  {fadeMs > 0 && (
+                  {fadeMs > 0 && resolvedMode && (
                     <span className="sfx-hud-pill fade">
                       Crossfade <b>{Math.round(fadeMs)} ms</b> · {resolvedModeLabel}
                     </span>
@@ -3919,14 +3965,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <strong
                     style={{
                       color:
-                        seamMetrics.seamScore >= 0.7
+                        seamScore === null
+                          ? undefined
+                          : seamScore >= 0.7
                           ? "var(--success-500)"
-                          : seamMetrics.seamScore >= 0.4
+                          : seamScore >= 0.4
                           ? "var(--warning-500)"
                           : "var(--danger-400)",
                     }}
                   >
-                    {Math.round(seamMetrics.seamScore * 100)}%
+                    {seamScore === null ? "—" : `${Math.round(seamScore * 100)}%`}
                   </strong>
                 </span>
               )}
@@ -4268,16 +4316,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     onJoinAfter={joinAfter}
                   />
                 )}
-                {onLoopPage && (
+                {onLoopPage && loopSpec && (
                   <LoopPanels
                     sampleRate={sampleRate}
                     totalDurationS={totalDurationS}
                     loopDurationS={loopDurationS}
                     fadeMs={fadeMs}
                     setFadeMs={setFadeMs}
-                    fadeCurve={fadeCurve}
+                    fadeCurve={loopSpec.curve}
                     setFadeCurve={setFadeCurve}
-                    bakeMode={bakeMode}
+                    bakeMode={loopSpec.placement}
                     setBakeMode={setBakeMode}
                     resolvedMode={resolvedMode}
                     fits={placementRoom}
@@ -4308,8 +4356,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     setMinLoopSec={setMinLoopSec}
                     searchWindowMs={searchWindowMs}
                     setSearchWindowMs={setSearchWindowMs}
-                    bakedChannels={bakedChannels}
-                    fadeSamples={fadeSamples}
+                    seam={loopView?.res.seam ?? null}
+                    hasCrossfade={(loopView?.res.fade ?? 0) > 0}
                   />
                 )}
 

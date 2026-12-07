@@ -330,8 +330,9 @@ function mockLoopCandidates(
 }
 
 /**
- * The real Split planner (backend/fx/split.py) through `split_backend.py`: one Python process
- * per test worker, started on the first /api/fx/split request. Answers come back in order.
+ * The real Split planner (backend/fx/split.py) and loop bake (backend/fx/loop.py) through
+ * `split_backend.py`: one Python process per test worker, started on the first request that
+ * needs it. Answers come back in order.
  */
 class SplitBackend {
   private proc: ChildProcessWithoutNullStreams | null = null;
@@ -350,16 +351,25 @@ class SplitBackend {
     return proc;
   }
 
-  plan(
+  ask(
+    route: "split" | "split/output" | "loop",
     src: { channels: Float32Array[]; sampleRate: number },
     body: unknown,
-    output = false
-  ): Promise<{ ok?: unknown; error?: string }> {
+    format = "f32"
+  ): Promise<{ ok?: unknown; bytes?: string; error?: string }> {
     this.proc ??= this.start();
     const audio = Buffer.from(planar(src.channels).buffer).toString("base64");
-    const line = JSON.stringify({ audio, channels: src.channels.length, sample_rate: src.sampleRate, body, output });
+    const line = JSON.stringify({
+      route,
+      audio,
+      channels: src.channels.length,
+      sample_rate: src.sampleRate,
+      body,
+      format,
+      output: route === "split/output",
+    });
     return new Promise((resolve) => {
-      this.waiting.push((answer) => resolve(JSON.parse(answer) as { ok?: unknown; error?: string }));
+      this.waiting.push((answer) => resolve(JSON.parse(answer) as { ok?: unknown; bytes?: string; error?: string }));
       this.proc?.stdin.write(line + "\n");
     });
   }
@@ -382,6 +392,20 @@ export class FxMock {
   splitMaxInFlight = 0;
   /** Every /api/fx/split/output request body. */
   readonly splitOutputCalls: unknown[] = [];
+  /** Every /api/fx/loop request: its points, snap and whether it asked for audio, and the
+   * points the backend answered with (snapped when asked). */
+  readonly loopCalls: {
+    start: number;
+    end: number;
+    snap: boolean;
+    audio: boolean;
+    answer?: { start: number; end: number };
+  }[] = [];
+  /** How long a loop request takes, to see requests coalesce. */
+  loopDelayMs = 0;
+  /** Loop requests being answered right now, and the most at once. */
+  loopInFlight = 0;
+  loopMaxInFlight = 0;
   /** How many /api/fx/trace requests were answered. */
   traceCalls = 0;
   /** How long a variations request takes, to see the busy state. */
@@ -514,7 +538,7 @@ export class FxMock {
         await new Promise((r) => setTimeout(r, this.splitDelayMs));
       }
       splitBackend ??= new SplitBackend();
-      const answer = await splitBackend.plan({ channels: chs, sampleRate: src.sampleRate }, body);
+      const answer = await splitBackend.ask("split", { channels: chs, sampleRate: src.sampleRate }, body);
       this.splitInFlight -= 1;
       await (answer.error === undefined ? json(answer.ok) : json({ detail: answer.error }, 422));
       return true;
@@ -529,7 +553,7 @@ export class FxMock {
       const { chs } = renderChain(src, body.chain);
       this.splitOutputCalls.push(body);
       splitBackend ??= new SplitBackend();
-      const answer = await splitBackend.plan({ channels: chs, sampleRate: src.sampleRate }, body, true);
+      const answer = await splitBackend.ask("split/output", { channels: chs, sampleRate: src.sampleRate }, body);
       const made = (answer.ok ?? []) as { name: string; channels: number; frames: number; audio: string }[];
       const head = Buffer.from(
         JSON.stringify({
@@ -544,6 +568,55 @@ export class FxMock {
         status: 200,
         headers: { "Content-Type": "application/octet-stream" },
         body: Buffer.concat([len, head, ...made.map((m) => Buffer.from(m.audio, "base64"))]),
+      });
+      return true;
+    }
+    if (p === "/api/fx/loop") {
+      const body = JSON.parse(req.postData() ?? "{}") as {
+        source_id: string;
+        chain: ChainJson;
+        start: number;
+        end: number;
+        snap?: boolean;
+        audio?: boolean;
+      };
+      const src = this.sources.get(body.source_id);
+      if (!src) {
+        await json({ detail: "source not found" }, 404);
+        return true;
+      }
+      const { chs } = renderChain(src, body.chain);
+      const call: FxMock["loopCalls"][number] = {
+        start: body.start,
+        end: body.end,
+        snap: !!body.snap,
+        audio: !!body.audio,
+      };
+      this.loopCalls.push(call);
+      this.loopInFlight += 1;
+      this.loopMaxInFlight = Math.max(this.loopMaxInFlight, this.loopInFlight);
+      if (this.loopDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, this.loopDelayMs));
+      }
+      splitBackend ??= new SplitBackend();
+      const answer = await splitBackend.ask(
+        "loop",
+        { channels: chs, sampleRate: src.sampleRate },
+        body,
+        url.searchParams.get("format") ?? "f32"
+      );
+      this.loopInFlight -= 1;
+      if (answer.error !== undefined) {
+        await json({ detail: answer.error }, 422);
+        return true;
+      }
+      const bytes = Buffer.from(answer.bytes ?? "", "base64");
+      const head = JSON.parse(bytes.toString("utf8", 4, 4 + bytes.readUInt32LE(0))) as { start: number; end: number };
+      call.answer = { start: head.start, end: head.end };
+      await route.fulfill({
+        status: 200,
+        headers: { "Content-Type": "application/octet-stream" },
+        body: bytes,
       });
       return true;
     }

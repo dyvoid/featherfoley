@@ -3,7 +3,7 @@
  * label and a JSON schema of its parameters. Generated cards build their controls from it.
  */
 
-import type { SplitSpec, VariationSpec } from "../audio/fxClient";
+import type { LoopSpec, SplitSpec, VariationSpec } from "../audio/fxClient";
 import type { OutputRange } from "./outputScale";
 
 export interface ParamSchema {
@@ -71,6 +71,8 @@ export interface Registry {
   split: Record<Exclude<keyof SplitSpec, "fade">, { default: number; min: number; max: number }> & {
     fade: { default: boolean };
   };
+  /** The Loop page's default crossfade. */
+  loop: LoopSpec;
   /** The Output fader's range (dB): its top, and the floor that means silence. */
   output_gain: OutputRange;
 }

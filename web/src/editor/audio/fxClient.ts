@@ -7,6 +7,7 @@
  * served to another machine, which halves the transfer.
  */
 import type { DynamicsTrace } from "../chain/dynamics";
+import type { FadeCurve } from "./fades";
 import type { StoredAs } from "./outputFormat";
 
 export interface FxModuleSpec {
@@ -145,6 +146,129 @@ export interface LoopSearchResult {
   candidates: LoopCandidate[];
   /** Why there are none, for the user. */
   reason: string | null;
+}
+
+/** Where a loop's crossfade material comes from (backend/fx/loop_spec.py). */
+export type BakeMode = "auto" | "pre" | "post" | "head";
+/** The placement a bake used: auto, or one without room, falls back. */
+export type ResolvedMode = "pre" | "post" | "head";
+
+/** The Loop page's crossfade settings; the defaults come from the registry. */
+export interface LoopSpec {
+  fade_ms: number;
+  curve: FadeCurve;
+  placement: BakeMode;
+}
+
+export interface LoopRequest {
+  /** The loop points asked for, in frames of the chain's output. */
+  start: number;
+  end: number;
+  /** Move both onto the nearest rising zero crossing first. */
+  snap: boolean;
+  spec: LoopSpec;
+  /** Also send the baked loop (once the points settle). */
+  audio: boolean;
+}
+
+/** How smooth the baked loop's wrap is. */
+export interface SeamMetrics {
+  stepDelta: number;
+  slopeContinuity: number;
+  energyMatch: number;
+  /** All in one, in [0, 1]. */
+  seamScore: number;
+}
+
+/** The backend's loop of a chain's output (backend/fx/loop.py). */
+export interface LoopResult {
+  /** Length of the looped audio, to check it is still the one on screen. */
+  frames: number;
+  sampleRate: number;
+  /** The loop points used: snapped when asked, clamped. */
+  start: number;
+  end: number;
+  mode: ResolvedMode;
+  /** The crossfade used, in frames (head: at most half the region). */
+  fade: number;
+  /** Frames between `start` and the baked loop's first frame (head: the crossfade). */
+  headSkip: number;
+  /** Frames in the baked loop. */
+  length: number;
+  /** The crossfade sits at the baked loop's start (post), not its end. */
+  fadeAtHead: boolean;
+  /** Whether pre and post have room for the crossfade asked for. */
+  fits: { pre: boolean; post: boolean };
+  metrics: SeamMetrics;
+  /** Channel 0 on both sides of the wrap: the loop's last frames, then its first. */
+  seam: { tail: Float32Array; head: Float32Array };
+  /** The baked crossfade, drawn over the sound at `at`: each channel's min and max per block
+   * of `block` frames (a block of 1 is the audio itself). */
+  crossfade: { at: number; frames: number; block: number; mins: Float32Array[]; maxs: Float32Array[] };
+  /** The baked loop, when asked for. */
+  channels: Float32Array[] | null;
+}
+
+interface LoopJson {
+  frames: number;
+  sample_rate: number;
+  start: number;
+  end: number;
+  mode: ResolvedMode;
+  fade: number;
+  head_skip: number;
+  length: number;
+  fade_at_head: boolean;
+  fits: { pre: boolean; post: boolean };
+  metrics: { step_delta: number; slope_continuity: number; energy_match: number; seam_score: number };
+  seam: { frames: number };
+  overview: { at: number; frames: number; block: number; blocks: number; channels: number };
+  audio: { format: FxFormat; scale: number; channels: number } | null;
+}
+
+/** A loop body: a uint32 JSON length, the JSON, then the parts backend/fx/routes.py lists. */
+export function decodeLoop(buf: ArrayBuffer): LoopResult {
+  const n = new DataView(buf).getUint32(0, true);
+  const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as LoopJson;
+  let pos = 4 + n;
+  // Copied out: the parts after the JSON are not aligned for float32 views.
+  const floats = (count: number): Float32Array => {
+    const out = new Float32Array(buf.slice(pos, pos + count * 4));
+    pos += count * 4;
+    return out;
+  };
+  const tail = floats(j.seam.frames);
+  const head = floats(j.seam.frames);
+  const ov = j.overview;
+  const mins = Array.from({ length: ov.channels }, () => floats(ov.blocks));
+  const maxs = Array.from({ length: ov.channels }, () => floats(ov.blocks));
+  let channels: Float32Array[] | null = null;
+  if (j.audio) {
+    const bytes = j.audio.format === "f32" ? 4 : 2;
+    const size = j.audio.channels * j.length * bytes;
+    channels = decodePlanar(buf.slice(pos, pos + size), j.audio.channels, j.length, j.audio.format, j.audio.scale);
+  }
+  return {
+    frames: j.frames,
+    sampleRate: j.sample_rate,
+    start: j.start,
+    end: j.end,
+    mode: j.mode,
+    fade: j.fade,
+    headSkip: j.head_skip,
+    length: j.length,
+    fadeAtHead: j.fade_at_head,
+    fits: j.fits,
+    metrics: {
+      stepDelta: j.metrics.step_delta,
+      slopeContinuity: j.metrics.slope_continuity,
+      energyMatch: j.metrics.energy_match,
+      seamScore: j.metrics.seam_score,
+    },
+    seam: { tail, head },
+    crossfade: { at: ov.at, frames: ov.frames, block: ov.block, mins, maxs },
+    channels,
+  };
 }
 
 /** The Split page's settings (backend/fx/split_spec.py); defaults and ranges come from the registry. */
@@ -564,6 +688,37 @@ export class FxSession {
         throw await failure(res);
       }
       return (await res.json()) as LoopSearchResult;
+    }
+  }
+
+  /** The Loop page's loop of the output of `chain` (the backend renders it, usually from
+   * cache): its layout, seam view and metrics, and with `req.audio` the baked loop. */
+  async loop(chain: FxChainSpec, req: LoopRequest, signal?: AbortSignal): Promise<LoopResult> {
+    for (let attempt = 0; ; attempt++) {
+      const src = await this.register(signal);
+      const res = await fetch(`/api/fx/loop?format=${this.format}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_id: src.source_id,
+          chain,
+          start: req.start,
+          end: req.end,
+          snap: req.snap,
+          spec: req.spec,
+          audio: req.audio,
+        }),
+        signal,
+      });
+      if (res.status === 404 && attempt === 0) {
+        this.registering = null;
+        this.sourceId = null;
+        continue;
+      }
+      if (!res.ok) {
+        throw await failure(res);
+      }
+      return decodeLoop(await res.arrayBuffer());
     }
   }
 
