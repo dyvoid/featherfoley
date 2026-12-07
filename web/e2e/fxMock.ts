@@ -5,7 +5,9 @@
 // soft clip curve without oversampling, and Pitch as a pass-through. Bodies are float32 (the
 // page runs on localhost).
 import type { Route } from "@playwright/test";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { DEFAULT_EQ_SPEC, eqStages, type EqSpec } from "../src/editor/audio/eq";
 import { compressorSettings, staticGainDb } from "../src/editor/chain/compressor";
 import { gateSettings, gateStaticGainDb } from "../src/editor/chain/gate";
@@ -322,11 +324,53 @@ function mockLoopCandidates(
   };
 }
 
+/**
+ * The real Split planner (backend/fx/split.py) through `split_backend.py`: one Python process
+ * per test worker, started on the first /api/fx/split request. Answers come back in order.
+ */
+class SplitBackend {
+  private proc: ChildProcessWithoutNullStreams | null = null;
+  private readonly waiting: ((line: string) => void)[] = [];
+
+  private start(): ChildProcessWithoutNullStreams {
+    const script = new URL("./split_backend.py", import.meta.url).pathname;
+    const proc = spawn(
+      "uv",
+      ["run", "--quiet", "--no-project", "--with", "numpy", "--with", "scipy", "--with", "pydantic", "python", script],
+      { stdio: ["pipe", "pipe", "pipe"] }
+    );
+    proc.stderr.on("data", (d: Buffer) => process.stderr.write(d));
+    createInterface({ input: proc.stdout }).on("line", (line) => this.waiting.shift()?.(line));
+    process.on("exit", () => proc.kill());
+    return proc;
+  }
+
+  plan(src: { channels: Float32Array[]; sampleRate: number }, body: unknown): Promise<{ ok?: unknown; error?: string }> {
+    this.proc ??= this.start();
+    const audio = Buffer.from(planar(src.channels).buffer).toString("base64");
+    const line = JSON.stringify({ audio, channels: src.channels.length, sample_rate: src.sampleRate, body });
+    return new Promise((resolve) => {
+      this.waiting.push((answer) => resolve(JSON.parse(answer) as { ok?: unknown; error?: string }));
+      this.proc?.stdin.write(line + "\n");
+    });
+  }
+}
+
+let splitBackend: SplitBackend | null = null;
+
 export class FxMock {
   readonly sources = new Map<string, Source>();
   /** Every /api/fx/variations request: its seed, indices and take count. */
   readonly variationsCalls: { seed: number | null; indices: number[] | null; count: number }[] =
     [];
+  /** How many /api/fx/split requests were answered. */
+  splitCalls = 0;
+  /** How long a split request takes, to see requests coalesce. */
+  splitDelayMs = 0;
+  /** Split requests being answered right now (at most one, when the page coalesces). */
+  splitInFlight = 0;
+  /** The most split requests that were in flight at once. */
+  splitMaxInFlight = 0;
   /** How many /api/fx/trace requests were answered. */
   traceCalls = 0;
   /** How long a variations request takes, to see the busy state. */
@@ -442,6 +486,26 @@ export class FxMock {
         },
         body: Buffer.from(planar(chs).buffer),
       });
+      return true;
+    }
+    if (p === "/api/fx/split") {
+      const body = JSON.parse(req.postData() ?? "{}") as { source_id: string; chain: ChainJson };
+      const src = this.sources.get(body.source_id);
+      if (!src) {
+        await json({ detail: "source not found" }, 404);
+        return true;
+      }
+      const { chs } = renderChain(src, body.chain);
+      this.splitCalls += 1;
+      this.splitInFlight += 1;
+      this.splitMaxInFlight = Math.max(this.splitMaxInFlight, this.splitInFlight);
+      if (this.splitDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, this.splitDelayMs));
+      }
+      splitBackend ??= new SplitBackend();
+      const answer = await splitBackend.plan({ channels: chs, sampleRate: src.sampleRate }, body);
+      this.splitInFlight -= 1;
+      await (answer.error === undefined ? json(answer.ok) : json({ detail: answer.error }, 422));
       return true;
     }
     if (p === "/api/fx/trace") {

@@ -147,6 +147,90 @@ export interface LoopSearchResult {
   reason: string | null;
 }
 
+/** The Split page's settings (backend/fx/split_spec.py); defaults and ranges come from the registry. */
+export interface SplitSpec {
+  /** Below this level (dBFS) a hop counts as silence. */
+  threshold_db: number;
+  /** A silence must last this long to become a cut. */
+  min_pause_ms: number;
+  /** Pause kept at each edge of a piece, at most half the pause. */
+  padding_ms: number;
+  /** Pieces shorter than this (without padding) merge into a neighbour. */
+  min_piece_ms: number;
+}
+
+/** A silence in frames, [start, end). */
+export interface SplitPause {
+  start: number;
+  end: number;
+}
+
+/** A cut between two pieces, as the backend planned it. */
+export interface SplitCut {
+  /** Midpoint of the pause (a cut by hand: where it is, snapped); the id for joining it. */
+  at: number;
+  pause: SplitPause;
+  /**
+   * "cut" splits here; "joined" was joined by hand (click to cut again);
+   * "merged" is joined because a side is shorter than the minimum piece;
+   * "manual" was placed by hand (click removes it, drag moves it).
+   */
+  state: "cut" | "joined" | "merged" | "manual";
+  /** A cut by hand's id (stable while it is dragged). */
+  id?: number;
+}
+
+/** A piece in frames, padding included, [start, end). */
+export interface SplitSegment {
+  start: number;
+  end: number;
+}
+
+/** A cut placed by hand, at a frame (the backend snaps it to a zero crossing). */
+export interface ManualCut {
+  id: number;
+  at: number;
+}
+
+export interface SplitRequest {
+  spec: SplitSpec;
+  /** Frames inside pauses whose cut is joined by hand. */
+  joinedAt: readonly number[];
+  manualCuts: readonly ManualCut[];
+  /** Frames inside pieces that are left out of the output. */
+  leftOutAt: readonly number[];
+  baseName: string;
+}
+
+/** The Split page's plan for a chain's output (backend/fx/split.py). */
+export interface SplitResult {
+  /** Length of the split audio, to check it is still the one on screen. */
+  frames: number;
+  segments: SplitSegment[];
+  /** Every cut between the sound regions, joined ones included, in order. */
+  cuts: SplitCut[];
+  /** Per piece: its output name. */
+  names: string[];
+  /** Per piece: false when it is left out. */
+  included: boolean[];
+  /** The included pieces as one sound: spans of the audio copied in order, where each
+   * included piece starts in it, and whether anything was cut out. */
+  joined: { spans: [number, number][]; starts: number[]; cut: boolean };
+}
+
+interface SplitJson {
+  frames: number;
+  pieces: { start: number; end: number; name: string; included: boolean }[];
+  cuts: {
+    at: number;
+    pause_start: number;
+    pause_end: number;
+    state: SplitCut["state"];
+    id: number | null;
+  }[];
+  joined: SplitResult["joined"];
+}
+
 /** Thrown when the backend stopped this render because a newer one for the source started. */
 export class FxSuperseded extends Error {
   constructor() {
@@ -457,6 +541,50 @@ export class FxSession {
         throw await failure(res);
       }
       return (await res.json()) as LoopSearchResult;
+    }
+  }
+
+  /** The Split page's pieces and cuts for the output of `chain` (the backend renders it,
+   * usually from cache, and keeps its level envelope while the settings change). */
+  async split(chain: FxChainSpec, req: SplitRequest, signal?: AbortSignal): Promise<SplitResult> {
+    for (let attempt = 0; ; attempt++) {
+      const src = await this.register(signal);
+      const res = await fetch("/api/fx/split", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_id: src.source_id,
+          chain,
+          spec: req.spec,
+          joined_at: req.joinedAt,
+          manual_cuts: req.manualCuts,
+          left_out_at: req.leftOutAt,
+          base_name: req.baseName,
+        }),
+        signal,
+      });
+      if (res.status === 404 && attempt === 0) {
+        this.registering = null;
+        this.sourceId = null;
+        continue;
+      }
+      if (!res.ok) {
+        throw await failure(res);
+      }
+      const j = (await res.json()) as SplitJson;
+      return {
+        frames: j.frames,
+        segments: j.pieces.map((p) => ({ start: p.start, end: p.end })),
+        names: j.pieces.map((p) => p.name),
+        included: j.pieces.map((p) => p.included),
+        cuts: j.cuts.map((c) => ({
+          at: c.at,
+          pause: { start: c.pause_start, end: c.pause_end },
+          state: c.state,
+          ...(c.id === null ? {} : { id: c.id }),
+        })),
+        joined: j.joined,
+      };
     }
   }
 

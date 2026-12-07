@@ -3,7 +3,7 @@
  * label and a JSON schema of its parameters. Generated cards build their controls from it.
  */
 
-import type { VariationSpec } from "../audio/fxClient";
+import type { SplitSpec, VariationSpec } from "../audio/fxClient";
 import type { OutputRange } from "./outputScale";
 
 export interface ParamSchema {
@@ -67,6 +67,8 @@ export interface Registry {
   categories: string[];
   /** The Variations page's default settings. */
   variation_defaults: VariationSpec;
+  /** The Split page's settings: each one's default and range. */
+  split: Record<keyof SplitSpec, { default: number; min: number; max: number }>;
   /** The Output fader's range (dB): its top, and the floor that means silence. */
   output_gain: OutputRange;
 }

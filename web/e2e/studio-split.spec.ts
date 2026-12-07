@@ -106,16 +106,16 @@ test.describe("split page", () => {
     await app.mouse.dblclick(xAt(1.25), y);
     await expect(pieces(app)).toHaveCount(5);
     await expect(app.getByText("· 1 placed by hand")).toBeVisible();
-    expect(await seconds(0)).toBeCloseTo(0.9, 1);
+    await expect.poll(() => seconds(0)).toBeCloseTo(0.9, 1);
 
-    // Drag the new cut 0.5 s later: piece 1 grows to ~1.4 s.
+    // Drag the new cut 0.5 s later: piece 1 grows to ~1.4 s once the backend answers.
     await app.mouse.move(xAt(1.25), y);
     await app.mouse.down();
     await app.mouse.move(xAt(1.5), y, { steps: 4 });
     await app.mouse.move(xAt(1.75), y, { steps: 4 });
     await app.mouse.up();
     await expect(pieces(app)).toHaveCount(5);
-    expect(await seconds(0)).toBeCloseTo(1.4, 1);
+    await expect.poll(() => seconds(0)).toBeCloseTo(1.4, 1);
 
     // A click on it removes it.
     await app.mouse.click(xAt(1.75), y);
@@ -129,11 +129,31 @@ test.describe("split page", () => {
     await app.mouse.move(xAt(3.5), y, { steps: 4 });
     await app.mouse.up();
     await expect(pieces(app)).toHaveCount(4);
-    expect(await seconds(0)).toBeCloseTo(3.15, 1);
+    await expect.poll(() => seconds(0)).toBeCloseTo(3.15, 1);
 
     await app.getByRole("button", { name: "Reset cuts" }).click();
     await expect(pieces(app)).toHaveCount(4);
-    expect(await seconds(0)).toBeCloseTo(1.8, 1);
+    await expect.poll(() => seconds(0)).toBeCloseTo(1.8, 1);
+  });
+
+  test("P9 a slider drag asks the backend one request at a time and settles on the last value", async ({
+    app,
+    api,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    api.fx.splitDelayMs = 150;
+    const before = api.fx.splitCalls;
+    const slider = studioShell(app).getByLabel("Min Pause");
+    await slider.focus();
+    for (let i = 0; i < 30; i++) {
+      await app.keyboard.press("ArrowRight"); // 10 ms a step: 600 -> 900 ms
+    }
+    await slider.fill("1500");
+    await expect(pieces(app)).toHaveCount(1);
+    expect(api.fx.splitMaxInFlight).toBe(1);
+    // Most of the 31 settings were replaced while a request ran and never sent.
+    expect(api.fx.splitCalls - before).toBeLessThan(15);
   });
 
   test("S19 P plays the selected piece and stops at its end", async ({ app }) => {

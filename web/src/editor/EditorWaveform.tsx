@@ -5,7 +5,7 @@ import {
   fadeInGain,
   fadeOutGain,
 } from "./audio/loopdsp";
-import type { SplitCut, SplitSegment } from "./audio/split";
+import type { SplitCut, SplitSegment } from "./audio/fxClient";
 
 export interface LoopMarkers {
   start: number;

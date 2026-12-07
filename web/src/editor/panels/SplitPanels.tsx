@@ -1,12 +1,15 @@
 import React from "react";
 import { Play, RotateCcw, Scissors, Square } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
-import { SPLIT_LIMITS, SplitSegment, SplitSpec } from "../audio/split";
+import type { SplitSegment, SplitSpec } from "../audio/fxClient";
+import type { Registry } from "../chain/registry";
 import { LabelWithTip } from "./LabelWithTip";
 
 interface SplitPanelsProps {
   spec: SplitSpec;
-  setSpec: React.Dispatch<React.SetStateAction<SplitSpec>>;
+  setSpec: (next: (s: SplitSpec) => SplitSpec) => void;
+  /** Each setting's range, from the backend. */
+  limits: Registry["split"];
   onReset: () => void;
   segments: SplitSegment[];
   /** Per piece: false when it is left out of Download and Save. */
@@ -68,7 +71,7 @@ const fmtTime = (samples: number, sr: number): string => {
 export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
   const set = <K extends keyof SplitSpec>(key: K) => (v: SplitSpec[K]) =>
     p.setSpec((s) => ({ ...s, [key]: v }));
-  const L = SPLIT_LIMITS;
+  const L = p.limits;
   const leftOut = p.included.filter((on) => !on).length;
   return (
     <div className="sfx-split-grid">
@@ -84,42 +87,42 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
           <Row
             label="Threshold"
             tip="Quieter than this counts as silence. Raise it for a noisy room tone, lower it if quiet word endings get cut."
-            value={p.spec.thresholdDb}
-            min={L.thresholdDb.min}
-            max={L.thresholdDb.max}
+            value={p.spec.threshold_db}
+            min={L.threshold_db.min}
+            max={L.threshold_db.max}
             step={1}
-            readout={`${p.spec.thresholdDb} dB`}
-            onChange={set("thresholdDb")}
+            readout={`${p.spec.threshold_db} dB`}
+            onChange={set("threshold_db")}
           />
           <Row
             label="Min Pause"
             tip="A silence must last this long to become a cut. Lines often have short pauses inside (breaths, commas): set this longer than those, shorter than the gaps between lines."
-            value={p.spec.minPauseMs}
-            min={L.minPauseMs.min}
-            max={L.minPauseMs.max}
+            value={p.spec.min_pause_ms}
+            min={L.min_pause_ms.min}
+            max={L.min_pause_ms.max}
             step={10}
-            readout={`${p.spec.minPauseMs} ms`}
-            onChange={set("minPauseMs")}
+            readout={`${p.spec.min_pause_ms} ms`}
+            onChange={set("min_pause_ms")}
           />
           <Row
             label="Padding"
             tip="Room tone kept before and after each piece, so words don't start or stop abruptly. Never more than half the pause, so pieces never overlap."
-            value={p.spec.paddingMs}
-            min={L.paddingMs.min}
-            max={L.paddingMs.max}
+            value={p.spec.padding_ms}
+            min={L.padding_ms.min}
+            max={L.padding_ms.max}
             step={10}
-            readout={`${p.spec.paddingMs} ms`}
-            onChange={set("paddingMs")}
+            readout={`${p.spec.padding_ms} ms`}
+            onChange={set("padding_ms")}
           />
           <Row
             label="Min Piece"
             tip="Pieces shorter than this (a cough, a click, a lone breath) are merged into the neighbour across the shorter pause."
-            value={p.spec.minSegmentMs}
-            min={L.minSegmentMs.min}
-            max={L.minSegmentMs.max}
+            value={p.spec.min_piece_ms}
+            min={L.min_piece_ms.min}
+            max={L.min_piece_ms.max}
             step={50}
-            readout={`${(p.spec.minSegmentMs / 1000).toFixed(2)} s`}
-            onChange={set("minSegmentMs")}
+            readout={`${(p.spec.min_piece_ms / 1000).toFixed(2)} s`}
+            onChange={set("min_piece_ms")}
           />
         </div>
       </section>

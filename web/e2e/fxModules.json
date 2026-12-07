@@ -1173,6 +1173,28 @@
     "preserve_formants": true,
     "attack_snap": 35
   },
+  "split": {
+    "threshold_db": {
+      "default": -45,
+      "min": -80,
+      "max": -20
+    },
+    "min_pause_ms": {
+      "default": 600,
+      "min": 100,
+      "max": 3000
+    },
+    "padding_ms": {
+      "default": 150,
+      "min": 0,
+      "max": 1000
+    },
+    "min_piece_ms": {
+      "default": 400,
+      "min": 0,
+      "max": 5000
+    }
+  },
   "output_gain": {
     "max_db": 6.0,
     "silent_db": -90.0

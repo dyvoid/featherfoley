@@ -49,6 +49,11 @@ import {
   FxSuperseded,
   VariationSpec,
   LoopCandidate,
+  type ManualCut,
+  type SplitCut,
+  type SplitRequest,
+  type SplitResult,
+  type SplitSpec,
 } from "./audio/fxClient";
 import { measureSignalStats, SignalStats } from "./audio/levels";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
@@ -72,7 +77,7 @@ import {
   toFxChain,
   trimRegion,
 } from "./chain/model";
-import { fetchRegistry, ModuleDef } from "./chain/registry";
+import { fetchRegistry, ModuleDef, type Registry } from "./chain/registry";
 import { clipThreshold, peakOf, useSettled } from "./liveParams";
 import { TimeField } from "./TimeField";
 import {
@@ -111,18 +116,7 @@ import {
   uploadWav,
   withExtension,
 } from "./audio/outputFormat";
-import {
-  DEFAULT_SPLIT_SPEC,
-  findPauses,
-  joinPieces,
-  applyManualCuts,
-  levelEnvelope,
-  planSegments,
-  type ManualCut,
-  type SplitCut,
-  segmentStems,
-  SplitSpec,
-} from "./audio/split";
+import { coalescer } from "./audio/coalesce";
 import { encodeWav, WavFormat } from "./audio/wav";
 import { buildZip } from "./audio/zip";
 import { EditorWaveform, EditorWaveformHandle } from "./EditorWaveform";
@@ -189,6 +183,41 @@ const DYNAMICS: Readonly<Record<string, { waveRangeDb: number }>> = {
   de_esser: { waveRangeDb: 48 },
 };
 const isDynamics = (type: string): boolean => Object.prototype.hasOwnProperty.call(DYNAMICS, type);
+
+/** The Split page before the backend has answered: no pieces. */
+const EMPTY_SPLIT: SplitResult = {
+  frames: 0,
+  segments: [],
+  cuts: [],
+  names: [],
+  included: [],
+  joined: { spans: [], starts: [], cut: false },
+};
+
+/** The Split page's default settings, from the backend's table. */
+const splitDefaults = (limits: Registry["split"]): SplitSpec => ({
+  threshold_db: limits.threshold_db.default,
+  min_pause_ms: limits.min_pause_ms.default,
+  padding_ms: limits.padding_ms.default,
+  min_piece_ms: limits.min_piece_ms.default,
+});
+
+/** `channels`' spans [start, end), copied one after another. */
+function concatSpans(
+  channels: readonly Float32Array[],
+  spans: readonly (readonly [number, number])[]
+): Float32Array[] {
+  const len = spans.reduce((n, [a, b]) => n + (b - a), 0);
+  return channels.map((ch) => {
+    const out = new Float32Array(len);
+    let o = 0;
+    for (const [a, b] of spans) {
+      out.set(ch.subarray(a, b), o);
+      o += b - a;
+    }
+    return out;
+  });
+}
 
 export const StudioView: React.FC<StudioViewProps> = ({
   source,
@@ -314,6 +343,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           setOutputRange(reg.output_gain);
           setVarDefaults(reg.variation_defaults);
           setVarSpec((s) => s ?? reg.variation_defaults);
+          setSplitLimits(reg.split);
+          setSplitSpec((s) => s ?? splitDefaults(reg.split));
         }
       })
       .catch((err: unknown) => {
@@ -346,7 +377,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
   } | null>(null);
 
   // Split page state
-  const [splitSpec, setSplitSpec] = useState<SplitSpec>(DEFAULT_SPLIT_SPEC);
+  /** The settings' defaults and ranges from the backend; null until the registry has loaded. */
+  const [splitLimits, setSplitLimits] = useState<Registry["split"] | null>(null);
+  const [splitSpec, setSplitSpec] = useState<SplitSpec | null>(null);
   /** Pause midpoints joined by hand; a join holds while its pause contains the sample. */
   const [joinedCuts, setJoinedCuts] = useState<ReadonlySet<number>>(() => new Set());
   /**
@@ -1890,34 +1923,79 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [bakeLoopWithStart]
   );
 
+  // A loop made here and edited again saves as "x.edit", not "x.loop.edit";
+  // only derived names are stripped, so a real "foo.edit.wav" keeps its name.
+  const stemBase =
+    source.kind === "derived" ? baseName.replace(/\.(loop|edit)$/i, "") : baseName;
+
   // ----- Split -----
   const onSplitPage = page === "split";
-  // The level envelope is the slow part; it is made only while the Split page is open.
-  const splitEnvelope = useMemo(
-    () => (onSplitPage && processedChannels ? levelEnvelope(processedChannels, sampleRate) : null),
-    [onSplitPage, processedChannels, sampleRate]
+  /** The backend's plan for the sound on screen (backend/fx/split.py); empty until it answers. */
+  const [splitResult, setSplitResult] = useState<SplitResult>(EMPTY_SPLIT);
+  /** While a cut line is dragged: where the pointer has it (drawn at once, before the plan). */
+  const [draggedCut, setDraggedCut] = useState<{ id: number; at: number; from: number | null } | null>(
+    null
   );
-  const splitPlan = useMemo(() => {
-    if (!splitEnvelope) {
-      return { segments: [], cuts: [] };
+  const splitRequests = useMemo(
+    () =>
+      coalescer(
+        (q: { chain: FxChainSpec; len: number; req: SplitRequest }) => {
+          const session = fxRef.current;
+          return session
+            ? session.split(q.chain, q.req, renderJobs.current.controller.signal)
+            : Promise.reject(new Error("No sound loaded"));
+        },
+        (res: SplitResult, q) => {
+          // The edit changed meanwhile: its positions point into other audio.
+          if (res.frames === q.len && (processedChainRef.current ?? DRY_CHAIN) === q.chain) {
+            setSplitResult(res);
+          }
+        },
+        (err: unknown) => {
+          if (!renderJobs.current.controller.signal.aborted) {
+            reportError(`Split failed: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      ),
+    [reportError]
+  );
+  // Every change asks the backend again; while a request runs, only the latest waits.
+  useEffect(() => {
+    if (!onSplitPage || !processedChannels || !splitSpec) {
+      splitRequests.cancel();
+      return;
     }
-    const pauses = findPauses(splitEnvelope, splitSpec.thresholdDb, splitSpec.minPauseMs);
-    const plan = planSegments(pauses, splitEnvelope.length, sampleRate, splitSpec, joinedCuts);
-    return applyManualCuts(plan, manualCuts);
-  }, [splitEnvelope, splitSpec, sampleRate, joinedCuts, manualCuts]);
+    splitRequests.request({
+      chain: processedChainRef.current ?? DRY_CHAIN,
+      len: processedChannels[0]?.length ?? 0,
+      req: {
+        spec: splitSpec,
+        joinedAt: [...joinedCuts],
+        manualCuts,
+        leftOutAt: [...leftOutAt],
+        baseName: stemBase,
+      },
+    });
+  }, [
+    onSplitPage,
+    processedChannels,
+    splitSpec,
+    joinedCuts,
+    manualCuts,
+    leftOutAt,
+    stemBase,
+    splitRequests,
+  ]);
   // Joins and hand-placed cuts belong to the sound they were made on.
   useEffect(() => {
     setJoinedCuts(new Set());
     setManualCuts([]);
     setLeftOutAt(new Set());
+    setSplitResult(EMPTY_SPLIT);
   }, [processedChannels]);
-  const splitIncluded = useMemo(
-    () =>
-      splitPlan.segments.map(
-        (seg) => ![...leftOutAt].some((a) => a >= seg.start && a < seg.end)
-      ),
-    [splitPlan.segments, leftOutAt]
-  );
+  const splitPlan = splitResult;
+  const splitIncluded = splitResult.included;
+  const splitStems = splitResult.names;
   /** Include piece `idx` in the output, or leave it out. */
   const toggleIncluded = useCallback(
     (idx: number) => {
@@ -1940,38 +2018,29 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setSplitActive((i) => Math.max(0, Math.min(i, pieceCount - 1)));
   }, [pieceCount]);
 
-  /** A hand-placed cut lands on the nearest zero crossing (within 5 ms), so it doesn't click. */
-  const snapCut = useCallback(
-    (sample: number): number => {
-      const ch = processedChannels?.[0];
-      return ch
-        ? snapToZeroCrossing(ch, sample, Math.round(sampleRate * 0.005), "any")
-        : Math.round(sample);
-    },
-    [processedChannels, sampleRate]
-  );
-
   const addCut = useCallback(
     (sample: number) => {
       const len = processedChannels?.[0]?.length ?? 0;
-      const at = snapCut(sample);
+      const at = Math.round(sample);
       if (at <= 0 || at >= len) {
         return;
       }
       clearPiecePlayback();
+      // The backend snaps it to the nearest zero crossing (within 5 ms), so it doesn't click.
       setManualCuts((prev) =>
         prev.some((m) => m.at === at) ? prev : [...prev, { id: nextCutId.current++, at }]
       );
       setStatusMsg("Added a cut");
     },
-    [processedChannels, snapCut, clearPiecePlayback]
+    [processedChannels, clearPiecePlayback]
   );
 
   /** A cut line dragged: a manual cut moves; an automatic one is joined and replaced by a
-   * manual cut that follows the pointer. Snapped to a zero crossing on release. */
+   * manual cut that follows the pointer. The line follows the pointer at once; the pieces
+   * follow when the backend answers (it snaps the cut to a zero crossing). */
   const moveCut = useCallback(
     (cut: SplitCut, sample: number, done: boolean) => {
-      const at = done ? snapCut(sample) : sample;
+      const at = Math.round(sample);
       let id = cut.state === "manual" ? cut.id : undefined;
       if (id === undefined) {
         const d = draggedAutoCut.current;
@@ -1994,10 +2063,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
       );
       if (done) {
         draggedAutoCut.current = null;
+        setDraggedCut(null);
         setStatusMsg("Moved a cut");
+      } else {
+        setDraggedCut({ id: moving, at, from: cut.state === "manual" ? null : cut.at });
       }
     },
-    [snapCut, clearPiecePlayback]
+    [clearPiecePlayback]
   );
 
   /** Click on a cut line: join there, cut again where it was joined, or remove a manual cut. */
@@ -2086,15 +2158,25 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [splitPlan.segments, seekToSample]
   );
 
-  const splitOverlay = useMemo(
-    () => ({
+  const splitOverlay = useMemo(() => {
+    let cuts = splitPlan.cuts;
+    const d = draggedCut;
+    if (d) {
+      // The dragged line is drawn where the pointer has it; an automatic cut it came from
+      // shows as joined.
+      cuts = cuts
+        .filter((c) => !(c.state === "manual" && c.id === d.id))
+        .map((c): SplitCut => (c.state === "cut" && c.at === d.from ? { ...c, state: "joined" } : c));
+      cuts = [...cuts, { at: d.at, pause: { start: d.at, end: d.at }, state: "manual" as const, id: d.id }];
+      cuts.sort((a, b) => a.at - b.at);
+    }
+    return {
       segments: splitPlan.segments,
-      cuts: splitPlan.cuts,
+      cuts,
       activeSegment: splitActive,
       included: splitIncluded,
-    }),
-    [splitPlan, splitActive, splitIncluded]
-  );
+    };
+  }, [splitPlan, draggedCut, splitActive, splitIncluded]);
 
   // ----- Output: each page saves and downloads its own result -----
   const selectedTakes = useMemo(
@@ -2102,15 +2184,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [variations]
   );
   const outputChannels = onLoopPage ? bakedChannels : processedChannels;
-  // A loop made here and edited again saves as "x.edit", not "x.loop.edit";
-  // only derived names are stripped, so a real "foo.edit.wav" keeps its name.
-  const stemBase =
-    source.kind === "derived" ? baseName.replace(/\.(loop|edit)$/i, "") : baseName;
   const outputStem = `${stemBase}${onLoopPage ? ".loop" : ".edit"}`;
-  const splitStems = useMemo(
-    () => segmentStems(stemBase, splitPlan.segments.length),
-    [stemBase, splitPlan.segments.length]
-  );
   /** The Variations and Split pages output several files; the others one. */
   const multiOutputs = useMemo((): MultiOutput[] | null => {
     if (page === "variations") {
@@ -2187,11 +2261,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
     if (!splitAsOneFile || !processedChannels) {
       return null;
     }
-    const joined = joinPieces(processedChannels, splitPlan.segments, splitIncluded);
+    // The backend laid the pieces out (backend/fx/split.py join_layout); here they are copied.
+    const { spans, starts, cut } = splitResult.joined;
+    const channels = cut ? concatSpans(processedChannels, spans) : processedChannels;
     const names = splitStems.filter((_, i) => splitIncluded[i]);
-    const markers: OutputMarker[] = joined.starts.map((at, i) => ({ at, label: names[i] }));
-    return { channels: joined.channels, markers, cut: joined.cut };
-  }, [splitAsOneFile, processedChannels, splitPlan.segments, splitIncluded, splitStems]);
+    const markers: OutputMarker[] = starts.map((at, i) => ({ at, label: names[i] }));
+    return { channels, markers, cut };
+  }, [splitAsOneFile, processedChannels, splitResult.joined, splitIncluded, splitStems]);
 
   /** This page's single-file output, rendered now (the debounced bake may lag the markers). */
   const currentOutput = useCallback((): {
@@ -3191,8 +3267,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       ? [
           fromEdit,
           `${multiCount} piece${multiCount === 1 ? "" : "s"}, split at pauses of ${
-            splitSpec.minPauseMs
-          } ms or more below ${splitSpec.thresholdDb} dB`,
+            splitSpec?.min_pause_ms ?? ""
+          } ms or more below ${splitSpec?.threshold_db ?? ""} dB`,
         ]
       : [
           fromEdit,
@@ -4095,11 +4171,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     : ""
                 }`}
               >
-                {onSplitPage && (
+                {onSplitPage && splitSpec && splitLimits && (
                   <SplitPanels
                     spec={splitSpec}
-                    setSpec={setSplitSpec}
-                    onReset={() => setSplitSpec(DEFAULT_SPLIT_SPEC)}
+                    setSpec={(next) => setSplitSpec((s) => (s ? next(s) : s))}
+                    limits={splitLimits}
+                    onReset={() => setSplitSpec(splitDefaults(splitLimits))}
                     segments={splitPlan.segments}
                     included={splitIncluded}
                     onToggleIncluded={toggleIncluded}
