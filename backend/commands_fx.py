@@ -26,6 +26,7 @@ from .commands import (
     MAX_SOUNDS,
     CommandContext,
     CommandError,
+    SoundRef,
     command,
 )
 from .fx.variation_spec import VariationSpec
@@ -447,16 +448,10 @@ class FxRenderResult(BaseModel):
 
 class FxRenderParams(OutputParams, RegionParams):
     chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
-    sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
+    sound: SoundRef = Field(
+        min_length=1, description="A file_id, an indexed path or any audio file."
+    )
     output: str = Field(min_length=1, description="The file to write; must not exist.")
-
-    @field_validator("sound")
-    @classmethod
-    def _strip_sound(cls, v: str) -> str:
-        s = v.strip()
-        if not s:
-            raise ValueError("sound must not be empty")
-        return s
 
 
 @command("fx_render", FxRenderParams, FxRenderResult)
@@ -645,18 +640,12 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
 
 
 class VariationsParams(OutputParams):
-    sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
+    sound: SoundRef = Field(
+        min_length=1, description="A file_id, an indexed path or any audio file."
+    )
     destination: str = Field(
         min_length=1, description="The folder to write the takes into (created if needed)."
     )
-
-    @field_validator("sound")
-    @classmethod
-    def _strip_sound(cls, v: str) -> str:
-        s = v.strip()
-        if not s:
-            raise ValueError("sound must not be empty")
-        return s
 
     chain: str | dict[str, Any] | None = Field(
         default=None,
@@ -759,15 +748,9 @@ MAX_TRACE_POINTS = 20000
 
 class FxTraceParams(RegionParams):
     chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
-    sound: str = Field(min_length=1, description="A file_id, an indexed path or any audio file.")
-
-    @field_validator("sound")
-    @classmethod
-    def _strip_sound(cls, v: str) -> str:
-        s = v.strip()
-        if not s:
-            raise ValueError("sound must not be empty")
-        return s
+    sound: SoundRef = Field(
+        min_length=1, description="A file_id, an indexed path or any audio file."
+    )
 
     module: str = Field(
         min_length=1,

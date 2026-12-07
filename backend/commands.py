@@ -19,9 +19,10 @@ from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, Protocol, TypeVar
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -39,6 +40,18 @@ if TYPE_CHECKING:
     from .embed_common import EmbedderProtocol
     from .search import SearchEngine, SearchHit
     from .store import SearchFilters, SfxStore, UserDataRecord
+
+
+def _not_blank(v: str) -> str:
+    s = v.strip()
+    if not s:
+        raise ValueError("must not be empty")
+    return s
+
+
+#: A sound reference (a file_id or a path) with surrounding whitespace removed; blank is refused.
+SoundRef = Annotated[str, AfterValidator(_not_blank)]
+
 
 # --- Errors -------------------------------------------------------------------------------------
 
@@ -486,19 +499,11 @@ def search(ctx: CommandContext, p: SearchParams) -> SearchResult:
 
 
 class SimilarParams(BaseModel):
-    reference: str = Field(
+    reference: SoundRef = Field(
         min_length=1, description="A file_id, an indexed path, or any audio file on disk."
     )
     k: int | None = _k_field("Default: the configured default_k.")
     detail: bool = Field(False, description="Return every stored field and the full tag set.")
-
-    @field_validator("reference")
-    @classmethod
-    def _strip_reference(cls, v: str) -> str:
-        s = v.strip()
-        if not s:
-            raise ValueError("reference must not be empty")
-        return s
 
 
 class SimilarResult(BaseModel):
@@ -529,15 +534,7 @@ def similar(ctx: CommandContext, p: SimilarParams) -> SimilarResult:
 
 
 class DetailParams(BaseModel):
-    sound: str = Field(min_length=1, description="A file_id or an indexed file path.")
-
-    @field_validator("sound")
-    @classmethod
-    def _strip_sound(cls, v: str) -> str:
-        s = v.strip()
-        if not s:
-            raise ValueError("sound must not be empty")
-        return s
+    sound: SoundRef = Field(min_length=1, description="A file_id or an indexed file path.")
 
 
 class ChunkInfo(BaseModel):
@@ -1084,16 +1081,8 @@ def tag(ctx: CommandContext, p: TagParams) -> UserDataResult:
 
 
 class NoteParams(BaseModel):
-    sound: str = Field(min_length=1, description="A file_id or an indexed file path.")
+    sound: SoundRef = Field(min_length=1, description="A file_id or an indexed file path.")
     note: str = Field(max_length=MAX_NOTE_CHARS, description="The note; empty clears it.")
-
-    @field_validator("sound")
-    @classmethod
-    def _strip_sound(cls, v: str) -> str:
-        s = v.strip()
-        if not s:
-            raise ValueError("sound must not be empty")
-        return s
 
 
 @command("note", NoteParams, UserDataResult, server=True, writes=True)
