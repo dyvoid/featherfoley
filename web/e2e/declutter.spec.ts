@@ -372,3 +372,19 @@ test.describe("inspector waveform of a long file", () => {
     });
   });
 });
+
+test.describe("inspector during indexing", () => {
+  test.use({ apiOptions: { indexing: true, scanDone: 2 } });
+
+  test("a background refresh of the results keeps a note being typed", async ({ app, api }) => {
+    const note = app.locator(".sfx-inspector").getByLabel("Notes");
+    await note.click();
+    await note.pressSequentially("half typed");
+    const searches = api.callsTo("POST /api/search").length;
+    // More files indexed: the poll sees the new count and refreshes the results in place.
+    api.opts.total += 1;
+    await expect.poll(() => api.callsTo("POST /api/search").length).toBeGreaterThan(searches);
+    await expect(note).toBeFocused();
+    await expect(note).toHaveValue("half typed");
+  });
+});

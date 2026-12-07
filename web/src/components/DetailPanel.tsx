@@ -64,8 +64,9 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   currentFileIdRef.current = hit.file_id;
   const tagBusyRef = useRef<boolean>(false);
 
+  // A new file resets the inspector's inputs. A background refresh of the same file (new result
+  // objects) must not, or a note being typed is lost.
   useEffect(() => {
-    const controller = new AbortController();
     setDetail(null);
     setActionError("");
     setCopied(false);
@@ -73,6 +74,19 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
     noteDirtyRef.current = false;
     savedNoteRef.current = hit.note || "";
     setNoteInput(hit.note || "");
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, [hit.file_id]);
+
+  // The detail is fetched again when the file's own tags change (e.g. it was overwritten by a
+  // save), compared by content because every refresh hands over new objects.
+  const tagsKey = JSON.stringify(hit.tags ?? {});
+  useEffect(() => {
+    const controller = new AbortController();
     fetchFileDetail(hit.file_id, controller.signal)
       .then((d) => {
         if (!controller.signal.aborted) {
@@ -88,14 +102,8 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
           setDetail(null);
         }
       });
-    return () => {
-      controller.abort();
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    };
-  }, [hit.file_id, hit.tags]);
+    return () => controller.abort();
+  }, [hit.file_id, tagsKey]);
 
   useEffect(() => {
     if (!noteDirtyRef.current) {
