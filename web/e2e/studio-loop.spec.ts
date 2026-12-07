@@ -147,4 +147,49 @@ test.describe("Studio, loop baked on the backend", () => {
     await app.waitForTimeout(300);
     expect(api.fx.loopCalls.at(-1)?.answer?.start).toBe(start); // settled: nothing asked since
   });
+
+  test("Play before the loop is baked waits for the bake, then plays; Space stops it", async ({ app, api }) => {
+    api.fx.loopDelayMs = 400;
+    await openStudio(app);
+    await openPage(app, "loop");
+    await app.keyboard.press("Space");
+    await expect(studioPlayButton(app)).toHaveClass(/playing/);
+    await expect.poll(() => api.fx.loopCalls.some((c) => c.audio && c.answer)).toBe(true);
+    await app.waitForTimeout(1500);
+    await expect(studioPlayButton(app)).toHaveClass(/playing/);
+    await app.keyboard.press("Space");
+    await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
+  });
+
+  test("a failed bake leaves Play off", async ({ app, api }) => {
+    await openStudio(app);
+    await app.route("**/api/fx/loop**", (r) =>
+      r.fulfill({ status: 500, contentType: "application/json", body: '{"detail":"boom"}' })
+    );
+    await openPage(app, "loop");
+    await app.keyboard.press("Space");
+    await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
+    const toast = app.getByRole("alert");
+    await expect(toast).toContainText("Loop failed");
+    await expect(toast).toContainText("boom");
+    expect(api.fx.loopCalls).toHaveLength(0);
+  });
+
+  test("a suggestion applied again with Snap on keeps its snapped markers", async ({ app, api }) => {
+    await openStudio(app);
+    await openPage(app, "loop");
+    await app.keyboard.press("f");
+    const chip = app.locator(".sfx-candidate-chip").first();
+    await expect(chip).toBeVisible({ timeout: 15_000 });
+    const s = app.locator("span.sfx-hud-pill.start");
+    await chip.click();
+    await expect.poll(() => api.fx.loopCalls.at(-1)?.answer !== undefined && api.fx.loopCalls.at(-1)?.audio).toBe(true);
+    const snapped = await s.textContent();
+    await app.locator(".sfx-candidate-chip").nth(1).click();
+    await expect(s).not.toHaveText(snapped ?? "");
+    await chip.click();
+    await expect(s).toHaveText(snapped ?? "");
+    await app.waitForTimeout(400);
+    await expect(s).toHaveText(snapped ?? "");
+  });
 });

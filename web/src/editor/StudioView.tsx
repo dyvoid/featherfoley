@@ -170,6 +170,14 @@ function rememberLoop(map: Map<string, LoopResult>, key: string, res: LoopResult
   }
 }
 
+/** The baked loop, when it is of the points and crossfade on screen (`key`). */
+function currentBake(
+  baked: { keys: string[]; res: LoopResult } | null,
+  key: string | null
+): LoopResult | null {
+  return baked && key !== null && baked.keys.includes(key) ? baked.res : null;
+}
+
 /** The seam audition starts this long before the loop's wrap, at most 3/4 into the loop. */
 const SEAM_PREROLL_S = 1.2;
 
@@ -1327,6 +1335,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const playLoopOnBake = useRef<"start" | "seam" | null>(null);
   /** The next baked loop is fetched without waiting for the points to settle. */
   const loopSettleNow = useRef(false);
+  /** The key of the loop the seam view, metrics and crossfade on screen describe. */
+  const loopViewKeyRef = useRef<string | null>(null);
+  const showLoop = (key: string, q: LoopQuery, res: LoopResult): void => {
+    loopViewKeyRef.current = key;
+    setLoopView({ q, res });
+  };
+  /** An answer to a request that snapped the points: they move to where the backend put them,
+   * and the answer stands for those points too. Returns the key it stands for now. */
+  const adoptSnapped = (q: Omit<LoopQuery, "audio">, res: LoopResult): string => {
+    const snapped = loopKey({ ...q, start: res.start, end: res.end, snap: false });
+    rememberLoop(loopAnswers.current, snapped, res);
+    loopKeyRef.current = snapped;
+    setLoopStart(res.start);
+    setLoopEnd(res.end);
+    setLoopSnap(false);
+    return snapped;
+  };
   const loopRequests = useMemo(
     () =>
       coalescer(
@@ -1346,16 +1371,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
           const keys = [key];
           rememberLoop(loopAnswers.current, key, res);
           if (current && q.snap) {
-            // The snapped points replace the ones asked for; this answer stands for them too.
-            const snapped = loopKey({ ...q, start: res.start, end: res.end, snap: false });
-            keys.push(snapped);
-            rememberLoop(loopAnswers.current, snapped, res);
-            loopKeyRef.current = snapped;
-            setLoopStart(res.start);
-            setLoopEnd(res.end);
-            setLoopSnap(false);
+            keys.push(adoptSnapped(q, res));
           }
-          setLoopView({ q, res });
+          // An answer for points left behind is shown while it is the newest there is, never
+          // over the view of the points on screen.
+          if (current || loopViewKeyRef.current !== loopKeyRef.current) {
+            showLoop(key, q, res);
+          }
           if (res.channels && current) {
             setLoopBaked({ keys, res });
             const tp = ensureTransport();
@@ -1368,7 +1390,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
           }
         },
         (err: unknown) => {
-          playLoopOnBake.current = null;
+          if (playLoopOnBake.current) {
+            playLoopOnBake.current = null;
+            setIsPlaying(false);
+          }
           if (!renderJobs.current.controller.signal.aborted) {
             reportError(`Loop failed: ${err instanceof Error ? err.message : String(err)}`);
           }
@@ -1383,6 +1408,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setLoopView(null);
     setLoopBaked(null);
     loopAnswers.current.clear();
+    loopViewKeyRef.current = null;
   }
   const loopQuery = useMemo(
     (): Omit<LoopQuery, "audio"> | null =>
@@ -1408,15 +1434,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
     loopKeyRef.current = key;
     const baked = loopBakedRef.current;
     if (baked?.keys.includes(key)) {
-      setLoopView({ q: { ...loopQuery, audio: true }, res: baked.res });
+      if (loopQuery.snap) {
+        setLoopBaked({ keys: [...baked.keys, adoptSnapped(loopQuery, baked.res)], res: baked.res });
+      }
+      showLoop(key, { ...loopQuery, audio: true }, baked.res);
       return;
     }
     const known = loopAnswers.current.get(key);
+    if (known && loopQuery.snap) {
+      adoptSnapped(loopQuery, known);
+      return;
+    }
     // Nothing to play yet: the baked loop comes at once, with the rest of the answer.
     const now = !baked || loopSettleNow.current;
     loopSettleNow.current = false;
     if (known) {
-      setLoopView({ q: { ...loopQuery, audio: false }, res: known });
+      showLoop(key, { ...loopQuery, audio: false }, known);
     } else if (!now) {
       loopRequests.request({ ...loopQuery, audio: false });
     }
@@ -1426,6 +1459,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
     );
     return () => window.clearTimeout(timer);
   }, [loopQuery, loopRequests]);
+  const loopQueryRef = useRef(loopQuery);
+  loopQueryRef.current = loopQuery;
+  /** Play (or audition the seam) as soon as the loop on screen is baked: asked for now. */
+  const playWhenBaked = useCallback(
+    (how: "start" | "seam") => {
+      playLoopOnBake.current = how;
+      const q = loopQueryRef.current;
+      if (q) {
+        loopRequests.request({ ...q, audio: true });
+      }
+    },
+    [loopRequests]
+  );
 
   // What 'file' playback plays: the edit's result, or the selected module's delta while that is
   // on. The delta is in the module's own frame; an odd number of Reverse modules after it flips
@@ -1589,13 +1635,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const cur = cursorRef.current;
       const len = processedChannels[0]?.length ?? 0;
       if (loopAudition) {
-        const baked = loopBaked?.res;
+        const baked = currentBake(loopBaked, loopKeyRef.current);
         if (baked) {
           const rel = cur - loopPlayStart;
           tp.playLoop(rel >= 0 && rel < baked.length ? rel : 0);
         } else {
-          // Starts when the backend's bake arrives.
-          playLoopOnBake.current = "start";
+          // The loop on screen is not baked yet (the points just moved): it plays once it is.
+          playWhenBaked("start");
         }
       } else {
         tp.playFile(cur >= len - 1 ? 0 : cur);
@@ -1608,6 +1654,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     loopBaked,
     loopPlayStart,
     loopAudition,
+    playWhenBaked,
     stopVariationPlayback,
     clearPiecePlayback,
   ]);
@@ -1645,19 +1692,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
       return;
     }
     const tp = ensureTransport();
-    const baked = loopBaked?.res;
+    const baked = currentBake(loopBaked, loopKeyRef.current);
     if (baked) {
       // Start shortly before the wrap, so the listener hears it at once.
       const offset = seamAuditionOffset(baked.length, sampleRate);
       cursorRef.current = loopPlayStart + offset;
       tp.playLoop(offset);
     } else {
-      playLoopOnBake.current = "seam";
+      playWhenBaked("seam");
     }
     cursorVisibleRef.current = true;
     setIsPlaying(true);
     setStatusMsg("Auditioning loop seam wrap (E → S)…");
-  }, [processedChannels, ensureTransport, loopBaked, loopPlayStart, sampleRate]);
+  }, [processedChannels, ensureTransport, loopBaked, loopPlayStart, sampleRate, playWhenBaked]);
 
   const seekToSample = useCallback(
     (sample: number) => {
@@ -1787,13 +1834,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const tp = transportRef.current;
       if (tp?.playing) {
         const len = processedChannels[0]?.length ?? 0;
-        const same =
-          loopSpec &&
-          loopBaked?.keys.includes(
-            loopKey({ len, start: pts[0], end: pts[1], snap: snapZero, spec: loopSpec })
-          );
+        const newKey = loopSpec
+          ? loopKey({ len, start: pts[0], end: pts[1], snap: snapZero, spec: loopSpec })
+          : null;
+        const same = newKey !== null && loopBaked?.keys.includes(newKey);
         if (loopAudition && same) {
           tp.playLoop(0);
+        } else if (loopAudition && loopKeyRef.current === newKey) {
+          // The same points, not baked yet: ask for them now.
+          playWhenBaked("start");
         } else if (loopAudition) {
           // The new loop plays from its start as soon as it is baked; the old one plays until.
           playLoopOnBake.current = "start";
@@ -1819,6 +1868,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       loopAudition,
       loopSpec,
       loopBaked,
+      playWhenBaked,
     ]
   );
 
@@ -4333,6 +4383,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     onToggleSnap={() => {
                       const next = !snapZero;
                       setSnapZero(next);
+                      // Off: a snap still on its way no longer moves the points.
+                      setLoopSnap(false);
                       if (next) {
                         updateLoopPoints(loopStart, loopEnd, true);
                       }
