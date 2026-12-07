@@ -7,61 +7,107 @@
 ![LanceDB](https://img.shields.io/badge/LanceDB-Hybrid%20RRF-6E56CF)
 ![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-000000)
 
-A local, offline search engine for large personal sound-effects libraries (30–100 GB+) using natural-language descriptions (`laion/larger_clap_general` audio-text embeddings), hybrid keyword ranking (BM25 + Reciprocal Rank Fusion), and audio similarity — plus a sound-design studio in the browser for trimming, an effects chain, seamless looping, and round-robin variation generation, with an MCP server.
+FeatherFoley is a search engine and sound editor for your own sound files. Point it at your
+folders, type what you're looking for in plain words ("slow wooden floor creak in a big empty
+house") and it lists the sounds that match, even when the files have no useful names or tags. You can
+then trim a sound, run it through effects, make it loop, or make several variations of it, and save
+the result back into your library.
 
-## Features
+You can use it yourself in the browser, and so can your AI agent: coding agents and AI assistants
+get the same search and the same effects through a command-line tool and an MCP server, so they can
+find and prepare sounds for you.
 
-- **Hybrid Audio + Lexical Retrieval:** Combines 512-d CLAP embeddings over 10s/5s overlapping audio windows with native LanceDB BM25 full-text search over filenames, folder hierarchies, container tags, BWF `bext`, and iXML metadata via Reciprocal Rank Fusion (`k = 60`).
-- **Inline Query Syntax & Hard Filters:** Filter inline (`dur:0-2`, `loop:true`, `fmt:wav`, `tag:impact`, `fav:true`, `"exact phrase"`, `-exclusion` of words starting with the term) or via the collapsible filter drawer (duration range, integrated LUFS range, format, loopable only, tag, favorites).
-- **Scale-Ready Browsing & Infinite Scroll:** Browse empty queries or filtered views across 10k–100k+ file libraries with `offset`/`limit` pagination, sort modes (`Relevance`, `Name A–Z`, `Name Z–A`, `Shortest first`, `Longest first`, `Loudest first`, `Quietest first`), automatic infinite scroll, and viewport-lazy waveform rendering.
-- **Studio Auditioning Workspace:**
-  - Continuous anti-aliased mirror-envelope mini-waveforms with pointer-drag scrubbing, best-window highlights on long files, and a real-time 16-band Web Audio FFT spectrum & peak-hold meter.
-  - Instant HTTP `Range` (`206 Partial Content`) playback starting at the best-matching 10s window offset, with on-the-fly WAV transcoding (bundled `ffmpeg`) and disk caching for non-browser-native formats (AIFF, multichannel, 32-bit float).
-  - Keyboard-first workflow (<kbd>↑</kbd>/<kbd>↓</kbd> navigate, <kbd>Space</kbd> play/pause, <kbd>R</kbd> reveal in Explorer, <kbd>F</kbd> toggle favorite, <kbd>Enter</kbd> toggle inspector, <kbd>/</kbd> focus search, <kbd>E</kbd> edit in Studio) and drag-and-drop reference audio matching.
-- **Studio:** Library and Studio are tabs (<kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd>) that each keep their state. Send a result there with **Edit in Studio** (<kbd>E</kbd>), or open or drop any audio file. Edits are non-destructive and rendered by the backend's effects chain ([ADR 0011](docs/adr/0011-backend-effects-chain.md)); the browser plays, displays and runs the Create tools.
-  - **Edit tab** — trim with IN/OUT markers and fields (plus Trim silence), then a free-order **effects chain**: Gain, Normalize (with presets), Clipper, Fades, Reverse, Utility (DC offset, polarity, channel swap, stereo width), a five-band EQ with a live spectrum, and Pitch (semitones and cents, length kept). Add, bypass, drag to reorder, collapse and remove modules; knobs reset with double-click or Ctrl+click; an Output fader with a live meter; undo / redo. Select a module to see its own output on the waveform, with its input faintly behind it, or switch to the final output.
-  - **Create tab** — **Loop**: a seamless loop with a crossfaded seam (pre-roll, post-roll or internal), an automatic loop-point finder and a seam scope. **Variations**: round-robin takes with pitch and volume curves, in Foley or Melodic mode. **Split**: cut a long recording into pieces at its pauses; join pieces, add and move cuts by hand, and switch pieces off to leave them out.
-  - **Output** — every page **saves into a library folder** (indexed like any other file) or **downloads** (WAV, FLAC, MP3, Ogg Vorbis or Opus; several files as one zip). 16-bit WAV and FLAC are dithered (`[output] dither` in `config.toml`). Outputs keep the source WAV's BWF/iXML metadata (its description only when the length is unchanged), loops saved as WAV carry loop points, and the Split page can write one WAV with a marker at each piece. **Edit** makes a loop or take the file being edited, with Undo.
-- **First-Run Folder Setup & Live Background Indexing:** Add or remove library folders directly from the UI (with native Windows folder picker support); files are decoded and embedded in the background and search unlocks automatically as soon as the first batch commits.
-- **MCP Server:** Exposes `search_sounds`, `batch_search`, `find_similar`, `get_sound`, and `library_stats` over `stdio` and `streamable-http`.
+It is free and runs on your own computer. It works offline, needs no account and sends nothing
+anywhere.
 
-## Requirements
+## What it does
 
-Two things to install. The launcher sets up everything else: it installs Python and all Python and web
-dependencies, PyTorch with its own CUDA libraries, and ffmpeg (a build ships with the Python
-packages).
+- **Search by description.** Describe a sound in words. File names, folders and the metadata in
+  your files are searched too.
+- **Find similar sounds.** Pick a sound, or drop in any audio file, and get the closest matches
+  from your library.
+- **Listen from the keyboard.** Step through results and play them without touching the mouse.
+- **Edit in the Studio.** Trim, then add effects for level, tone, dynamics and pitch. Edits don't
+  change your original file.
+- **Loops, variations, splitting.** Make a seamless loop, generate a set of variations of one
+  sound, or cut a long recording into pieces at its pauses.
+- **Favorites, tags and notes** for the sounds you keep coming back to.
+- **For AI agents too.** Agents can search your library, find similar sounds, run effects chains
+  and save results, the same things you do in the app. See [Use it with an AI agent](#use-it-with-an-ai-agent).
+- **Other computers.** Open it in a browser from another machine on your home network.
 
-| Install | What it is for | On Windows |
-|---|---|---|
-| [**uv**](https://docs.astral.sh/uv/getting-started/installation/) | Installs Python (3.12, pinned in `.python-version`) and the backend's packages | `winget install --id=astral-sh.uv -e` |
-| [**Node.js**](https://nodejs.org/en/download) 20 or newer (LTS) | Builds the web UI; `npm` comes with it | The installer from the link |
+For anyone with a large collection of sound files: game audio developers, sound designers and
+video editors, for example.
 
-Open a new terminal after installing, so the new commands are found. To use your own ffmpeg
-instead of the bundled one, set `[paths] ffmpeg` (and optionally `ffprobe`) in `config.toml` to
-its path; `"auto"` (the default) uses the bundled build.
+## Getting started
 
-**Computer:** Windows 10/11 or Linux. An NVIDIA GPU with 8 GB+ VRAM makes indexing fast; it only
-needs a current [NVIDIA driver](https://www.nvidia.com/en-us/drivers/) (the 580 series or newer
-for the CUDA 13 build of PyTorch used here), no separate CUDA install. Without a GPU everything
-runs on the CPU, slower.
+You need a Windows 10/11 or Linux computer and two free tools:
 
-## Quick Start
+1. [**uv**](https://docs.astral.sh/uv/getting-started/installation/) (on Windows:
+   `winget install --id=astral-sh.uv -e`)
+2. [**Node.js**](https://nodejs.org/en/download) 20 or newer
 
-Run the launcher script to install dependencies, build the web UI, and start the server at `http://127.0.0.1:8765`:
+Then download this repository and double-click `start.bat` (Windows) or run `./start.sh` (Linux).
+The first start sets up everything else and opens at `http://127.0.0.1:8765`. Add your sound
+folders there; you can search as soon as the first sounds are in.
 
-```powershell
-# Windows (Command Prompt / PowerShell)
-.\start.bat
-```
+An NVIDIA graphics card makes the first scan of a big library much faster, but it is not required.
 
-```bash
-# Git Bash / Linux / macOS
-./start.sh
-```
+## Use it with an AI agent
 
-On first launch, add one or more audio folders in the web UI (or via the **Folders** dialog) to start background indexing.
+FeatherFoley comes with a command-line tool and an MCP server, so an agent can search your
+library, find similar sounds and run sounds through an effects chain for you.
 
-### Manual Setup & CLI Usage
+- **Coding agents** (Claude Code, Codex, Cursor, Gemini): run
+  `uv run featherfoley skill install claude` (or `codex`, `cursor`, `gemini`) once, and the agent
+  knows how to use it.
+- **MCP clients**: point the client at `uv run featherfoley mcp`.
+
+Details are in [For developers](#for-developers) below.
+
+## Use it from another computer
+
+Start it with `uv run featherfoley serve --host 0.0.0.0` on the computer that holds your sounds,
+then open `http://<that computer's IP>:8765` on the other one. Other computers can search, play,
+edit and download; changes to the library itself stay on the host. There is no login, so only do
+this on a network you trust.
+
+---
+
+## For developers
+
+### How it works
+
+- **Search** combines two rankings with Reciprocal Rank Fusion: audio-text embeddings from LAION's
+  CLAP model (`laion/larger_clap_general`, 512-d, over 10 s windows with a 5 s hop) and BM25
+  full-text search over file names, folder paths, container tags, BWF `bext` and iXML. Both live in
+  LanceDB. "Find similar" is a nearest-neighbour search over the same audio vectors.
+- **Indexing** runs in the background: multi-worker CPU decoding, batched GPU embedding (fp16 on
+  CUDA, CPU fallback) and progressive commits, so search unlocks after the first batch.
+- **The Studio** is a React + TypeScript web app on the dyvoided.2 design system. Edits are
+  rendered by an effects chain on the Python backend ([ADR 0011](docs/adr/0011-backend-effects-chain.md));
+  the browser plays, displays and sends parameters. Audio decoding and several effect modules use a
+  bundled FFmpeg build.
+- **CLI and MCP** share one command layer ([ADR 0013](docs/adr/0013-cli-first-agent-interface.md)),
+  so every command has the same parameters, results and errors in both.
+
+The [Architecture Overview](docs/architecture/overview.md) has the full picture.
+
+### Requirements in detail
+
+The launcher installs Python (3.12, pinned in `.python-version`), all Python and web dependencies,
+PyTorch with its own CUDA libraries, and FFmpeg (a build ships with the Python packages). To use
+your own ffmpeg instead, set `[paths] ffmpeg` (and optionally `ffprobe`) in `config.toml`; `"auto"`
+(the default) uses the bundled build.
+
+A GPU needs only a current [NVIDIA driver](https://www.nvidia.com/en-us/drivers/) (the 580 series
+or newer for the CUDA 13 build of PyTorch used here), no separate CUDA install. Baseline hardware is
+8 GB VRAM; without a GPU everything runs on the CPU, slower.
+
+Indexed formats: WAV, FLAC, AIFF, MP3, Ogg Vorbis, Opus, M4A/AAC and WMA (`[library] extensions`
+in `config.toml`). Output formats: WAV, FLAC, MP3, Ogg Vorbis and Opus.
+
+### Manual setup and CLI
 
 ```powershell
 # 1. Install Python dependencies (includes CUDA PyTorch)
@@ -118,6 +164,10 @@ cd ..
 uv run featherfoley serve
 ```
 
+The search box takes inline filters (`dur:0-2`, `loop:true`, `fmt:wav`, `tag:impact`, `fav:true`,
+`"exact phrase"`, `-exclude`); the full command reference is in
+[docs/cli-reference.md](docs/cli-reference.md).
+
 ### When the search model is in memory
 
 Text searches and "find similar" use a search model that takes memory (VRAM on a GPU, RAM
@@ -127,24 +177,17 @@ after its last use (-1, the default: until the server quits; 0: unload right aft
 An unload gives its memory back to the system; the next search loads it again and the Library
 shows that it is loading ([ADR 0024](docs/adr/0024-search-model-lifecycle.md)).
 
-### Using the UI from another machine on your LAN
+### LAN access in detail
 
-Run the server on the machine that holds the library, bound to all interfaces, and allow the port
-through its firewall:
+Bind to all interfaces with `serve --host 0.0.0.0` and allow the port through the host's firewall.
+Open the app by IP address: by machine name (`http://mypc.local:8765`) the app loads, but search
+and every other `POST` are refused (DNS-rebinding protection). Everything that writes to the
+library (folder setup, saving into it, favorites, tags, notes, "Reveal in Explorer") is done on
+the host at `http://localhost:8765`; those controls are hidden in remote browsers. There is no
+authentication ([ADR 0008](docs/adr/0008-lan-access-from-other-machines.md),
+[ADR 0023](docs/adr/0023-lan-clients-are-read-only.md)).
 
-```powershell
-uv run featherfoley serve --host 0.0.0.0
-```
-
-Open `http://<that-machine's-IP>:8765` (e.g. `http://192.168.1.10:8765`) from the other computer;
-by machine name (`http://mypc.local:8765`) the app loads, but search and every other `POST` are
-refused (DNS-rebinding protection). Everything that writes to the library (folder setup, saving
-into it, favorites, tags, notes, "Reveal in Explorer") is done in the app on the host itself at
-`http://localhost:8765`; remote browsers can search, play, find similar sounds, edit in the Studio
-and download the result, and those host-only controls are hidden there. There is no authentication, so use this on a trusted network only
-([ADR 0008](docs/adr/0008-lan-access-from-other-machines.md), [ADR 0023](docs/adr/0023-lan-clients-are-read-only.md)).
-
-### Using it from an AI agent
+### Agent skill and PATH
 
 On Windows, `start.bat` puts `featherfoley` on your user PATH (and moves the entry along when the
 folder moves), so an agent can run it from any folder; open a new terminal or agent after the first
@@ -152,8 +195,8 @@ start. With no `--config`, the command uses this folder's `config.toml`, so it r
 library and the running server ([ADR 0025](docs/adr/0025-cli-finds-the-app-it-belongs-to.md)).
 `featherfoley --help` points an agent at the skill.
 
-Install the agent skill, and the agent learns the CLI from it (task recipes plus a command
-reference generated from your installed version). Install again after updating FeatherFoley.
+The skill holds task recipes plus a command reference generated from your installed version.
+Install it again after updating FeatherFoley.
 
 ```powershell
 uv run featherfoley skill install claude   # or codex, cursor, gemini; --project, or --dir DIR
@@ -161,9 +204,7 @@ uv run featherfoley skill show             # print SKILL.md (--reference for the
 uv run featherfoley skill uninstall claude # remove it again (files you added there stay)
 ```
 
-The full command reference is also in [docs/cli-reference.md](docs/cli-reference.md).
-
-### Running the MCP Server
+### MCP server
 
 ```powershell
 # Stdio, for a local MCP client (Claude Desktop, Cursor, ...): the command its config launches
@@ -178,11 +219,10 @@ Every CLI command is a tool of the same name (`search`, `similar`, `browse`, `fa
 Searches and library changes go through a running `featherfoley serve` when there is one.
 `rescan` takes `wait` to answer only when indexing has ended. Clients that show them also get two
 resources (the effect modules, the library status) and prompts (find sounds, find a loop, process
-sounds). Clients
-set up for `serve --mcp` and the old tool names (`search_sounds`, `get_sound`, ...) need updating:
-the command is now `featherfoley mcp`.
+sounds). Clients set up for `serve --mcp` and the old tool names (`search_sounds`, `get_sound`,
+...) need updating: the command is now `featherfoley mcp`.
 
-## Verification & Testing
+### Verification and testing
 
 ```powershell
 # Python lint, format, type check, and test suite
@@ -197,12 +237,12 @@ npm run build
 npm run test:e2e
 ```
 
-## Troubleshooting
+### Troubleshooting
 
 - **Model mismatch error on index/search:** FeatherFoley refuses to mix embeddings from different checkpoints in one database. Pass `--reindex` to `featherfoley index` (or click **Rebuild all** in the Folders modal) to rebuild the tables with the new model, or point `paths.data_dir` in `config.toml` to a new directory.
 - **Browser cannot play high-bit-depth WAV / multichannel / AIFF files:** The `/api/audio/{file_id}` endpoint automatically detects non-browser-native formats and transcodes them on the fly to a cached 48 kHz 16-bit PCM WAV stream with full HTTP `Range` support.
 
-## Project Structure
+### Project structure
 
 ```
 .github/workflows/  GitHub Actions CI (Python lint/type/test, web build and e2e on main & PRs)
@@ -242,7 +282,7 @@ AGENTS.md           Context and instructions for AI agents
 PICKUP.md           Session handoff state
 ```
 
-## Documentation
+### Documentation
 
 - [Build Specification](build_spec.md)
 - [Architecture Overview](docs/architecture/overview.md)
