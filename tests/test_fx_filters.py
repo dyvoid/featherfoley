@@ -376,6 +376,22 @@ def test_deesser_rejects_bad_params(params: dict[str, Any]) -> None:
         _render_module("de_esser", _noise(1, 1000), **params)
 
 
+def test_deesser_handles_hot_signal_above_full_scale() -> None:
+    from featherfoley.fx.chain import module_trace
+
+    t = np.arange(SR // 2, dtype=np.float32) / SR
+    hot = (2.0 * np.sin(2 * np.pi * 1000.0 * t))[None, :].astype(np.float32)
+    store = FxStore(1 << 30)
+    src = store.add_source(hot, SR)
+    spec = ModuleSpec(id="d", type="de_esser", version=1, params={"intensity_pct": 80.0})
+    chain = ChainSpec(modules=[spec], stop_after="d")
+    res = render(store, src, chain)
+    assert np.all(np.isfinite(res.audio))
+    tr = module_trace(store, src, chain)
+    assert np.all(np.isfinite(tr.trace.gain_db))
+    assert np.all(np.isfinite(tr.trace.level_db))
+
+
 # ----- Gate -----
 
 

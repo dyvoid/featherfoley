@@ -39,11 +39,12 @@ def wsola_stretch(x: Audio, sr: int, factor: float) -> Audio:
     """Make the sound `factor` times as long, pitch unchanged; offsets shared by all channels
     (found on a mono mix), so a stereo image stays intact."""
     n = x.shape[1]
-    frame = max(64, 2 * round(FRAME_S * sr / 2))
-    if n < frame * 2 or abs(factor - 1) < 0.002:
+    default_frame = max(64, 2 * round(FRAME_S * sr / 2))
+    if abs(factor - 1) < 0.002 or n < 64:
         return x.copy()
+    frame = default_frame if n >= default_frame * 2 else max(32, 2 * (n // 4))
     hop_out = frame // 2
-    tol = round(TOLERANCE_S * sr)
+    tol = min(round(TOLERANCE_S * sr), frame // 4)
     out_len = max(1, round(n * factor))
 
     win = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(frame) / frame)).astype(np.float32)

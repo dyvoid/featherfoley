@@ -31,6 +31,7 @@ A trace body is float32 little-endian: every hop's input level (dB), then every 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import tempfile
@@ -112,7 +113,7 @@ class LoopSearchBody(BaseModel):
     mode: Literal["pairs", "fixed_end"] = "pairs"
     #: The fixed end, in frames of the chain's output (fixed_end only; default its end).
     loop_end: int | None = Field(default=None, ge=1)
-    min_length_s: float = Field(default=1.5, gt=0)
+    min_length_s: float = Field(default=1.5, gt=0, le=3600.0)
     #: Audio compared on each side of a join, in milliseconds.
     window_ms: float = Field(default=400.0, ge=20, le=4000)
     count: int = Field(default=8, ge=1, le=32)
@@ -196,9 +197,10 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         suffix = Path(name).suffix.lower()
         if not suffix.isascii() or not suffix[1:].isalnum() or len(suffix) > 6:
             suffix = ""
-        fd, tmp = tempfile.mkstemp(prefix="sfx-fx-", suffix=suffix)
+        tmp: str | None = None
         try:
-            with os.fdopen(fd, "wb") as f:
+            with tempfile.NamedTemporaryFile(prefix="sfx-fx-", suffix=suffix, delete=False) as f:
+                tmp = f.name
                 f.write(data)
             del data
             try:
@@ -208,10 +210,9 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             except DecodeError as exc:
                 raise HTTPException(status_code=422, detail=f"Could not decode: {exc}") from exc
         finally:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+            if tmp is not None:
+                with contextlib.suppress(OSError):
+                    os.remove(tmp)
         return _source_json(fx_store.add_source(audio, probe.sample_rate), probe, name)
 
     @router.post("/sources/upload")
@@ -249,11 +250,11 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
 
     @router.post("/render")
     def fx_render(body: RenderBody, format: Literal["f32", "i16"] = "f32") -> Response:
-        src = fx_store.get_source(body.source_id)
-        if src is None:
+        started = fx_store.start_render(body.source_id)
+        if started is None:
             # The client registers the source again (it was evicted or never existed).
             raise HTTPException(status_code=404, detail="source not found")
-        generation = fx_store.next_generation(src.id)
+        src, generation = started
         try:
             result = render(fx_store, src, body.chain, generation)
         except Superseded:
@@ -271,7 +272,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             "X-Fx-Scale": repr(s),
             "X-Fx-Render-Ms": f"{result.render_ms:.1f}",
             "X-Fx-Rendered-Modules": str(result.rendered_modules),
-            "X-Fx-Info": json.dumps(result.info, separators=(",", ":")),
+            "X-Fx-Info": json.dumps(result.info, separators=(",", ":"), allow_nan=False),
             "Cache-Control": "no-store",
         }
         return Response(content=payload, media_type="application/octet-stream", headers=headers)
@@ -343,6 +344,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         head = json.dumps(
             {"seed": seed, "sample_rate": result.sample_rate, "format": format, "takes": described},
             separators=(",", ":"),
+            allow_nan=False,
         ).encode("utf-8")
         return Response(
             content=b"".join([len(head).to_bytes(4, "little"), head, *parts]),
@@ -355,6 +357,8 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         src = fx_store.get_source(body.source_id)
         if src is None:
             raise HTTPException(status_code=404, detail="source not found")
+        if body.chain.stop_after is not None:
+            raise HTTPException(status_code=422, detail="loop search runs on the whole chain")
         try:
             # Usually a cache hit: the Studio rendered this chain to show it.
             result = render(fx_store, src, body.chain)

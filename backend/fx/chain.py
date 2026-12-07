@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from . import dsp
@@ -144,8 +145,10 @@ def run_module(m: PreparedModule, audio: Audio, sample_rate: int) -> tuple[Audio
     out = result.audio
     if isinstance(m.params, MixParams):
         out = dsp.mix_dry_wet(audio, out, m.params.mix_pct / 100.0, result.latency_frames)
+    if not np.all(np.isfinite(out)):
+        raise RenderError(f"{m.definition.label}: audio level overflowed")
     info: ModuleInfo = {"in_peak": dsp.peak_of(audio), "out_peak": dsp.peak_of(out)}
-    if m.definition.mix:
+    if isinstance(m.params, MixParams):
         change = dsp.level_change_db(audio, out, sample_rate)
         if change is not None and math.isfinite(change):
             info["level_change_db"] = change
@@ -182,24 +185,31 @@ def render(
         start -= 1
         cached = store.get_stage(keys[start])
 
-    if cached is not None:
-        audio, info = cached.audio, dict(cached.info)
+    if cached is not None and len(cached.infos) == start:
+        audio = cached.audio
+        infos: list[ModuleInfo] = list(cached.infos)
     else:
-        audio, info = source.audio[:, region[0] : region[1]], {}
+        start = 0
+        audio = source.audio[:, region[0] : region[1]]
+        infos = []
 
     for i in range(start, len(mods)):
         if generation is not None and not store.is_current(source.id, generation):
             raise Superseded()
         m = mods[i]
         out, module_info = run_module(m, audio, source.sample_rate)
-        info[m.spec.id] = module_info
+        infos.append(module_info)
         audio = out
-        store.put_stage(keys[i + 1], audio, dict(info), source.id)
+        store.put_stage(keys[i + 1], audio, tuple(infos), source.id)
+
+    info = {mods[i].spec.id: infos[i] for i in range(len(mods))}
 
     if chain.stop_after is None:
         factor = output_gain_factor(chain.output_gain_db)
         if dsp.applied_factor(factor) != 1.0:
             audio = dsp.scale(audio, factor)
+            if not np.all(np.isfinite(audio)):
+                raise RenderError("Output: audio level overflowed")
 
     return RenderResult(
         audio=audio,

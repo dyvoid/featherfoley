@@ -10,6 +10,7 @@ the waveform, and `fx_trace` reports it.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -129,8 +130,11 @@ def time_varying_one_pole(x: F64, a: F64, b: F64) -> F64:
         return y
     # `a` may pass 1 (the de-esser's split on input above full scale): size the blocks by the
     # largest step of the running product either way.
-    spread = float(np.max(np.abs(np.log10(a))))
-    block = 4096 if spread <= 0.0 else int(min(4096, max(1, 280 / spread)))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        spread = float(np.max(np.abs(np.log10(a))))
+    block = (
+        4096 if not math.isfinite(spread) or spread <= 0.0 else int(min(4096, max(1, 280 / spread)))
+    )
     y0 = 0.0
     for s in range(0, len(x), block):
         p = np.cumprod(a[s : s + block])

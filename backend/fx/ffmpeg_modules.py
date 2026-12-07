@@ -133,7 +133,7 @@ def auto_makeup_db(p: CompressorParams) -> float:
 
 
 def compressor_graph(p: CompressorParams) -> str:
-    makeup_db = auto_makeup_db(p) if p.auto_makeup else p.makeup_db
+    makeup_db = _compressor_makeup_db(p)
     # The filter's knee is the ratio between the knee's ends, centred on the threshold.
     opts = {
         "threshold": _opt(dsp.db_to_factor(p.threshold_db), 0.000976563, 1.0),
@@ -263,6 +263,8 @@ class DeEsserParams(MixParams):
 def deess_frequency_option(frequency_hz: float, sample_rate: int) -> tuple[float, float]:
     """The filter's frequency option for a crossover at `frequency_hz`, and the crossover (Hz)
     it gives at `sample_rate` (lower when the rate cannot reach the one asked for)."""
+    if not math.isfinite(frequency_hz) or sample_rate <= 0:
+        raise ValueError("frequency_hz must be finite and sample_rate must be positive")
     ref_hz = frequency_hz * DEESS_REF_RATE / sample_rate
     table = DEESS_FREQ_TABLE
     if ref_hz <= table[0][1]:
@@ -270,6 +272,7 @@ def deess_frequency_option(frequency_hz: float, sample_rate: int) -> tuple[float
     elif ref_hz >= table[-1][1]:
         f, got = table[-1]
     else:
+        f, got = table[-1]
         for (f0, h0), (f1, h1) in zip(table, table[1:], strict=False):
             if h0 <= ref_hz <= h1:
                 t = (math.log(ref_hz) - math.log(h0)) / (math.log(h1) - math.log(h0))
@@ -303,9 +306,27 @@ def deesser_graph(p: DeEsserParams, sample_rate: int) -> str:
     return f"asetrate={DEESS_REF_RATE},{graph},asetrate={sample_rate}"
 
 
+def _deesser_headroom(x: dsp.Audio) -> float:
+    """Power-of-two scale >= 1 keeping |x / headroom| < 1 so the de-esser's (1 - |x|) split stays
+    stable on hot chains (> 0 dBFS) without introducing float32 mantissa rounding. Leaves <= 0 dBFS
+    signals bit-for-bit untouched."""
+    peak = dsp.peak_of(x)
+    if peak <= 1.0:
+        return 1.0
+    return float(2.0 ** (math.floor(math.log2(peak)) + 1))
+
+
 def _deesser(x: dsp.Audio, sr: int, p: DeEsserParams) -> Processed:
     _, applied = deess_frequency_option(p.frequency_hz, sr)
-    return Processed(run_filter(x, sr, deesser_graph(p, sr)), {"frequency_hz": applied})
+    headroom = _deesser_headroom(x)
+    if headroom > 1.0:
+        x_in = (x / np.float32(headroom)).astype(np.float32, copy=False)
+        out = (run_filter(x_in, sr, deesser_graph(p, sr)) * np.float32(headroom)).astype(
+            np.float32, copy=False
+        )
+    else:
+        out = run_filter(x, sr, deesser_graph(p, sr))
+    return Processed(out, {"frequency_hz": applied})
 
 
 def deesser_split_low(x: dsp.Audio, amount: float) -> np.ndarray:
@@ -333,9 +354,15 @@ def deesser_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: DeEsserParams) -> trac
     over the channels."""
     hop = traces.trace_hop(sr)
     option, _ = deess_frequency_option(p.frequency_hz, sr)
-    low = deesser_split_low(x, option**2)
-    highs = np.asarray(x, dtype=np.float64) - low
-    kept = np.asarray(y, dtype=np.float64) - low
+    headroom = _deesser_headroom(x)
+    x64 = np.asarray(x, dtype=np.float64)
+    y64 = np.asarray(y, dtype=np.float64)
+    if headroom > 1.0:
+        low = deesser_split_low((x / np.float32(headroom)).astype(np.float32), option**2) * headroom
+    else:
+        low = deesser_split_low(x, option**2)
+    highs = x64 - low
+    kept = y64 - low
     # kept = highs / ratio sample by sample.
     gain = traces.hold(traces.gain_per_hop(kept, highs, hop))
     level = traces.peak_level_db(np.abs(highs).max(axis=0), hop)

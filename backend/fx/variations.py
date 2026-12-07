@@ -271,8 +271,8 @@ def make_take(audio: dsp.Audio, sr: int, spec: VariationSpec, plan: Plan) -> Tak
             0.0,
             1.0,
             (0.0, 0.0, 0.0),
-            pitch_curve.tolist(),
-            volume_curve.tolist(),
+            [0.0] * CURVE_BINS,
+            [0.0] * CURVE_BINS,
             [0.0] * PEAK_BINS,
         )
 

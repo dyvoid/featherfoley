@@ -44,7 +44,8 @@ def applied_factor(factor: float) -> float:
 def scale(x: Audio, factor: float) -> Audio:
     if applied_factor(factor) == 1.0:
         return x.copy()
-    return (x.astype(np.float64) * factor).astype(np.float32)
+    with np.errstate(over="ignore"):
+        return (x.astype(np.float64) * factor).astype(np.float32)
 
 
 def db_to_factor(db: float) -> float:
@@ -220,21 +221,21 @@ def _norm(b0: float, b1: float, b2: float, a0: float, a1: float, a2: float) -> B
 
 
 def highpass(fc: float, sr: int, q: float = math.sqrt(0.5)) -> Biquad:
-    w0 = 2 * math.pi * max(10.0, min(fc, sr * 0.48)) / sr
+    w0 = 2 * math.pi * min(sr * 0.48, max(10.0, fc)) / sr
     cos = math.cos(w0)
     alpha = math.sin(w0) / (2 * q)
     return _norm((1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + alpha, -2 * cos, 1 - alpha)
 
 
 def lowpass(fc: float, sr: int, q: float = math.sqrt(0.5)) -> Biquad:
-    w0 = 2 * math.pi * max(20.0, min(fc, sr * 0.49)) / sr
+    w0 = 2 * math.pi * min(sr * 0.49, max(20.0, fc)) / sr
     cos = math.cos(w0)
     alpha = math.sin(w0) / (2 * q)
     return _norm((1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + alpha, -2 * cos, 1 - alpha)
 
 
 def _tone_w0(fc: float, sr: int) -> float:
-    return 2 * math.pi * max(20.0, min(fc, sr * 0.45)) / sr
+    return 2 * math.pi * min(sr * 0.45, max(20.0, fc)) / sr
 
 
 def low_shelf(fc: float, db: float, q: float, sr: int) -> Biquad:

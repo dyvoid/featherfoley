@@ -928,3 +928,46 @@ def test_a_module_cannot_declare_mix_without_its_parameter() -> None:
         ModuleDef(
             "x", 1, "X", "", MODULES["gain"].params, MODULES["gain"].process, "Level", mix=True
         )
+
+
+def test_cached_stage_rekeys_info_to_new_module_ids() -> None:
+    x = _noise()
+    store = FxStore(1 << 30)
+    src = store.add_source(x, SR)
+    first = render(
+        store,
+        src,
+        _chain(_mod("a", "gain", gain_db=3.0), _mod("b", "clipper", reduction_db=6.0)),
+    )
+    second = render(
+        store,
+        src,
+        _chain(_mod("x", "gain", gain_db=3.0), _mod("y", "clipper", reduction_db=6.0)),
+    )
+    assert second.rendered_modules == 0
+    assert set(second.info) == {"x", "y"}
+    assert second.info["x"] == first.info["a"]
+    assert second.info["y"] == first.info["b"]
+
+
+def test_short_sound_pitch_shift_up_does_not_zero_pad() -> None:
+    from featherfoley.fx.pitch import shift
+
+    n = int(SR * 0.1)  # 100 ms; resampled at +12 st is 50 ms (< 80 ms default 2*frame)
+    t = np.arange(n, dtype=np.float32) / SR
+    x = (0.5 * np.sin(2 * np.pi * 440.0 * t))[None, :].astype(np.float32)
+    y = shift(x, SR, 12.0)
+    assert y.shape == x.shape
+    # The tail half must still contain signal instead of zero-padding.
+    assert float(np.max(np.abs(y[:, n // 2 :]))) > 0.1
+
+
+def test_chained_gain_overflow_raises_render_error() -> None:
+    from featherfoley.fx.chain import RenderError
+
+    x = np.full((1, 64), 0.5, dtype=np.float32)
+    store = FxStore(1 << 30)
+    src = store.add_source(x, SR)
+    mods = [_mod(f"g{i}", "gain", gain_db=24.0) for i in range(40)]
+    with pytest.raises(RenderError, match="overflow"):
+        render(store, src, ChainSpec(modules=mods))

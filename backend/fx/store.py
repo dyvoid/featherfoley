@@ -33,8 +33,9 @@ class Source:
 @dataclass(frozen=True)
 class Stage:
     audio: Audio
-    #: Display info of every module up to and including this stage, by module id.
-    info: dict[str, ModuleInfo]
+    #: Display info of every enabled module up to and including this stage, in stage order
+    #: (keyed positionally rather than by module id because stage keys ignore module ids).
+    infos: tuple[ModuleInfo, ...]
 
     @property
     def nbytes(self) -> int:
@@ -58,7 +59,8 @@ class FxStore:
 
     @property
     def used_bytes(self) -> int:
-        return self._used
+        with self._lock:
+            return self._used
 
     def add_source(self, audio: Audio, sample_rate: int) -> Source:
         src = Source(secrets.token_hex(8), _frozen(audio), sample_rate)
@@ -89,12 +91,12 @@ class FxStore:
             return entry if isinstance(entry, Stage) else None
 
     def put_stage(
-        self, key: str, audio: Audio, info: dict[str, ModuleInfo], source_id: str
+        self, key: str, audio: Audio, infos: tuple[ModuleInfo, ...], source_id: str
     ) -> Stage:
-        stage = Stage(_frozen(audio), info)
-        if stage.nbytes > self.budget_bytes:
-            return stage
+        stage = Stage(_frozen(audio), infos)
         with self._lock:
+            if stage.nbytes > self.budget_bytes:
+                return stage
             old = self._entries.pop(("stage", key), None)
             if old is not None:
                 self._used -= old.nbytes
@@ -103,9 +105,21 @@ class FxStore:
             self._evict(keep_source=source_id)
         return stage
 
+    def start_render(self, source_id: str) -> tuple[Source, int] | None:
+        """Atomically look up `source_id` and start a new render generation for it."""
+        with self._lock:
+            entry = self._touch(("source", source_id))
+            if not isinstance(entry, Source):
+                return None
+            gen = self._generation.get(source_id, 0) + 1
+            self._generation[source_id] = gen
+            return entry, gen
+
     def next_generation(self, source_id: str) -> int:
         """Start a render for `source_id`; earlier renders of it are superseded."""
         with self._lock:
+            if ("source", source_id) not in self._entries:
+                return 0
             gen = self._generation.get(source_id, 0) + 1
             self._generation[source_id] = gen
             return gen

@@ -51,6 +51,8 @@ def resolve_region(
     frames = int(audio.shape[1])
     start = 0 if start_s is None else max(0, round(start_s * sample_rate))
     end = frames if end_s is None else min(frames, round(end_s * sample_rate))
+    if start_s is None and end_s is None and not trim_silence and frames < MIN_REGION:
+        return None
     if end - start < MIN_REGION:
         raise ValueError(
             f"The region {start / sample_rate:.3f} s to {end / sample_rate:.3f} s is empty "
