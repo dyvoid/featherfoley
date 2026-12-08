@@ -49,6 +49,8 @@ interface OutputDialogProps {
   overwrite: boolean;
   setOverwrite: (on: boolean) => void;
   busy: boolean;
+  /** The audio to write is still being made: the action waits, the controls stay usable. */
+  waiting?: boolean;
   showSpinner: boolean;
   errMsg: string | null;
   onConfirm: () => void;
@@ -531,7 +533,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
             type="button"
             className="ds-btn ds-btn-primary ds-btn-sm"
             disabled={nameMissing || folderMissing}
-            aria-disabled={p.busy}
+            aria-disabled={p.busy || p.waiting}
             onClick={p.onConfirm}
           >
             {p.showSpinner && <span className="ds-spinner sfx-btn-spinner" aria-hidden="true" />}

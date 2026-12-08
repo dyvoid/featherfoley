@@ -39,7 +39,7 @@ class SplitSpec(BaseModel):
         "pause.",
     )
     fade: bool = Field(
-        default=False,
+        default=True,
         description="Fade each piece in and out at its cut edges, so a cut never clicks.",
     )
     fade_ms: float = Field(

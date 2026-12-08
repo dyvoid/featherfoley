@@ -305,9 +305,9 @@ def test_split_write_refuses_a_piece_that_is_not_there(run: Any, tmp_path: Path)
 # ----- Fades -----
 
 
-def test_fades_are_off_by_default_and_leave_pieces_as_cut(run: Any, tmp_path: Path) -> None:
+def test_no_fade_leaves_pieces_as_cut(run: Any, tmp_path: Path) -> None:
     dest = tmp_path / "plain"
-    assert run("split", "write", str(_wav(tmp_path)), "--to", str(dest)).exit_code == 0
+    assert run("split", "write", str(_wav(tmp_path)), "--to", str(dest), "--no-fade").exit_code == 0
     audio, _ = sf.read(dest / "session_01.wav")
     src, _ = sf.read(_wav(tmp_path))
     start = round(0.35 * SR)
@@ -318,7 +318,9 @@ def test_split_write_fades_each_piece_edge(run: Any, tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     faded = tmp_path / "faded"
     wav = str(_wav(tmp_path))
-    assert run("split", "write", wav, "--to", str(plain), "--padding", "0").exit_code == 0
+    assert (
+        run("split", "write", wav, "--to", str(plain), "--padding", "0", "--no-fade").exit_code == 0
+    )
     res = run("split", "write", wav, "--to", str(faded), "--padding", "0", "--fade-ms", "20")
     assert res.exit_code == 0, res.output
     a, _ = sf.read(plain / "session_01.wav")

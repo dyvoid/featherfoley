@@ -1535,11 +1535,13 @@ def cmd_split_write(
         float | None,
         typer.Option(
             "--fade-ms",
-            help="Fade each piece in and out over this many ms at its cut edges. Off by "
-            "default.",
+            help="Length (ms) of the fade in and out at each piece's cut edges. Default 10.",
             show_default=False,
         ),
     ] = None,
+    no_fade: Annotated[
+        bool, typer.Option("--no-fade", help="Write the pieces without fades.")
+    ] = False,
     chain: SplitChain = None,
     fmt: Annotated[
         str | None, typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default wav.")
@@ -1563,7 +1565,9 @@ def cmd_split_write(
 
     params = _split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut)
     if fade_ms is not None:
-        params["spec"] = {**params["spec"], "fade": True, "fade_ms": fade_ms}
+        params["spec"] = {**params["spec"], "fade_ms": fade_ms}
+    if no_fade:
+        params["spec"] = {**params["spec"], "fade": False}
     _execute(
         "split_write",
         {

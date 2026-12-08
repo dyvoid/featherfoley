@@ -1311,7 +1311,7 @@
       "max": 5000
     },
     "fade": {
-      "default": false
+      "default": true
     },
     "fade_ms": {
       "default": 10,

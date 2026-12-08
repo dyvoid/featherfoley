@@ -2120,15 +2120,36 @@ body.sfx-resizing-x {
   cursor: not-allowed;
 }
 
-/* The unit after a number field: text beside it, not a right-aligned readout. */
-.sfx-num-input:disabled + .sfx-fade-unit {
-  opacity: 0.5;
+/* The Fade row lines up with the slider rows: the switch where a slider starts, the length
+   field and its unit in the readout column. */
+.sfx-fade-switch {
+  flex: 1;
+  max-width: 160px;
+  display: flex;
+  align-items: center;
+}
+
+.sfx-fade-field {
+  min-width: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.sfx-fade-field .sfx-num-input {
+  width: 44px;
+  padding: 0 var(--space-1);
+  text-align: right;
 }
 
 .sfx-fade-unit {
-  min-width: 0;
-  text-align: left;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
+}
+
+.sfx-num-input:disabled + .sfx-fade-unit {
+  opacity: 0.5;
 }
 
 .sfx-num-input:focus-visible {

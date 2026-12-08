@@ -2057,6 +2057,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     splitFade && splitOutputs && splitOutputs.plan === splitResult && splitOutputs.oneFile === splitOneFile
       ? splitOutputs.items
       : null;
+  /** The faded audio is still being made: Download and Save wait for it. */
+  const outputWaiting = onSplitPage && splitFade && !fadedOutputs && splitResult.segments.length > 0;
   const splitIncluded = splitResult.included;
   const splitStems = splitResult.names;
   /** Include piece `idx` in the output, or leave it out. */
@@ -2654,7 +2656,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const confirmSave = useCallback(async () => {
     const mode = saveDlg;
-    if (!mode || outputBusy || !formats) {
+    if (!mode || outputBusy || outputWaiting || !formats) {
       return;
     }
     // Pressing Enter in the field: keep focus in the dialog once it locks.
@@ -2691,6 +2693,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     outputSpec,
     saveDlg,
     outputBusy,
+    outputWaiting,
     multiOutputs,
     splitAsOneFile,
     zipMulti,
@@ -4435,6 +4438,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           overwrite={saveOverwrite}
           setOverwrite={setSaveOverwrite}
           busy={outputBusy}
+          waiting={outputWaiting}
           showSpinner={showBusySpinner}
           errMsg={errMsg}
           onConfirm={() => void confirmSave()}

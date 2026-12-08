@@ -43,7 +43,16 @@ interface RowProps {
   onChange: (v: number) => void;
 }
 
-const Row: React.FC<RowProps> = ({ label, tip, value, min, max, step, readout, onChange }) => (
+const Row: React.FC<RowProps> = ({
+  label,
+  tip,
+  value,
+  min,
+  max,
+  step,
+  readout,
+  onChange,
+}) => (
   <div className="sfx-rack-row">
     <LabelWithTip label={label} tip={tip} />
     <div className="sfx-rack-control-inline">
@@ -69,8 +78,10 @@ const fmtTime = (samples: number, sr: number): string => {
 
 /** Split page: detection settings and the list of pieces. */
 export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
-  const set = <K extends keyof SplitSpec>(key: K) => (v: SplitSpec[K]) =>
-    p.setSpec((s) => ({ ...s, [key]: v }));
+  const set =
+    <K extends keyof SplitSpec>(key: K) =>
+    (v: SplitSpec[K]) =>
+      p.setSpec((s) => ({ ...s, [key]: v }));
   const L = p.limits;
   const leftOut = p.included.filter((on) => !on).length;
   return (
@@ -78,7 +89,11 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
       <section className="sfx-rack-card">
         <div className="sfx-rack-card-head">
           <span className="ds-panel-title">Pause Detection</span>
-          <button type="button" onClick={p.onReset} className="ds-btn ds-btn-ghost ds-btn-sm">
+          <button
+            type="button"
+            onClick={p.onReset}
+            className="ds-btn ds-btn-ghost ds-btn-sm"
+          >
             <RotateCcw size={12} />
             Reset
           </button>
@@ -130,34 +145,46 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
               tip="Fade each piece in and out at its cut edges, so a cut never clicks. In one file, only where a piece was cut out is faded."
             />
             <div className="sfx-rack-control-inline">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={p.spec.fade}
-                aria-label="Fade piece edges"
-                className="ds-switch-item sfx-module-switch"
-                onClick={() => set("fade")(!p.spec.fade)}
-              >
-                <span className={`ds-switch-track ${p.spec.fade ? "on" : ""}`}>
-                  <span className="ds-switch-thumb" />
-                </span>
-              </button>
-              <input
-                aria-label="Fade length (ms)"
-                type="number"
-                min={L.fade_ms.min}
-                max={L.fade_ms.max}
-                step={1}
-                value={p.spec.fade_ms}
-                disabled={!p.spec.fade}
-                onChange={(e) =>
-                  set("fade_ms")(
-                    Math.min(L.fade_ms.max, Math.max(L.fade_ms.min, Number(e.target.value) || L.fade_ms.min))
-                  )
-                }
-                className="sfx-num-input ds-tnum"
-              />
-              <span className="sfx-val-readout ds-tnum sfx-fade-unit">ms</span>
+              <div className="sfx-fade-switch">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={p.spec.fade}
+                  aria-label="Fade piece edges"
+                  className="ds-switch-item sfx-module-switch"
+                  onClick={() => set("fade")(!p.spec.fade)}
+                >
+                  <span
+                    className={`ds-switch-track ${p.spec.fade ? "on" : ""}`}
+                  >
+                    <span className="ds-switch-thumb" />
+                  </span>
+                </button>
+              </div>
+              <div className="sfx-fade-field">
+                <input
+                  aria-label="Fade length (ms)"
+                  type="number"
+                  min={L.fade_ms.min}
+                  max={L.fade_ms.max}
+                  step={1}
+                  value={p.spec.fade_ms}
+                  disabled={!p.spec.fade}
+                  onChange={(e) =>
+                    set("fade_ms")(
+                      Math.min(
+                        L.fade_ms.max,
+                        Math.max(
+                          L.fade_ms.min,
+                          Number(e.target.value) || L.fade_ms.min,
+                        ),
+                      ),
+                    )
+                  }
+                  className="sfx-num-input ds-tnum"
+                />
+                <span className="ds-tnum sfx-fade-unit">ms</span>
+              </div>
             </div>
           </div>
         </div>
@@ -232,7 +259,9 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
                   <button
                     type="button"
                     className={`sfx-icon-btn ${playing ? "playing" : ""}`}
-                    aria-label={playing ? `Stop piece ${i + 1}` : `Play piece ${i + 1}`}
+                    aria-label={
+                      playing ? `Stop piece ${i + 1}` : `Play piece ${i + 1}`
+                    }
                     title={playing ? "Stop" : "Play this piece (P)"}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -246,7 +275,9 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
                     {playing ? <Square size={13} /> : <Play size={13} />}
                   </button>
                   <span className="sfx-split-name ds-tnum">{p.stems[i]}</span>
-                  <span className="sfx-split-time ds-tnum">{fmtTime(seg.start, p.sampleRate)}</span>
+                  <span className="sfx-split-time ds-tnum">
+                    {fmtTime(seg.start, p.sampleRate)}
+                  </span>
                   <span className="sfx-split-time ds-tnum">
                     {((seg.end - seg.start) / p.sampleRate).toFixed(2)} s
                   </span>

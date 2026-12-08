@@ -441,7 +441,8 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--cut` FLOAT (repeatable) | Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more. |
 | `--leave-out` INT (repeatable) | Don't write this piece (its number in `split plan`). Repeat for more. |
 | `--one-file` | One WAV (<name>.split.wav) with a marker per piece; a left-out piece is cut out of it with the pause after it. |
-| `--fade-ms` FLOAT | Fade each piece in and out over this many ms at its cut edges. Off by default. |
+| `--fade-ms` FLOAT | Length (ms) of the fade in and out at each piece's cut edges. Default 10. |
+| `--no-fade` | Write the pieces without fades. |
 | `--chain` PATH | A chain JSON file run over the sound first. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
