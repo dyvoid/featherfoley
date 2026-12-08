@@ -2035,10 +2035,12 @@ body.sfx-resizing-x {
   box-shadow: var(--inset-highlight);
 }
 
+/* Title first, then an optional count or hint beside it; the card's actions sit together at the
+   right edge, in a fixed order, so nothing moves when one of them comes or goes. */
 .sfx-rack-card-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
   min-height: 28px;
@@ -2051,6 +2053,18 @@ body.sfx-resizing-x {
 
 .sfx-rack-card-head .ds-btn {
   white-space: nowrap;
+}
+
+.sfx-rack-card-actions,
+.sfx-rack-card-head > .ds-btn,
+.sfx-rack-card-head > .ds-segmented {
+  margin-left: auto;
+}
+
+.sfx-rack-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .sfx-rack-hint {
@@ -3341,13 +3355,6 @@ button.ds-check:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-}
-
-.sfx-takes-head-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
 }
 
 .sfx-takes-stale {

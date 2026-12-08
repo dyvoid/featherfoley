@@ -50,7 +50,7 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
             {selectedCount} of {p.variations.length} selected
           </span>
         )}
-        <div className="sfx-takes-head-actions">
+        <div className="sfx-rack-card-actions">
           <span className="sfx-rack-hint">Takes</span>
           <input
             aria-label="Take count"

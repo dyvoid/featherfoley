@@ -265,26 +265,28 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
             {p.joinedCount > 0 ? ` · ${p.joinedCount} joined` : ""}
             {p.addedCount > 0 ? ` · ${p.addedCount} placed by hand` : ""}
           </span>
-          <button
-            type="button"
-            onClick={p.onAddCut}
-            className="ds-btn ds-btn-ghost ds-btn-sm"
-            title="Add a cut at the playhead. Or double-click the waveform; drag a cut to move it, click one to remove it (or join the pieces)."
-          >
-            <Scissors size={12} />
-            Add cut
-          </button>
-          {(p.joinedCount > 0 || p.addedCount > 0) && (
+          <div className="sfx-rack-card-actions">
+            {(p.joinedCount > 0 || p.addedCount > 0) && (
+              <button
+                type="button"
+                onClick={p.onResetCuts}
+                className="ds-btn ds-btn-ghost ds-btn-sm"
+                title="Back to the cuts the pauses give: undo every join and remove the cuts placed by hand"
+              >
+                <RotateCcw size={12} />
+                Reset cuts
+              </button>
+            )}
             <button
               type="button"
-              onClick={p.onResetCuts}
+              onClick={p.onAddCut}
               className="ds-btn ds-btn-ghost ds-btn-sm"
-              title="Back to the cuts the pauses give: undo every join and remove the cuts placed by hand"
+              title="Add a cut at the playhead. Or double-click the waveform; drag a cut to move it, click one to remove it (or join the pieces)."
             >
-              <RotateCcw size={12} />
-              Reset cuts
+              <Scissors size={12} />
+              Add cut
             </button>
-          )}
+          </div>
         </div>
         {p.segments.length === 0 ? (
           <div className="sfx-rack-hint" style={{ padding: "var(--space-3)" }}>

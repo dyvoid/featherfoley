@@ -199,7 +199,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
     <section className="sfx-rack-card">
       <div className="sfx-rack-card-head">
         <span className="ds-panel-title">Loop Finder</span>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div className="sfx-rack-card-actions">
           {p.candidates.length > 0 && (
             <button
               type="button"
