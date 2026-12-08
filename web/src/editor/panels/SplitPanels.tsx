@@ -1,5 +1,5 @@
 import React from "react";
-import { Play, RotateCcw, Scissors, Square } from "lucide-react";
+import { Pencil, Play, RotateCcw, Scissors, Square } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
 import type { SplitSegment, SplitSpec } from "../audio/fxClient";
 import type { Registry } from "../chain/registry";
@@ -16,6 +16,8 @@ interface SplitPanelsProps {
   included: boolean[];
   onToggleIncluded: (idx: number) => void;
   stems: string[];
+  /** Name piece `idx`; an empty name goes back to the default one. */
+  onRename: (idx: number, name: string) => void;
   joinedCount: number;
   /** Cuts placed or moved by hand. */
   addedCount: number;
@@ -74,6 +76,70 @@ const fmtTime = (samples: number, sr: number): string => {
   const m = Math.floor(t / 60);
   const s = t - m * 60;
   return `${m}:${s.toFixed(2).padStart(5, "0")}`;
+};
+
+interface PieceNameProps {
+  index: number;
+  name: string;
+  onRename: (idx: number, name: string) => void;
+}
+
+/** A piece's name with a pencil that turns it into a text field: Enter or leaving the field
+ * keeps the name, Escape drops the change, an empty name goes back to the default. */
+const PieceName: React.FC<PieceNameProps> = ({ index, name, onRename }) => {
+  const [editing, setEditing] = React.useState(false);
+  const cancelled = React.useRef(false);
+  const done = (value: string) => {
+    setEditing(false);
+    if (!cancelled.current && value.trim() !== name) {
+      onRename(index, value);
+    }
+    cancelled.current = false;
+  };
+  if (editing) {
+    return (
+      <span className="sfx-split-name-cell">
+        <input
+          autoFocus
+          type="text"
+          aria-label={`Name of piece ${index + 1}`}
+          maxLength={120}
+          defaultValue={name}
+          className="sfx-num-input sfx-split-name-input"
+          onFocus={(e) => e.currentTarget.select()}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.currentTarget.blur();
+            } else if (e.key === "Escape") {
+              cancelled.current = true;
+              e.currentTarget.blur();
+            }
+          }}
+          onBlur={(e) => done(e.currentTarget.value)}
+        />
+      </span>
+    );
+  }
+  return (
+    <span className="sfx-split-name-cell">
+      <span className="sfx-split-name ds-tnum" title={name}>
+        {name}
+      </span>
+      <button
+        type="button"
+        className="sfx-icon-btn"
+        aria-label={`Rename piece ${index + 1}`}
+        title="Rename this piece: its name is the file name"
+        onClick={(e) => {
+          e.stopPropagation();
+          setEditing(true);
+        }}
+      >
+        <Pencil size={13} />
+      </button>
+    </span>
+  );
 };
 
 /** Split page: detection settings and the list of pieces. */
@@ -274,7 +340,7 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
                   >
                     {playing ? <Square size={13} /> : <Play size={13} />}
                   </button>
-                  <span className="sfx-split-name ds-tnum">{p.stems[i]}</span>
+                  <PieceName index={i} name={p.stems[i]} onRename={p.onRename} />
                   <span className="sfx-split-time ds-tnum">
                     {fmtTime(seg.start, p.sampleRate)}
                   </span>

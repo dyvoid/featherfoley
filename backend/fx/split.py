@@ -28,6 +28,7 @@ from typing import Any, Literal
 import numpy as np
 import numpy.typing as npt
 
+from ..filenames import MAX_STEM, safe_stem, strip_known_extension
 from .dsp import Audio, fades, js_round, ms_to_samples, snap_to_zero_crossing
 from .split_spec import SplitSpec
 
@@ -93,6 +94,15 @@ class SplitPlan:
 class ManualCut:
     id: int
     at: int
+
+
+@dataclass(frozen=True)
+class PieceName:
+    """A name given to a piece by hand, kept on the piece that holds frame `at`, so it stays
+    with the piece while the settings move its edges."""
+
+    at: int
+    name: str
 
 
 @dataclass(frozen=True)
@@ -287,9 +297,44 @@ def included(segments: Sequence[Segment], left_out_at: Iterable[int]) -> list[bo
 
 
 def segment_stems(stem: str, count: int) -> list[str]:
-    """Output names: "name_01", "name_02", ... (three digits past 99 pieces)."""
+    """Default output names: "name_01", "name_02", ... (three digits past 99 pieces)."""
     width = len(str(count)) if count > 99 else 2
     return [f"{stem}_{i + 1:0{width}d}" for i in range(count)]
+
+
+def piece_names(
+    segments: Sequence[Segment], stem: str, named: Iterable[PieceName] = ()
+) -> list[str]:
+    """Every piece's output name: the one given by hand to the piece holding its frame (the
+    earlier one when two land in one piece), else the default from `segment_stems` (numbered by
+    position, so a piece keeps its number when another is named). Names by hand are made safe as
+    filenames (an audio extension is dropped; one with nothing usable left is ignored). Names are
+    unique ignoring case: by hand first, then the defaults; the later of two equal ones gets
+    "_2", "_3"."""
+    names = segment_stems(stem, len(segments))
+    given: dict[int, str] = {}
+    starts = [s.start for s in segments]
+    for n in sorted(named, key=lambda n: n.at):
+        i = bisect.bisect_right(starts, n.at) - 1
+        clean = safe_stem(strip_known_extension(n.name))
+        if i >= 0 and n.at < segments[i].end and clean and i not in given:
+            given[i] = clean
+    taken: set[str] = set()
+
+    def unique(name: str) -> str:
+        out, k = name, 2
+        while out.lower() in taken:
+            suffix = f"_{k}"
+            out, k = name[: MAX_STEM - len(suffix)] + suffix, k + 1
+        taken.add(out.lower())
+        return out
+
+    for i in sorted(given):
+        names[i] = unique(given[i])
+    for i in range(len(names)):
+        if i not in given:
+            names[i] = unique(names[i])
+    return names
 
 
 def join_layout(segments: Sequence[Segment], keep: Sequence[bool], length: int) -> JoinLayout:
@@ -362,14 +407,15 @@ def plan_json(
     manual_cuts: Iterable[ManualCut],
     left_out_at: Iterable[int],
     base_name: str,
+    named: Iterable[PieceName] = (),
 ) -> dict[str, Any]:
-    """The Studio's view of a split (`POST /api/fx/split`): every piece with its name and
-    whether it is included, every cut, and the included pieces laid out as one sound. `env` is
-    the level envelope of `audio`; the cuts by hand are snapped on it."""
+    """The Studio's view of a split (`POST /api/fx/split`): every piece with its name (see
+    `piece_names`) and whether it is included, every cut, and the included pieces laid out as
+    one sound. `env` is the level envelope of `audio`; the cuts by hand are snapped on it."""
     manual = snap_manual_cuts(audio, env.sample_rate, manual_cuts)
     plan = split_plan(env, spec, joined_at, manual)
     keep = included(plan.segments, left_out_at)
-    names = segment_stems(base_name, len(plan.segments))
+    names = piece_names(plan.segments, base_name, named)
     joined = join_layout(plan.segments, keep, env.length)
     return {
         "frames": env.length,
@@ -405,6 +451,7 @@ def outputs_audio(
     left_out_at: Iterable[int],
     base_name: str,
     one_file: bool,
+    named: Iterable[PieceName] = (),
 ) -> list[tuple[str, Audio]]:
     """What the Studio writes, as audio with the fades in (`POST /api/fx/split/output`): each
     included piece with its name, or the one joined sound named `base_name`."""
@@ -414,7 +461,7 @@ def outputs_audio(
     if one_file:
         layout = join_layout(plan.segments, keep, env.length)
         return [(base_name, join_pieces(audio, layout, spec, env.sample_rate))]
-    names = segment_stems(base_name, len(plan.segments))
+    names = piece_names(plan.segments, base_name, named)
     return [
         (n, piece_audio(audio, s, env.sample_rate, spec))
         for s, n, k in zip(plan.segments, names, keep, strict=True)

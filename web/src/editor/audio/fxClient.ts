@@ -203,6 +203,8 @@ export interface SplitRequest {
   manualCuts: readonly ManualCut[];
   /** Frames inside pieces that are left out of the output. */
   leftOutAt: readonly number[];
+  /** Names given to pieces by hand, each on the piece holding its frame. */
+  names: readonly { at: number; name: string }[];
   baseName: string;
 }
 
@@ -580,6 +582,7 @@ export class FxSession {
           joined_at: req.joinedAt,
           manual_cuts: req.manualCuts,
           left_out_at: req.leftOutAt,
+          names: req.names,
           base_name: req.baseName,
         }),
         signal,
@@ -631,6 +634,7 @@ export class FxSession {
           joined_at: req.joinedAt,
           manual_cuts: req.manualCuts,
           left_out_at: req.leftOutAt,
+          names: req.names,
           base_name: req.baseName,
           one_file: oneFile,
         }),

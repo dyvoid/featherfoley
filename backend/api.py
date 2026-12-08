@@ -35,6 +35,7 @@ from .embed_common import EmbedderProtocol
 from .export_metadata import Marker, SourceLink, keeps_full_length
 from .features import compute_waveform_peaks
 from .ffmpeg import AUTO, resolve_ffmpeg
+from .filenames import safe_stem, strip_known_extension
 from .fx.routes import FX_HEADERS, build_fx_router
 from .fx.store import FxStore
 from .indexer import IndexStats, index_single_file, run_indexer
@@ -43,7 +44,7 @@ from .model_worker import ModelLoadError
 from .scan import compute_file_id, normalize_path, to_os_path
 from .search import SearchEngine, SearchMode, SortMode
 from .store import FileRecord, ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
-from .transcode import EXTENSIONS, EncodeSpec, TranscodeError, parse_spec, transcode_file
+from .transcode import EncodeSpec, TranscodeError, parse_spec, transcode_file
 
 NATIVE_BROWSER_EXTS: set[str] = {".mp3", ".ogg", ".opus", ".m4a", ".aac", ".flac"}
 
@@ -396,13 +397,6 @@ def _serve_file_with_range(
     )
 
 
-_WINDOWS_RESERVED_NAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
-    | {f"COM{i}" for i in range(10)}
-    | {f"LPT{i}" for i in range(10)}
-    | {f"{p}{d}" for p in ("COM", "LPT") for d in "\u00b9\u00b2\u00b3"}
-)
-
 _MAX_UPLOAD_BYTES = 256 * 1024 * 1024
 
 
@@ -431,23 +425,11 @@ async def _receive_wav(file: UploadFile, os_dest: str, max_bytes: int) -> None:
         raise HTTPException(status_code=400, detail="Edited audio is not a valid WAV file")
 
 
-def _strip_known_extension(name: str) -> str:
-    """`name` without surrounding spaces or a known audio extension."""
-    custom = name.strip()
-    for known in EXTENSIONS.values():
-        if custom.lower().endswith(known):
-            return custom[: -len(known)]
-    return custom
-
-
 def _safe_stem(name: str) -> str:
     """A filename stem safe on Windows; raises 400 when nothing usable is left."""
-    kept = "".join(ch for ch in name if ch.isalnum() or ch in (".", "_", "-", " "))
-    safe = kept[:120].strip(" .")
+    safe = safe_stem(name)
     if not safe:
         raise HTTPException(status_code=400, detail="Invalid filename")
-    if safe.split(".")[0].strip().upper() in _WINDOWS_RESERVED_NAMES:
-        safe = f"_{safe}"
     return safe
 
 
@@ -1304,7 +1286,7 @@ def create_app(
                     status_code=404, detail=f"Destination directory missing: {parent_dir}"
                 )
 
-        custom_name = _strip_known_extension(name or "")
+        custom_name = strip_known_extension(name or "")
         if custom_name:
             target = _free_target(parent_dir, _safe_stem(custom_name), ext, overwrite)
         elif overwrite:
@@ -1373,7 +1355,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         marks = _parse_markers(markers, spec)
         parent_dir, root = _library_folder(folder)
-        custom_name = _strip_known_extension(name)
+        custom_name = strip_known_extension(name)
         if not custom_name:
             raise HTTPException(status_code=400, detail="Invalid filename")
         target = _free_target(parent_dir, _safe_stem(custom_name), spec.extension, overwrite)

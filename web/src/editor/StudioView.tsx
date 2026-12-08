@@ -391,6 +391,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
    * contains one): survives setting changes that move the piece edges, as joins do.
    */
   const [leftOutAt, setLeftOutAt] = useState<ReadonlySet<number>>(() => new Set());
+  // Names given to pieces by hand: a frame inside the piece (as leftOutAt) and its name, so a
+  // name stays on its piece while the settings move the piece's edges.
+  const [pieceNames, setPieceNames] = useState<ReadonlyMap<number, string>>(() => new Map());
   /** Cuts placed or moved by hand on the Split page. */
   const [manualCuts, setManualCuts] = useState<readonly ManualCut[]>([]);
   const nextCutId = useRef(1);
@@ -1984,6 +1987,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setJoinedCuts(new Set());
     setManualCuts([]);
     setLeftOutAt(new Set());
+    setPieceNames(new Map());
     setSplitResult(EMPTY_SPLIT);
     setDraggedCut(null);
   }
@@ -2002,6 +2006,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         joinedAt: [...joinedCuts],
         manualCuts,
         leftOutAt: [...leftOutAt],
+        names: [...pieceNames].map(([at, name]) => ({ at, name })),
         baseName: stemBase,
       },
     });
@@ -2012,6 +2017,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     joinedCuts,
     manualCuts,
     leftOutAt,
+    pieceNames,
     stemBase,
     splitRequests,
   ]);
@@ -2074,6 +2080,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
           return new Set([...prev].filter((a) => !inside.includes(a)));
         }
         return new Set(prev).add(Math.floor((seg.start + seg.end) / 2));
+      });
+    },
+    [splitPlan.segments]
+  );
+  /** Name piece `idx` (an empty name goes back to its default). The name is kept on a frame in
+   * the middle of the piece; the backend makes it a safe, unique file name. */
+  const renamePiece = useCallback(
+    (idx: number, name: string) => {
+      const seg = splitPlan.segments[idx];
+      if (!seg) {
+        return;
+      }
+      setPieceNames((prev) => {
+        const next = new Map([...prev].filter(([at]) => at < seg.start || at >= seg.end));
+        if (name.trim() !== "") {
+          next.set(Math.floor((seg.start + seg.end) / 2), name.trim());
+        }
+        return next;
       });
     },
     [splitPlan.segments]
@@ -4276,6 +4300,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     included={splitIncluded}
                     onToggleIncluded={toggleIncluded}
                     stems={splitStems}
+                    onRename={renamePiece}
                     joinedCount={joinedCount}
                     addedCount={manualCuts.length}
                     onResetCuts={() => {

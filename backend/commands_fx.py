@@ -783,6 +783,25 @@ class SplitParams(BaseModel):
         description="Also cut at these times (s), moved onto the nearest zero crossing; no "
         "padding, and the minimum piece length does not merge them away.",
     )
+    names: list[SplitNameParam] = Field(
+        default_factory=list,
+        max_length=10000,
+        description="Names for pieces, by number in split_plan; the others are named "
+        "<sound>_01 and on. In one file, a piece's name is its marker label.",
+    )
+
+
+class SplitNameParam(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    number: int = Field(ge=1, description="The piece's number, from 1, as split_plan lists it.")
+    name: str = Field(
+        min_length=1,
+        max_length=255,
+        description="The name its file gets, without extension; letters, digits and . _ - space "
+        "are kept, anything else is dropped (a name left empty is ignored). Names are made unique, "
+        "so a repeated one gets _2, _3.",
+    )
 
 
 class SplitPiece(BaseModel):
@@ -838,6 +857,28 @@ def _split(
     return source, fid, audio, sr, probe, plan, origin
 
 
+def _piece_names(plan: Any, stem: str, named: list[SplitNameParam]) -> list[str]:
+    """The pieces' output names, with the names given by number applied."""
+    from .fx.split import PieceName, piece_names
+
+    count = len(plan.segments)
+    for n in named:
+        if n.number > count:
+            raise CommandError(
+                "invalid_argument", f"No piece {n.number}: the split has {count} piece(s)."
+            )
+    return piece_names(
+        plan.segments,
+        stem,
+        (
+            PieceName(
+                (plan.segments[n.number - 1].start + plan.segments[n.number - 1].end) // 2, n.name
+            )
+            for n in named
+        ),
+    )
+
+
 def _seconds(frames: int, sr: int) -> float:
     return round(frames / sr, 4)
 
@@ -847,10 +888,8 @@ def split_plan_command(ctx: CommandContext, p: SplitParams) -> SplitPlanResult:
     """Find where a long recording (e.g. a dialogue session) splits into pieces at its pauses,
     without writing anything: each piece's time span and name, and every cut. Adjust the spec,
     joins_s and cuts_s, then write the pieces with split_write."""
-    from .fx.split import segment_stems
-
     source, _, audio, sr, _, plan, _ = _split(ctx, p)
-    names = segment_stems(Path(source).stem, len(plan.segments))
+    names = _piece_names(plan, Path(source).stem, p.names)
     return SplitPlanResult(
         duration_s=_seconds(int(audio.shape[1]), sr),
         sample_rate=sr,
@@ -909,11 +948,11 @@ class SplitWriteResult(BaseModel):
 @command("split_write", SplitWriteParams, SplitWriteResult)
 def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
     """Split a long recording at its pauses and write the pieces, one file each named
-    <name>_01 and on, or one WAV with a marker per piece. Takes the same settings as
-    split_plan."""
+    <name>_01 and on (or as `names` says), or one WAV with a marker per piece. Takes the same
+    settings as split_plan."""
     from .commands import _unique_name
     from .export_metadata import Marker, SourceLink
-    from .fx.split import included, join_layout, join_pieces, piece_audio, segment_stems
+    from .fx.split import included, join_layout, join_pieces, piece_audio
     from .scan import to_os_path
 
     spec = _encode_spec(p, "wav")
@@ -933,7 +972,7 @@ def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
             "invalid_argument", f"No piece {wrong[0]}: the split has {count} piece(s)."
         )
     stem = Path(source).stem
-    names = segment_stems(stem, count)
+    names = _piece_names(plan, stem, p.names)
     left_out = [(plan.segments[n - 1].start + plan.segments[n - 1].end) // 2 for n in p.leave_out]
     keep = included(plan.segments, left_out)
     written = [

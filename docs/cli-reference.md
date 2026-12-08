@@ -417,6 +417,7 @@ Runs `split_plan` (always runs here). JSON result: `SplitPlanResult`.
 | `--min-piece` FLOAT | Pieces shorter than this (ms) merge into the neighbour across the shorter pause. Default 400. |
 | `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`. Repeat for more. |
 | `--cut` FLOAT (repeatable) | Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more. |
+| `--name` STR (repeatable) | Name a piece: NUMBER=NAME (the number from `split plan`), e.g. 3=door-slam. The name is its file name and its marker label. Repeat for more. |
 | `--chain` PATH | A chain JSON file run over the sound first. |
 
 ### `split write`
@@ -439,6 +440,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--min-piece` FLOAT | Pieces shorter than this (ms) merge into the neighbour across the shorter pause. Default 400. |
 | `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`. Repeat for more. |
 | `--cut` FLOAT (repeatable) | Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more. |
+| `--name` STR (repeatable) | Name a piece: NUMBER=NAME (the number from `split plan`), e.g. 3=door-slam. The name is its file name and its marker label. Repeat for more. |
 | `--leave-out` INT (repeatable) | Don't write this piece (its number in `split plan`). Repeat for more. |
 | `--one-file` | One WAV (<name>.split.wav) with a marker per piece; a left-out piece is cut out of it with the pause after it. |
 | `--fade-ms` FLOAT | Length (ms) of the fade in and out at each piece's cut edges. Default 10. |

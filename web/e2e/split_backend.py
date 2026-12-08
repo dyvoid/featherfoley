@@ -17,7 +17,13 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.fx.split import ManualCut, level_envelope, outputs_audio, plan_json  # noqa: E402
+from backend.fx.split import (  # noqa: E402
+    ManualCut,
+    PieceName,
+    level_envelope,
+    outputs_audio,
+    plan_json,
+)  # noqa: E402
 from backend.fx.split_spec import SplitSpec  # noqa: E402
 
 
@@ -39,6 +45,7 @@ def main() -> None:
                     body.get("left_out_at", []),
                     body.get("base_name", "piece"),
                     bool(body.get("one_file", False)),
+                    [PieceName(n["at"], n["name"]) for n in body.get("names", [])],
                 )
                 answer = {
                     "ok": [
@@ -64,6 +71,7 @@ def main() -> None:
                 (ManualCut(c["id"], c["at"]) for c in body.get("manual_cuts", [])),
                 body.get("left_out_at", []),
                 body.get("base_name", "piece"),
+                [PieceName(n["at"], n["name"]) for n in body.get("names", [])],
             )
             answer = {"ok": out}
         except Exception as exc:  # the mock turns it into a 422

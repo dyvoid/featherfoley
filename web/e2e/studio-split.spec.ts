@@ -226,6 +226,67 @@ test.describe("split page", () => {
     await expect(zipBox).toHaveAttribute("aria-checked", "false");
   });
 
+  test("S28 the pencil names a piece; the name is its file name and survives setting changes", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    const field = studioShell(app).getByRole("textbox", { name: "Name of piece 2" });
+
+    // Enter keeps the name; the keys of the list type into the field.
+    await app.getByRole("button", { name: "Rename piece 2" }).click();
+    await expect(field).toBeFocused();
+    await app.keyboard.type("Door/slam j p");
+    await app.keyboard.press("Enter");
+    await expect(field).toHaveCount(0);
+    await expect(pieces(app)).toHaveCount(4);
+    await expect(pieces(app).nth(1)).toContainText("Doorslam j p");
+    await expect(pieces(app).nth(0)).toContainText("snd0_01");
+
+    // Escape drops the change and leaves the page open.
+    await app.getByRole("button", { name: "Rename piece 2" }).click();
+    await app.keyboard.type("x");
+    await app.keyboard.press("Escape");
+    await expect(studioShell(app)).toHaveAttribute("data-page", "split");
+    await expect(pieces(app).nth(1)).toContainText("Doorslam j p");
+
+    // A repeated name is made unique; the other pieces keep their numbers.
+    await app.getByRole("button", { name: "Rename piece 3" }).click();
+    await app.keyboard.type("doorslam J p");
+    await app.getByRole("textbox", { name: "Name of piece 3" }).blur();
+    await expect(pieces(app).nth(2)).toContainText("doorslam J p_2");
+
+    // The name stays on its piece when a setting moves the piece's edges.
+    await studioShell(app).getByLabel("Padding").fill("300");
+    await expect(pieces(app).nth(1)).toContainText("Doorslam j p");
+    await expect(pieces(app).nth(3)).toContainText("snd0_04");
+
+    // Downloaded under the new names.
+    await app.getByRole("button", { name: "Download 4 files" }).click();
+    const dlg = app.getByRole("dialog", { name: "Download pieces" });
+    const download = app.waitForEvent("download");
+    await dlg.getByRole("button", { name: "Download zip (4 files)" }).click();
+    expect(zipNames(fs.readFileSync(await (await download).path()))).toEqual([
+      "snd0_01.wav",
+      "Doorslam j p.wav",
+      "doorslam J p_2.wav",
+      "snd0_04.wav",
+    ]);
+  });
+
+  test("S28 an empty name goes back to the default", async ({ app }) => {
+    await openSplit(app);
+    await app.getByRole("button", { name: "Rename piece 1" }).click();
+    await app.keyboard.type("intro");
+    await app.keyboard.press("Enter");
+    await expect(pieces(app).first()).toContainText("intro");
+    await app.getByRole("button", { name: "Rename piece 1" }).click();
+    await app.keyboard.press("Control+A");
+    await app.keyboard.press("Backspace");
+    await app.keyboard.press("Enter");
+    await expect(pieces(app).first()).toContainText("snd0_01");
+  });
+
   test("P10 a piece switched off is left out of Download, keeping the other names", async ({
     app,
   }) => {

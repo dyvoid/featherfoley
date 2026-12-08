@@ -13,7 +13,7 @@
 - POST /api/fx/variations?format=f32|i16 {source_id, chain, spec, seed, indices, base_name}
                                                      round-robin takes of the chain's output
 - POST /api/fx/split/output {as /split, one_file}   the audio Download and Save write, fades in
-- POST /api/fx/split {source_id, chain, spec, joined_at, manual_cuts, left_out_at, base_name}
+- POST /api/fx/split {source_id, chain, spec, joined_at, manual_cuts, left_out_at, names, base_name}
                                                      the Split page's pieces and cuts for the
                                                      chain's output (ADR 0009, ADR 0029)
 - POST /api/fx/trace {source_id, chain}               the gain-reduction trace of the dynamics
@@ -61,7 +61,14 @@ from .chain import ChainSpec, RenderError, Superseded, module_trace, render
 from .dsp import Audio, peak_of
 from .modules import describe_registry
 from .region import detect_silence
-from .split import LevelEnvelope, ManualCut, level_envelope, outputs_audio, plan_json
+from .split import (
+    LevelEnvelope,
+    ManualCut,
+    PieceName,
+    level_envelope,
+    outputs_audio,
+    plan_json,
+)
 from .split_spec import SplitSpec
 from .store import FxStore, Source
 from .variation_spec import MAX_TAKES, VariationSpec
@@ -121,6 +128,13 @@ class SplitCutBody(BaseModel):
     at: int = Field(ge=0)
 
 
+class SplitNameBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: A frame inside the piece the name belongs to.
+    at: int = Field(ge=0)
+    name: str = Field(max_length=255)
+
+
 class SplitBody(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     source_id: str = Field(min_length=1)
@@ -133,7 +147,9 @@ class SplitBody(BaseModel):
     manual_cuts: list[SplitCutBody] = Field(default_factory=list, max_length=100_000)
     #: Frames inside pieces that are left out of the output.
     left_out_at: list[int] = Field(default_factory=list, max_length=100_000)
-    #: The pieces' names start with this.
+    #: Names given to pieces by hand, each on the piece holding its frame.
+    names: list[SplitNameBody] = Field(default_factory=list, max_length=100_000)
+    #: The pieces' default names start with this.
     base_name: str = Field(default="piece", max_length=255)
 
 
@@ -434,6 +450,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             (ManualCut(c.id, c.at) for c in body.manual_cuts),
             body.left_out_at,
             body.base_name,
+            (PieceName(n.at, n.name) for n in body.names),
         )
 
     @router.post("/split/output")
@@ -458,6 +475,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             body.left_out_at,
             body.base_name,
             body.one_file,
+            (PieceName(n.at, n.name) for n in body.names),
         )
         parts: list[bytes] = []
         described: list[dict[str, Any]] = []

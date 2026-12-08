@@ -16,12 +16,14 @@ from featherfoley.fx.dsp import snap_to_zero_crossing
 from featherfoley.fx.split import (
     LevelEnvelope,
     ManualCut,
+    PieceName,
     Segment,
     find_pauses,
     included,
     join_layout,
     join_pieces,
     level_envelope,
+    piece_names,
     segment_stems,
     snap_manual_cuts,
     split_plan,
@@ -351,3 +353,111 @@ def test_fade_never_exceeds_half_a_short_piece() -> None:
 
     out = fade_edges(np.ones((1, 100), dtype=np.float32), 10_000, SplitSpec(fade=True, fade_ms=500))
     assert out[0, 0] < 0.05 and out[0, -1] < 0.05 and out[0, 50] > 0.9
+
+
+# ----- Piece names -----
+
+SEGS = (Segment(0, 100), Segment(100, 200), Segment(200, 300))
+
+
+def test_a_piece_without_a_name_keeps_its_numbered_default() -> None:
+    assert piece_names(SEGS, "talk") == ["talk_01", "talk_02", "talk_03"]
+    assert piece_names(SEGS, "talk", [PieceName(150, "Hello")]) == ["talk_01", "Hello", "talk_03"]
+
+
+def test_a_name_stays_with_the_piece_holding_its_frame_when_pieces_move() -> None:
+    named = [PieceName(150, "Hello")]
+    moved = (Segment(0, 120), Segment(120, 260), Segment(260, 300))
+    assert piece_names(moved, "talk", named) == ["talk_01", "Hello", "talk_03"]
+    # The piece it was on is gone: the name goes with the one that now holds the frame.
+    fewer = (Segment(0, 180), Segment(180, 300))
+    assert piece_names(fewer, "talk", named) == ["Hello", "talk_02"]
+    # A frame outside every piece names nothing.
+    assert piece_names(SEGS, "talk", [PieceName(300, "x"), PieceName(-1, "y")]) == [
+        "talk_01",
+        "talk_02",
+        "talk_03",
+    ]
+
+
+def test_names_are_made_safe_as_filenames() -> None:
+    got = piece_names(
+        SEGS,
+        "talk",
+        [PieceName(10, 'a/b:c*"d?.WAV'), PieceName(110, "CON"), PieceName(210, " ?? ")],
+    )
+    assert got == ["abcd", "_CON", "talk_03"]
+    assert len(piece_names(SEGS, "talk", [PieceName(10, "x" * 300)])[0]) == 120
+
+
+def test_repeated_names_are_numbered_and_never_hide_another_piece() -> None:
+    got = piece_names(
+        SEGS, "talk", [PieceName(10, "hi"), PieceName(110, "HI"), PieceName(210, "hi")]
+    )
+    assert got == ["hi", "HI_2", "hi_3"]
+    # A name by hand wins over a default of the same name.
+    assert piece_names(SEGS, "talk", [PieceName(210, "talk_01")]) == [
+        "talk_01_2",
+        "talk_02",
+        "talk_01",
+    ]
+    # Two names in one piece: the earlier one.
+    assert piece_names(SEGS, "talk", [PieceName(50, "b"), PieceName(20, "a")])[0] == "a"
+
+
+def test_the_route_names_pieces_and_the_output_carries_the_names(tmp_path: Path) -> None:
+    client, _ = _client(tmp_path)
+    sid = _upload(client, _sound())
+    chain: dict[str, Any] = {"version": 1, "region": None, "modules": []}
+    body: dict[str, Any] = {"source_id": sid, "chain": chain, "base_name": "line"}
+    pieces = client.post("/api/fx/split", json=body).json()["pieces"]
+    mid = (pieces[1]["start"] + pieces[1]["end"]) // 2
+    body["names"] = [{"at": mid, "name": "door/slam"}]
+    j = client.post("/api/fx/split", json=body).json()
+    assert [p["name"] for p in j["pieces"]] == ["line_01", "doorslam", "line_03", "line_04"]
+    out = client.post("/api/fx/split/output", json={**body, "one_file": False})
+    head_len = int.from_bytes(out.content[:4], "little")
+    described = json.loads(out.content[4 : 4 + head_len])["outputs"]
+    assert [o["name"] for o in described] == ["line_01", "doorslam", "line_03", "line_04"]
+
+
+def test_split_plan_and_write_take_names_by_piece_number(run: Any, tmp_path: Path) -> None:
+    wav = str(_wav(tmp_path))
+    out = json.loads(run("split", "plan", wav, "--name", "2=Door slam").stdout)
+    assert [p["name"] for p in out["pieces"]] == [
+        "session_01",
+        "Door slam",
+        "session_03",
+        "session_04",
+    ]
+    dest = tmp_path / "named"
+    res = run(
+        "split", "write", wav, "--to", str(dest), "--name", "2=Door slam", "--name", "4=Door slam"
+    )
+    assert res.exit_code == 0, res.output
+    assert sorted(p.name for p in dest.iterdir()) == [
+        "Door slam.wav",
+        "Door slam_2.wav",
+        "session_01.wav",
+        "session_03.wav",
+    ]
+
+
+def test_one_file_marker_labels_are_the_names(run: Any, tmp_path: Path) -> None:
+    dest = tmp_path / "out"
+    res = run("split", "write", wav := str(_wav(tmp_path)), "--to", str(dest), "--one-file",
+              "--name", "1=intro", "--leave-out", "3")  # fmt: skip
+    assert res.exit_code == 0, res.output
+    assert [label for _, label in _cues(dest / "session.split.wav")] == [
+        "intro",
+        "session_02",
+        "session_04",
+    ]
+    assert wav
+
+
+def test_a_name_for_a_piece_that_is_not_there_is_refused(run: Any, tmp_path: Path) -> None:
+    res = run("split", "plan", str(_wav(tmp_path)), "--name", "9=x")
+    assert res.exit_code != 0 and "No piece 9" in res.output
+    res = run("split", "plan", str(_wav(tmp_path)), "--name", "nonsense")
+    assert res.exit_code != 0

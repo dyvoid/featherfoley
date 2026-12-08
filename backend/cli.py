@@ -1437,9 +1437,31 @@ SplitCutOpt = Annotated[
         show_default=False,
     ),
 ]
+SplitNameOpt = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--name",
+        help="Name a piece: NUMBER=NAME (the number from `split plan`), e.g. 3=door-slam. The "
+        "name is its file name and its marker label. Repeat for more.",
+        show_default=False,
+    ),
+]
 SplitChain = Annotated[
     Path | None, typer.Option("--chain", help="A chain JSON file run over the sound first.")
 ]
+
+
+def _split_names(given: list[str] | None) -> list[dict[str, Any]]:
+    """`NUMBER=NAME` options as the command's `names`."""
+    out: list[dict[str, Any]] = []
+    for item in given or []:
+        number, sep, name = item.partition("=")
+        if not sep or not number.strip().isdecimal() or not name.strip():
+            raise typer.BadParameter(
+                f"{item!r}: use NUMBER=NAME, e.g. 3=door-slam", param_hint="--name"
+            )
+        out.append({"number": int(number), "name": name.strip()})
+    return out
 
 
 def _split_params(
@@ -1451,6 +1473,7 @@ def _split_params(
     min_piece: float | None,
     join: list[float] | None,
     cut: list[float] | None,
+    name: list[str] | None,
 ) -> dict[str, Any]:
     given = {
         "threshold_db": threshold,
@@ -1464,6 +1487,7 @@ def _split_params(
         "spec": {k: v for k, v in given.items() if v is not None},
         "joins_s": join or [],
         "cuts_s": cut or [],
+        "names": _split_names(name),
     }
 
 
@@ -1477,6 +1501,7 @@ def cmd_split_plan(
     min_piece: SplitMinPiece = None,
     join: SplitJoin = None,
     cut: SplitCutOpt = None,
+    name: SplitNameOpt = None,
     chain: SplitChain = None,
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
@@ -1497,7 +1522,7 @@ def cmd_split_plan(
 
     _execute(
         "split_plan",
-        _split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut),
+        _split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut, name),
         as_json,
         config_file,
         render,
@@ -1515,6 +1540,7 @@ def cmd_split_write(
     min_piece: SplitMinPiece = None,
     join: SplitJoin = None,
     cut: SplitCutOpt = None,
+    name: SplitNameOpt = None,
     leave_out: Annotated[
         list[int] | None,
         typer.Option(
@@ -1563,7 +1589,7 @@ def cmd_split_write(
         for f in res.files:
             console.print(f"  {escape(Path(f.target or '').name)}  {f.duration_s:.2f} s")
 
-    params = _split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut)
+    params = _split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut, name)
     if fade_ms is not None:
         params["spec"] = {**params["spec"], "fade_ms": fade_ms}
     if no_fade:
