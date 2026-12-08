@@ -124,6 +124,42 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
             readout={`${(p.spec.min_piece_ms / 1000).toFixed(2)} s`}
             onChange={set("min_piece_ms")}
           />
+          <div className="sfx-rack-row">
+            <LabelWithTip
+              label="Fade"
+              tip="Fade each piece in and out at its cut edges, so a cut never clicks. In one file, only where a piece was cut out is faded."
+            />
+            <div className="sfx-rack-control-inline">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={p.spec.fade}
+                aria-label="Fade piece edges"
+                className="ds-switch-item sfx-module-switch"
+                onClick={() => set("fade")(!p.spec.fade)}
+              >
+                <span className={`ds-switch-track ${p.spec.fade ? "on" : ""}`}>
+                  <span className="ds-switch-thumb" />
+                </span>
+              </button>
+              <input
+                aria-label="Fade length (ms)"
+                type="number"
+                min={L.fade_ms.min}
+                max={L.fade_ms.max}
+                step={1}
+                value={p.spec.fade_ms}
+                disabled={!p.spec.fade}
+                onChange={(e) =>
+                  set("fade_ms")(
+                    Math.min(L.fade_ms.max, Math.max(L.fade_ms.min, Number(e.target.value) || L.fade_ms.min))
+                  )
+                }
+                className="sfx-num-input ds-tnum"
+              />
+              <span className="sfx-val-readout ds-tnum sfx-fade-unit">ms</span>
+            </div>
+          </div>
         </div>
       </section>
 

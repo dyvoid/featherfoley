@@ -202,6 +202,8 @@ const splitDefaults = (limits: Registry["split"]): SplitSpec => ({
   min_pause_ms: limits.min_pause_ms.default,
   padding_ms: limits.padding_ms.default,
   min_piece_ms: limits.min_piece_ms.default,
+  fade: limits.fade.default,
+  fade_ms: limits.fade_ms.default,
 });
 
 /** `channels`' spans [start, end), copied one after another. */
@@ -1938,6 +1940,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [draggedCut, setDraggedCut] = useState<{ id: number; at: number; from: number | null } | null>(
     null
   );
+  /** The request that made `splitResult`, so the faded output is made from the same cuts. */
+  const splitPlanReqRef = useRef<{ chain: FxChainSpec; req: SplitRequest } | null>(null);
   const dragIdRef = useRef<number | null>(null);
   dragIdRef.current = draggedCut?.id ?? null;
   const splitRequests = useMemo(
@@ -1952,6 +1956,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         (res: SplitResult, q) => {
           // The edit changed meanwhile: its positions point into other audio.
           if (res.frames === q.len && (processedChainRef.current ?? DRY_CHAIN) === q.chain) {
+            splitPlanReqRef.current = { chain: q.chain, req: q.req };
             setSplitResult(res);
             // A cut by hand that snapped onto another one's frame was dropped by the backend:
             // forget it too, or removing the other would bring it back.
@@ -2011,6 +2016,47 @@ export const StudioView: React.FC<StudioViewProps> = ({
     splitRequests,
   ]);
   const splitPlan = splitResult;
+  // With fades on, the audio Download and Save write comes from the backend (the fades are made
+  // there, backend/fx/split.py); without them the pieces are cut from the sound on screen.
+  const splitFade = splitSpec?.fade ?? false;
+  const [splitOutputs, setSplitOutputs] = useState<{
+    plan: SplitResult;
+    oneFile: boolean;
+    items: { name: string; channels: Float32Array[] }[];
+  } | null>(null);
+  useEffect(() => {
+    const q = splitPlanReqRef.current;
+    const session = fxRef.current;
+    // The plan on screen was made with the settings now set (else its answer is on its way).
+    if (
+      !onSplitPage ||
+      !splitFade ||
+      !q ||
+      !session ||
+      q.req.spec !== splitSpec ||
+      splitResult.segments.length === 0
+    ) {
+      setSplitOutputs(null);
+      return;
+    }
+    const oneFile = splitOneFile;
+    const ctl = new AbortController();
+    const plan = splitResult;
+    session.splitOutput(q.chain, q.req, oneFile, ctl.signal).then(
+      (items) => setSplitOutputs({ plan, oneFile, items }),
+      (err: unknown) => {
+        if (!ctl.signal.aborted) {
+          reportError(`Split failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    );
+    return () => ctl.abort();
+  }, [onSplitPage, splitFade, splitSpec, splitResult, splitOneFile, reportError]);
+  /** The faded audio for the plan on screen; null while the backend is still making it. */
+  const fadedOutputs =
+    splitFade && splitOutputs && splitOutputs.plan === splitResult && splitOutputs.oneFile === splitOneFile
+      ? splitOutputs.items
+      : null;
   const splitIncluded = splitResult.included;
   const splitStems = splitResult.names;
   /** Include piece `idx` in the output, or leave it out. */
@@ -2216,20 +2262,28 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     if (page === "split") {
       const chs = processedChannels ?? [];
+      // One file: the single output is splitJoined's, this list is not written.
+      const fadedPieces = splitOneFile ? null : fadedOutputs;
+      if (splitFade && !splitOneFile && !fadedPieces) {
+        return [];
+      }
       // Left-out pieces are not written; the rest keep the names the list shows.
-      return splitPlan.segments.flatMap((seg, i) =>
-        splitIncluded[i]
-          ? [
-              {
-                id: `split:${seg.start}-${seg.end}`,
-                name: splitStems[i],
-                channels: chs.map((ch) => ch.subarray(seg.start, seg.end)),
-                sampleRate,
-                start: seg.start,
-              },
-            ]
-          : []
-      );
+      let n = 0;
+      return splitPlan.segments.flatMap((seg, i) => {
+        if (!splitIncluded[i]) {
+          return [];
+        }
+        const faded = fadedPieces?.[n++];
+        return [
+          {
+            id: `split:${seg.start}-${seg.end}`,
+            name: splitStems[i],
+            channels: faded ? faded.channels : chs.map((ch) => ch.subarray(seg.start, seg.end)),
+            sampleRate,
+            start: seg.start,
+          },
+        ];
+      });
     }
     return null;
   }, [
@@ -2241,6 +2295,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
     splitIncluded,
     splitStems,
     sampleRate,
+    splitFade,
+    splitOneFile,
+    fadedOutputs,
   ]);
   const multiCount = multiOutputs?.length ?? 0;
 
@@ -2280,11 +2337,26 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     // The backend laid the pieces out (backend/fx/split.py join_layout); here they are copied.
     const { spans, starts, cut } = splitResult.joined;
-    const channels = cut ? concatSpans(processedChannels, spans) : processedChannels;
+    if (splitFade && !fadedOutputs?.[0]) {
+      return null;
+    }
+    const channels = fadedOutputs?.[0]
+      ? fadedOutputs[0].channels
+      : cut
+        ? concatSpans(processedChannels, spans)
+        : processedChannels;
     const names = splitStems.filter((_, i) => splitIncluded[i]);
     const markers: OutputMarker[] = starts.map((at, i) => ({ at, label: names[i] }));
     return { channels, markers, cut };
-  }, [splitAsOneFile, processedChannels, splitResult.joined, splitIncluded, splitStems]);
+  }, [
+    splitAsOneFile,
+    processedChannels,
+    splitResult.joined,
+    splitIncluded,
+    splitStems,
+    splitFade,
+    fadedOutputs,
+  ]);
 
   /** This page's single-file output, rendered now (the debounced bake may lag the markers). */
   const currentOutput = useCallback((): {

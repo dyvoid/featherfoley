@@ -913,7 +913,7 @@ def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
     split_plan."""
     from .commands import _unique_name
     from .export_metadata import Marker, SourceLink
-    from .fx.split import included, join_layout, join_pieces, segment_stems
+    from .fx.split import included, join_layout, join_pieces, piece_audio, segment_stems
     from .scan import to_os_path
 
     spec = _encode_spec(p, "wav")
@@ -955,7 +955,7 @@ def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
     files: list[RenderedFile] = []
     if p.one_file:
         layout = join_layout(plan.segments, keep, int(audio.shape[1]))
-        joined = join_pieces(audio, layout)
+        joined = join_pieces(audio, layout, p.spec, sr)
         del audio
         markers = [Marker(at, w.name) for at, w in zip(layout.starts, written, strict=True)]
         target = os.path.join(dest, _unique_name(f"{stem}.split{spec.extension}", taken))
@@ -981,7 +981,7 @@ def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
             place = None if origin is None else (origin + seg.start) / sr
             link = SourceLink(path=source, start_s=place)
             duration, rate = _write_audio(
-                ctx, audio[:, seg.start : seg.end], sr, target, spec, link
+                ctx, piece_audio(audio, seg, sr, p.spec), sr, target, spec, link
             )
             files.append(
                 RenderedFile(

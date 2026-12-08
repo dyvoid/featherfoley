@@ -17,7 +17,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from backend.fx.split import ManualCut, level_envelope, plan_json  # noqa: E402
+from backend.fx.split import ManualCut, level_envelope, outputs_audio, plan_json  # noqa: E402
 from backend.fx.split_spec import SplitSpec  # noqa: E402
 
 
@@ -29,6 +29,33 @@ def main() -> None:
             audio = raw.reshape(req["channels"], -1)
             body = req["body"]
             env = level_envelope(audio, req["sample_rate"])
+            if req.get("output"):
+                made = outputs_audio(
+                    env,
+                    audio,
+                    SplitSpec(**body.get("spec", {})),
+                    body.get("joined_at", []),
+                    (ManualCut(c["id"], c["at"]) for c in body.get("manual_cuts", [])),
+                    body.get("left_out_at", []),
+                    body.get("base_name", "piece"),
+                    bool(body.get("one_file", False)),
+                )
+                answer = {
+                    "ok": [
+                        {
+                            "name": n,
+                            "channels": int(a.shape[0]),
+                            "frames": int(a.shape[1]),
+                            "audio": base64.b64encode(
+                                np.ascontiguousarray(a, dtype="<f4").tobytes()
+                            ).decode(),
+                        }
+                        for n, a in made
+                    ]
+                }
+                sys.stdout.write(json.dumps(answer) + "\n")
+                sys.stdout.flush()
+                continue
             out = plan_json(
                 env,
                 audio,

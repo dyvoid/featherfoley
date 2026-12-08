@@ -38,6 +38,16 @@ class SplitSpec(BaseModel):
         description="Pieces shorter than this (ms) merge into the neighbour across the shorter "
         "pause.",
     )
+    fade: bool = Field(
+        default=False,
+        description="Fade each piece in and out at its cut edges, so a cut never clicks.",
+    )
+    fade_ms: float = Field(
+        default=10,
+        ge=1,
+        le=500,
+        description="Length (ms) of the fade at each cut edge, when fade is on.",
+    )
 
 
 def describe_split_spec() -> dict[str, dict[str, Any]]:

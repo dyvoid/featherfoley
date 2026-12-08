@@ -156,6 +156,32 @@ test.describe("split page", () => {
     expect(api.fx.splitCalls - before).toBeLessThan(15);
   });
 
+  test("Fade: the length field follows the switch, and Download writes the faded pieces", async ({
+    app,
+    api,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    const toggle = studioShell(app).getByRole("switch", { name: "Fade piece edges" });
+    const ms = studioShell(app).getByLabel("Fade length (ms)");
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(ms).toBeDisabled();
+    // Download with the fade off cuts the pieces on screen: nothing asked of the backend.
+    expect(api.fx.splitOutputCalls).toHaveLength(0);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(ms).toBeEnabled();
+    await ms.fill("25");
+    await expect
+      .poll(() => (api.fx.splitOutputCalls.at(-1) as { spec: object } | undefined)?.spec)
+      .toMatchObject({ fade: true, fade_ms: 25 });
+    await expect(app.getByRole("button", { name: "Download 4 files" })).toBeEnabled();
+
+    await toggle.click();
+    await expect(ms).toBeDisabled();
+  });
+
   test("S19 P plays the selected piece and stops at its end", async ({ app }) => {
     await openSplit(app);
     await expect(pieces(app)).toHaveCount(4);

@@ -2115,6 +2115,22 @@ body.sfx-resizing-x {
   font-size: var(--font-size-sm);
 }
 
+.sfx-num-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The unit after a number field: text beside it, not a right-aligned readout. */
+.sfx-num-input:disabled + .sfx-fade-unit {
+  opacity: 0.5;
+}
+
+.sfx-fade-unit {
+  min-width: 0;
+  text-align: left;
+  color: var(--text-secondary);
+}
+
 .sfx-num-input:focus-visible {
   outline: none;
   border-color: var(--primary);

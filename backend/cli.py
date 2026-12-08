@@ -1531,6 +1531,15 @@ def cmd_split_write(
             "out of it with the pause after it.",
         ),
     ] = False,
+    fade_ms: Annotated[
+        float | None,
+        typer.Option(
+            "--fade-ms",
+            help="Fade each piece in and out over this many ms at its cut edges. Off by "
+            "default.",
+            show_default=False,
+        ),
+    ] = None,
     chain: SplitChain = None,
     fmt: Annotated[
         str | None, typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default wav.")
@@ -1552,10 +1561,13 @@ def cmd_split_write(
         for f in res.files:
             console.print(f"  {escape(Path(f.target or '').name)}  {f.duration_s:.2f} s")
 
+    params = _split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut)
+    if fade_ms is not None:
+        params["spec"] = {**params["spec"], "fade": True, "fade_ms": fade_ms}
     _execute(
         "split_write",
         {
-            **_split_params(sound, chain, threshold, min_pause, padding, min_piece, join, cut),
+            **params,
             "destination": os.path.abspath(to),
             "leave_out": leave_out or [],
             "one_file": one_file,

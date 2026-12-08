@@ -300,3 +300,52 @@ def test_split_write_refuses_a_piece_that_is_not_there(run: Any, tmp_path: Path)
               "--leave-out", "9")  # fmt: skip
     assert res.exit_code != 0
     assert "No piece 9" in res.output
+
+
+# ----- Fades -----
+
+
+def test_fades_are_off_by_default_and_leave_pieces_as_cut(run: Any, tmp_path: Path) -> None:
+    dest = tmp_path / "plain"
+    assert run("split", "write", str(_wav(tmp_path)), "--to", str(dest)).exit_code == 0
+    audio, _ = sf.read(dest / "session_01.wav")
+    src, _ = sf.read(_wav(tmp_path))
+    start = round(0.35 * SR)
+    assert np.allclose(audio[:200], src[start : start + 200], atol=1e-5)
+
+
+def test_split_write_fades_each_piece_edge(run: Any, tmp_path: Path) -> None:
+    plain = tmp_path / "plain"
+    faded = tmp_path / "faded"
+    wav = str(_wav(tmp_path))
+    assert run("split", "write", wav, "--to", str(plain), "--padding", "0").exit_code == 0
+    res = run("split", "write", wav, "--to", str(faded), "--padding", "0", "--fade-ms", "20")
+    assert res.exit_code == 0, res.output
+    a, _ = sf.read(plain / "session_01.wav")
+    b, _ = sf.read(faded / "session_01.wav")
+    n = round(0.020 * SR)
+    # Silent at both ends, the middle untouched, the same length.
+    assert len(a) == len(b)
+    assert abs(b[0]).max() < 0.02 * max(abs(a[:n]).max(), 1e-9) + 1e-3
+    assert abs(b[-1]).max() < 1e-3
+    assert np.allclose(a[n:-n], b[n:-n], atol=1e-5)
+
+
+def test_one_file_fades_only_where_a_piece_was_cut_out(tmp_path: Path) -> None:
+    from featherfoley.fx.split import JoinLayout, join_pieces
+
+    audio = np.ones((1, 1000), dtype=np.float32)
+    # Span 2 runs on from span 1 (no cut); span 3 starts after a gap.
+    layout = JoinLayout(((0, 300), (300, 600), (800, 1000)), (0, 300, 600), True, 800)
+    spec = SplitSpec(fade=True, fade_ms=10)
+    out = join_pieces(audio, layout, spec, 10_000)  # 10 ms = 100 samples
+    assert out[0, 0] == 1 and out[0, 299] == 1 and out[0, 300] == 1  # file start, joins run on
+    assert out[0, 599] < 0.1 and out[0, 600] < 0.1  # the cut out of the middle fades both sides
+    assert out[0, 799] == 1  # the end of the file stays
+
+
+def test_fade_never_exceeds_half_a_short_piece() -> None:
+    from featherfoley.fx.split import fade_edges
+
+    out = fade_edges(np.ones((1, 100), dtype=np.float32), 10_000, SplitSpec(fade=True, fade_ms=500))
+    assert out[0, 0] < 0.05 and out[0, -1] < 0.05 and out[0, 50] > 0.9

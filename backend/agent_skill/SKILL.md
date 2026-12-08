@@ -135,7 +135,8 @@ session, a run of takes) splits into pieces at its pauses: each piece's span and
 short pauses inside a line), `--padding` and `--min-piece`; `--join <s>` joins the pieces at a
 cut (its `at_s`), `--cut <s>` adds a cut. Then `featherfoley split write` with the same options
 and `--to <folder>` writes the pieces; `--leave-out <n>` skips a piece by its number, `--one-file`
-writes one WAV with a marker per piece. Output formats and indexing work as for `fx render`.
+writes one WAV with a marker per piece, and `--fade-ms <ms>` fades each piece in and out at its cut
+edges. Output formats and indexing work as for `fx render`.
 
 ## Deliver files
 

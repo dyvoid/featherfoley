@@ -157,6 +157,10 @@ export interface SplitSpec {
   padding_ms: number;
   /** Pieces shorter than this (without padding) merge into a neighbour. */
   min_piece_ms: number;
+  /** Fade each piece in and out at its cut edges. */
+  fade: boolean;
+  /** Length of that fade. */
+  fade_ms: number;
 }
 
 /** A silence in frames, [start, end). */
@@ -326,6 +330,23 @@ export function decodeVariations(buf: ArrayBuffer): FxVariations {
     };
   });
   return { seed: head.seed, takes };
+}
+
+/** A split output body: a little-endian uint32 byte length, that many bytes of JSON, then each output's planar audio. */
+export function decodeSplitOutput(buf: ArrayBuffer): { name: string; channels: Float32Array[] }[] {
+  const n = new DataView(buf).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as {
+    format: FxFormat;
+    outputs: { name: string; channels: number; frames: number; scale: number }[];
+  };
+  let pos = 4 + n;
+  const bytes = head.format === "f32" ? 4 : 2;
+  return head.outputs.map((o) => {
+    const size = o.channels * o.frames * bytes;
+    const part = buf.slice(pos, pos + size);
+    pos += size;
+    return { name: o.name, channels: decodePlanar(part, o.channels, o.frames, head.format, o.scale) };
+  });
 }
 
 export class FxSession {
@@ -585,6 +606,45 @@ export class FxSession {
         })),
         joined: j.joined,
       };
+    }
+  }
+
+  /**
+   * What Download and Save write for the split `req` makes, with the fades in (the backend
+   * makes them): each included piece, or with `oneFile` the one joined sound.
+   */
+  async splitOutput(
+    chain: FxChainSpec,
+    req: SplitRequest,
+    oneFile: boolean,
+    signal?: AbortSignal
+  ): Promise<{ name: string; channels: Float32Array[] }[]> {
+    for (let attempt = 0; ; attempt++) {
+      const src = await this.register(signal);
+      const res = await fetch(`/api/fx/split/output?format=${this.format}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_id: src.source_id,
+          chain,
+          spec: req.spec,
+          joined_at: req.joinedAt,
+          manual_cuts: req.manualCuts,
+          left_out_at: req.leftOutAt,
+          base_name: req.baseName,
+          one_file: oneFile,
+        }),
+        signal,
+      });
+      if (res.status === 404 && attempt === 0) {
+        this.registering = null;
+        this.sourceId = null;
+        continue;
+      }
+      if (!res.ok) {
+        throw await failure(res);
+      }
+      return decodeSplitOutput(await res.arrayBuffer());
     }
   }
 

@@ -68,7 +68,9 @@ export interface Registry {
   /** The Variations page's default settings. */
   variation_defaults: VariationSpec;
   /** The Split page's settings: each one's default and range. */
-  split: Record<keyof SplitSpec, { default: number; min: number; max: number }>;
+  split: Record<Exclude<keyof SplitSpec, "fade">, { default: number; min: number; max: number }> & {
+    fade: { default: boolean };
+  };
   /** The Output fader's range (dB): its top, and the floor that means silence. */
   output_gain: OutputRange;
 }

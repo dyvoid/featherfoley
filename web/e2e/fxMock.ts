@@ -350,10 +350,14 @@ class SplitBackend {
     return proc;
   }
 
-  plan(src: { channels: Float32Array[]; sampleRate: number }, body: unknown): Promise<{ ok?: unknown; error?: string }> {
+  plan(
+    src: { channels: Float32Array[]; sampleRate: number },
+    body: unknown,
+    output = false
+  ): Promise<{ ok?: unknown; error?: string }> {
     this.proc ??= this.start();
     const audio = Buffer.from(planar(src.channels).buffer).toString("base64");
-    const line = JSON.stringify({ audio, channels: src.channels.length, sample_rate: src.sampleRate, body });
+    const line = JSON.stringify({ audio, channels: src.channels.length, sample_rate: src.sampleRate, body, output });
     return new Promise((resolve) => {
       this.waiting.push((answer) => resolve(JSON.parse(answer) as { ok?: unknown; error?: string }));
       this.proc?.stdin.write(line + "\n");
@@ -376,6 +380,8 @@ export class FxMock {
   splitInFlight = 0;
   /** The most split requests that were in flight at once. */
   splitMaxInFlight = 0;
+  /** Every /api/fx/split/output request body. */
+  readonly splitOutputCalls: unknown[] = [];
   /** How many /api/fx/trace requests were answered. */
   traceCalls = 0;
   /** How long a variations request takes, to see the busy state. */
@@ -511,6 +517,34 @@ export class FxMock {
       const answer = await splitBackend.plan({ channels: chs, sampleRate: src.sampleRate }, body);
       this.splitInFlight -= 1;
       await (answer.error === undefined ? json(answer.ok) : json({ detail: answer.error }, 422));
+      return true;
+    }
+    if (p === "/api/fx/split/output") {
+      const body = JSON.parse(req.postData() ?? "{}") as { source_id: string; chain: ChainJson };
+      const src = this.sources.get(body.source_id);
+      if (!src) {
+        await json({ detail: "source not found" }, 404);
+        return true;
+      }
+      const { chs } = renderChain(src, body.chain);
+      this.splitOutputCalls.push(body);
+      splitBackend ??= new SplitBackend();
+      const answer = await splitBackend.plan({ channels: chs, sampleRate: src.sampleRate }, body, true);
+      const made = (answer.ok ?? []) as { name: string; channels: number; frames: number; audio: string }[];
+      const head = Buffer.from(
+        JSON.stringify({
+          sample_rate: src.sampleRate,
+          format: "f32",
+          outputs: made.map((m) => ({ name: m.name, channels: m.channels, frames: m.frames, scale: 1 })),
+        })
+      );
+      const len = Buffer.alloc(4);
+      len.writeUInt32LE(head.length, 0);
+      await route.fulfill({
+        status: 200,
+        headers: { "Content-Type": "application/octet-stream" },
+        body: Buffer.concat([len, head, ...made.map((m) => Buffer.from(m.audio, "base64"))]),
+      });
       return true;
     }
     if (p === "/api/fx/trace") {

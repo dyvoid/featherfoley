@@ -12,6 +12,7 @@
                                                      output (ADR 0030)
 - POST /api/fx/variations?format=f32|i16 {source_id, chain, spec, seed, indices, base_name}
                                                      round-robin takes of the chain's output
+- POST /api/fx/split/output {as /split, one_file}   the audio Download and Save write, fades in
 - POST /api/fx/split {source_id, chain, spec, joined_at, manual_cuts, left_out_at, base_name}
                                                      the Split page's pieces and cuts for the
                                                      chain's output (ADR 0009, ADR 0029)
@@ -60,7 +61,7 @@ from .chain import ChainSpec, RenderError, Superseded, module_trace, render
 from .dsp import Audio, peak_of
 from .modules import describe_registry
 from .region import detect_silence
-from .split import LevelEnvelope, ManualCut, level_envelope, plan_json
+from .split import LevelEnvelope, ManualCut, level_envelope, outputs_audio, plan_json
 from .split_spec import SplitSpec
 from .store import FxStore, Source
 from .variation_spec import MAX_TAKES, VariationSpec
@@ -134,6 +135,11 @@ class SplitBody(BaseModel):
     left_out_at: list[int] = Field(default_factory=list, max_length=100_000)
     #: The pieces' names start with this.
     base_name: str = Field(default="piece", max_length=255)
+
+
+class SplitOutputBody(SplitBody):
+    #: One joined sound instead of the pieces.
+    one_file: bool = False
 
 
 class LoopSearchBody(BaseModel):
@@ -428,6 +434,53 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             (ManualCut(c.id, c.at) for c in body.manual_cuts),
             body.left_out_at,
             body.base_name,
+        )
+
+    @router.post("/split/output")
+    def fx_split_output(body: SplitOutputBody, format: Literal["f32", "i16"] = "f32") -> Response:
+        src = fx_store.get_source(body.source_id)
+        if src is None:
+            raise HTTPException(status_code=404, detail="source not found")
+        if body.chain.stop_after is not None:
+            raise HTTPException(status_code=422, detail="the split runs on the whole chain")
+        try:
+            env, audio = split_input(src, body.chain)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RenderError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        outputs = outputs_audio(
+            env,
+            audio,
+            body.spec,
+            body.joined_at,
+            (ManualCut(c.id, c.at) for c in body.manual_cuts),
+            body.left_out_at,
+            body.base_name,
+            body.one_file,
+        )
+        parts: list[bytes] = []
+        described: list[dict[str, Any]] = []
+        for name, out in outputs:
+            payload, scale = encode_audio(out, format)
+            parts.append(payload)
+            described.append(
+                {
+                    "name": name,
+                    "channels": int(out.shape[0]),
+                    "frames": int(out.shape[1]),
+                    "scale": scale,
+                }
+            )
+        head = json.dumps(
+            {"sample_rate": env.sample_rate, "format": format, "outputs": described},
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+        return Response(
+            content=b"".join([len(head).to_bytes(4, "little"), head, *parts]),
+            media_type="application/octet-stream",
+            headers={"Cache-Control": "no-store"},
         )
 
     @router.post("/loop-candidates")

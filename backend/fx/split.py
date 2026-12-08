@@ -28,7 +28,7 @@ from typing import Any, Literal
 import numpy as np
 import numpy.typing as npt
 
-from .dsp import Audio, js_round, ms_to_samples, snap_to_zero_crossing
+from .dsp import Audio, fades, js_round, ms_to_samples, snap_to_zero_crossing
 from .split_spec import SplitSpec
 
 HOP_MS = 10
@@ -312,11 +312,46 @@ def join_layout(segments: Sequence[Segment], keep: Sequence[bool], length: int) 
     return JoinLayout(tuple(spans), tuple(starts), out_len != length, out_len)
 
 
-def join_pieces(audio: Audio, layout: JoinLayout) -> Audio:
-    """`audio` laid out as `layout` says."""
-    if not layout.cut:
-        return audio
-    return np.concatenate([audio[:, a:b] for a, b in layout.spans], axis=1)
+def fade_edges(
+    piece: Audio, sample_rate: int, spec: SplitSpec, at_start: bool = True, at_end: bool = True
+) -> Audio:
+    """`piece` faded in and out over `spec.fade_ms` at the edges asked for (a cosine curve), when
+    `spec.fade` is on. A piece too short for both fades gets half its length each."""
+    if not spec.fade:
+        return piece
+    n = ms_to_samples(spec.fade_ms, sample_rate)
+    if at_start and at_end:
+        n = min(n, int(piece.shape[1]) // 2)
+    ms = 1000.0 * n / sample_rate
+    return fades(piece, sample_rate, ms if at_start else 0, ms if at_end else 0, "cosine")
+
+
+def piece_audio(audio: Audio, seg: Segment, sample_rate: int, spec: SplitSpec) -> Audio:
+    """One piece of `audio`, faded at both edges when `spec.fade` is on."""
+    return fade_edges(audio[:, seg.start : seg.end], sample_rate, spec)
+
+
+def join_pieces(
+    audio: Audio, layout: JoinLayout, spec: SplitSpec | None = None, sample_rate: int = 0
+) -> Audio:
+    """`audio` laid out as `layout` says. With `spec.fade` on, the edges where the sound was
+    cut (not the ends of the file, nor where two spans run on from one another) are faded."""
+    if spec is None or not spec.fade:
+        if not layout.cut:
+            return audio
+        return np.concatenate([audio[:, a:b] for a, b in layout.spans], axis=1)
+    spans = layout.spans
+    parts = [
+        fade_edges(
+            audio[:, a:b],
+            sample_rate,
+            spec,
+            at_start=i > 0 and spans[i - 1][1] != a,
+            at_end=i + 1 < len(spans) and spans[i + 1][0] != b,
+        )
+        for i, (a, b) in enumerate(spans)
+    ]
+    return np.concatenate(parts, axis=1)
 
 
 def plan_json(
@@ -359,3 +394,29 @@ def plan_json(
             "cut": joined.cut,
         },
     }
+
+
+def outputs_audio(
+    env: LevelEnvelope,
+    audio: Audio,
+    spec: SplitSpec,
+    joined_at: Iterable[int],
+    manual_cuts: Iterable[ManualCut],
+    left_out_at: Iterable[int],
+    base_name: str,
+    one_file: bool,
+) -> list[tuple[str, Audio]]:
+    """What the Studio writes, as audio with the fades in (`POST /api/fx/split/output`): each
+    included piece with its name, or the one joined sound named `base_name`."""
+    manual = snap_manual_cuts(audio, env.sample_rate, manual_cuts)
+    plan = split_plan(env, spec, joined_at, manual)
+    keep = included(plan.segments, left_out_at)
+    if one_file:
+        layout = join_layout(plan.segments, keep, env.length)
+        return [(base_name, join_pieces(audio, layout, spec, env.sample_rate))]
+    names = segment_stems(base_name, len(plan.segments))
+    return [
+        (n, piece_audio(audio, s, env.sample_rate, spec))
+        for s, n, k in zip(plan.segments, names, keep, strict=True)
+        if k
+    ]
