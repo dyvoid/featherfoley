@@ -183,6 +183,23 @@ test.describe("results navigation and actions", () => {
     await expect(row(app, 1)).toHaveClass(/is-playing/);
   });
 
+  test("L24 the clear button empties the search box and returns focus to it", async ({ app }) => {
+    const clear = app.getByRole("button", { name: "Clear search" });
+    await app.keyboard.press("/");
+    await expect(clear).toHaveCount(0);
+    await app.keyboard.type("door");
+    await app.keyboard.press("Tab");
+    await expect(clear).toBeFocused();
+    await app.keyboard.press("Enter");
+    await expect(searchBox(app)).toHaveValue("");
+    await expect(searchBox(app)).toBeFocused();
+    await expect(clear).toHaveCount(0);
+    await app.keyboard.type("rain");
+    await clear.click();
+    await expect(searchBox(app)).toHaveValue("");
+    await expect(searchBox(app)).toBeFocused();
+  });
+
   test("L8 E opens the Studio on the selected row and library audio pauses", async ({ app }) => {
     await app.keyboard.press("ArrowDown");
     await app.keyboard.press("Space");

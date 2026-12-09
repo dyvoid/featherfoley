@@ -2135,6 +2135,21 @@ export const App: React.FC = () => {
                         {tok}
                       </span>
                     ))}
+                    {query && (
+                      <button
+                        type="button"
+                        className="sfx-icon-btn"
+                        aria-label="Clear search"
+                        title="Clear search"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setQuery("");
+                          searchInputRef.current?.focus();
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
                     {!query && (
                       <kbd
                         className="sfx-kbd"

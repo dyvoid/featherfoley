@@ -48,6 +48,7 @@ Global principles:
 | L21 | UI opened from another machine on the LAN (`/api/library` reports `is_local: false`) | R | Does nothing (no reveal request). Reveal, Copy path, every folder control (Folders button, Manage folders, Add, Remove, Scan, Rebuild), Save to Library, favorites, tags and notes are not rendered, and F does nothing; Ctrl+S in the Studio opens Download. Search, playback, similar search, Studio editing and Download work as usual. |
 | L22 | a search or similarity request still waiting after ~0.3 s | — | The app asks the server whether the search model is loading; if so, a status bar under the search row says "Loading the search model" (role=status) and the earlier results stay, dimmed, until the request answers. A quick search asks nothing and shows nothing. |
 | L23 | Recent searches menu open | Escape; a click or focus outside the search box | Close only the menu (the inspector stays open). Escape on a menu item returns focus to the Recent searches button. |
+| L24 | search box has text | Tab from the box; Enter / Space / click on the clear button | A "Clear search" button follows the box (only while it has text). Activating it empties the box and focus returns to the box; the results stay until the next search. The button is gone when the box is empty. |
 
 ## Tabs
 
