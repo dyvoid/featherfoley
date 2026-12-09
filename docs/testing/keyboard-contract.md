@@ -49,6 +49,7 @@ Global principles:
 | L22 | a search or similarity request still waiting after ~0.3 s | — | The app asks the server whether the search model is loading; if so, a status bar under the search row says "Loading the search model" (role=status) and the earlier results stay, dimmed, until the request answers. A quick search asks nothing and shows nothing. |
 | L23 | Recent searches menu open | Escape; a click or focus outside the search box | Close only the menu (the inspector stays open). Escape on a menu item returns focus to the Recent searches button. |
 | L24 | search box has text | Tab from the box; Enter / Space / click on the clear button | A "Clear search" button follows the box (only while it has text). Activating it empties the box and focus returns to the box; the results stay until the next search. The button is gone when the box is empty. |
+| L25 | Inspector's Download button | click / Enter | Opens the Download dialog over the Library (no tab switch) on that sound: focus in the filename field, which starts as the sound's name; Tab stays inside and wraps; Escape closes it and focus returns to the button; Library shortcuts (E, F, Space, arrows) do nothing while it is open. Same dialog and choices as the Studio's (D-rows). |
 
 ## Tabs
 
@@ -59,7 +60,7 @@ Global principles:
 | T3 | something is playing | switch tabs | Playback stops; coming back leaves the tab stopped at its position. |
 | T4 | Edit in Studio / Open file / drop, Studio holds unsaved work | — | The new file replaces it at once; a toast "Studio now holds …" offers Undo for ~8 s, which restores the previous file with every edit, setting, take and its page. Work done meanwhile in the newer file is not dropped: Undo swaps, and the newer file is held with its own Undo. No toast when the Studio was empty or unedited; replacing unedited work keeps an Undo that is already offered. |
 | T5 | Edit in Studio on the library file already loaded | E | Switch to the Studio; its edits are kept. |
-| T6 | a dialog is open (Studio output dialog, Library modal) | Alt+1 / Alt+2, click on a tab | Nothing: the dialog keeps the keyboard, and its scrim covers the tab bar (a click there is a backdrop click). |
+| T6 | a dialog is open (output dialog in either tab, Library modal) | Alt+1 / Alt+2, click on a tab | Nothing: the dialog keeps the keyboard, and its scrim covers the tab bar (a click there is a backdrop click). |
 
 ## Studio
 

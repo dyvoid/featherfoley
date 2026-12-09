@@ -4,12 +4,14 @@ import {
   downloadButton,
   downloadDialog,
   expect,
+  inspector,
   openDialogRow,
   openFromCreate,
   openStudioEdited,
   renderSettled,
   saveCalls,
   saveDialog,
+  studioShell,
   test,
 } from "./fixtures";
 
@@ -336,4 +338,60 @@ test("the value matching the source is one option, preselected and named as the 
   await expect(depths.first()).toHaveAttribute("aria-pressed", "false");
   await depths.first().click();
   await expect(depths.first()).toHaveAttribute("aria-pressed", "true");
+});
+
+test.describe("Download from the library", () => {
+  test("the inspector's Download opens the dialog over the library and downloads the sound", async ({
+    app,
+    api,
+  }) => {
+    await clearStoredFormat(app);
+    await inspector(app).getByRole("button", { name: "Download", exact: true }).click();
+    const dlg = downloadDialog(app);
+    await expect(dlg).toBeVisible();
+    await expect(studioShell(app)).toHaveCount(0); // still the library
+    await expect(dlg.getByLabel("Filename")).toHaveValue(/\.wav$/);
+    await openDialogRow(dlg, "Format");
+    await expect(pill(dlg, "Bit depth", "16-bit (same as source)")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await pill(dlg, "Format", "FLAC").click();
+    await expect(dlg.getByLabel("Filename")).toHaveValue(/\.flac$/);
+    const download = app.waitForEvent("download");
+    await dlg.getByRole("button", { name: "Download", exact: true }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.flac$/);
+    await expect(dlg).toHaveCount(0);
+    const calls = api.callsTo("POST /api/transcode");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("source_file_id=");
+    expect(calls[0]).toContain("format=flac");
+  });
+
+  test("Escape closes it and focus goes back to the Download button; Tab stays inside", async ({
+    app,
+  }) => {
+    const button = inspector(app).getByRole("button", { name: "Download", exact: true });
+    await button.focus();
+    await app.keyboard.press("Enter");
+    const dlg = downloadDialog(app);
+    await expect(dlg.getByLabel("Filename")).toBeFocused();
+    for (let i = 0; i < 12; i++) {
+      await app.keyboard.press("Tab");
+      expect(await dlg.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    await app.keyboard.press("Escape");
+    await expect(dlg).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
+
+  test("library shortcuts are inert while the dialog is open", async ({ app, api }) => {
+    await inspector(app).getByRole("button", { name: "Download", exact: true }).click();
+    await expect(downloadDialog(app)).toBeVisible();
+    await app.keyboard.press("e");
+    await app.keyboard.press("f");
+    await expect(downloadDialog(app)).toBeVisible();
+    await expect(studioShell(app)).toHaveCount(0);
+    expect(api.callsTo("PUT /api/files/")).toHaveLength(0);
+  });
 });

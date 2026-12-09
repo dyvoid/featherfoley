@@ -62,6 +62,7 @@ import {
   StudioStatus,
 } from "./editor/studioSource";
 import { StudioView } from "./editor/StudioView";
+import { LibraryDownloadDialog } from "./components/LibraryDownloadDialog";
 import {
   AvailableFilters,
   DEFAULT_FILTERS,
@@ -640,6 +641,8 @@ export const App: React.FC = () => {
   const studioStatusRef = useRef(studioStatus);
   studioStatusRef.current = studioStatus;
   const nextSessionIdRef = useRef<number>(1);
+  /** The sound whose Download dialog is open over the Library. */
+  const [downloadHit, setDownloadHit] = useState<SearchHit | null>(null);
   /** "Studio now holds …" with Undo, while the replaced session is still kept. */
   const [studioToast, setStudioToast] = useState<string | null>(null);
   const undoTimerRef = useRef<number>(0);
@@ -1343,6 +1346,10 @@ export const App: React.FC = () => {
         }
         return;
       }
+      if (downloadHit) {
+        // The Download dialog owns the keyboard (it handles Tab and Escape itself).
+        return;
+      }
 
       const targetEl = e.target as HTMLElement | null;
       const tag = targetEl?.tagName?.toLowerCase();
@@ -1453,7 +1460,17 @@ export const App: React.FC = () => {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [results, selectedIndex, playHit, libraryModalOpen, showHistory, tab, editInStudio, isLocal]);
+  }, [
+    results,
+    selectedIndex,
+    playHit,
+    libraryModalOpen,
+    downloadHit,
+    showHistory,
+    tab,
+    editInStudio,
+    isLocal,
+  ]);
 
   const handleAddRoot = async (path: string) => {
     const res = await addLibraryRoot(path);
@@ -2052,6 +2069,14 @@ export const App: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {downloadHit && (
+        <LibraryDownloadDialog
+          hit={downloadHit}
+          onClose={() => setDownloadHit(null)}
+          onError={(msg) => reportLibError(msg)}
+        />
       )}
 
       {/* Library Folder Management Modal */}
@@ -2862,6 +2887,7 @@ export const App: React.FC = () => {
               onSeek={(timeS) => playHit(selectedHit, timeS)}
               onClose={() => setDetailOpen(false)}
               onOpenEditor={() => editInStudio(selectedIndex)}
+              onDownload={() => setDownloadHit(selectedHit)}
               onFindSimilarFile={handleFindSimilarFile}
               onToggleFavorite={() => void toggleFavoriteFile(selectedHit)}
               onUserUpdated={handleUserUpdated}

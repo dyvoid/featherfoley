@@ -99,8 +99,6 @@ import {
   downloadBlob,
   encodeForDownload,
   extensionOf,
-  fetchFormatCatalog,
-  FormatCatalog,
   loadOutputSpec,
   loadZipMulti,
   normalizeSpec,
@@ -122,6 +120,13 @@ import { encodeWav, WavFormat } from "./audio/wav";
 import { buildZip } from "./audio/zip";
 import { EditorWaveform, EditorWaveformHandle } from "./EditorWaveform";
 import { OutputDialog } from "./OutputDialog";
+import {
+  trapTab,
+  useBusySpinner,
+  useFormatCatalog,
+  useOpenerFocus,
+  useOutputSpec,
+} from "./outputDialogShared";
 import { LoopPanels, LoopSearchMode } from "./panels/LoopPanels";
 import { SplitPanels } from "./panels/SplitPanels";
 import { TakesPanel } from "./panels/TakesPanel";
@@ -503,21 +508,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   // Find similar sends the edit as 24-bit WAV; Save and Download use outputSpec.
   const exportFormat: WavFormat = "int24";
+  /** The output filename in the open dialog. */
+  const [saveName, setSaveName] = useState<string>("");
   /** What can be exported, from the backend (`output_formats`); null until it is in. */
-  const [formats, setFormats] = useState<FormatCatalog | null>(null);
-  const [outputSpec, setOutputSpecState] = useState<OutputSpec>(loadOutputSpec);
-  const setOutputSpec = useCallback(
-    (next: OutputSpec) => {
-      if (!formats) {
-        return;
-      }
-      // Kept for this dialog only; remembered once a save or download goes through.
-      const spec = normalizeSpec(formats, next);
-      setOutputSpecState(spec);
-      setSaveName((name) => (name ? withExtension(formats, name, spec) : name));
-    },
-    [formats]
+  const { formats, reload: loadFormats } = useFormatCatalog(
+    (cat) => setOutputSpecState((spec) => normalizeSpec(cat, spec)),
+    (msg) => {
+      setPendingDlg(null);
+      reportError(msg);
+    }
   );
+  // Kept for the open dialog only; remembered once a save or download goes through.
+  const { outputSpec, setOutputSpecState, setOutputSpec } = useOutputSpec(formats, setSaveName);
   /** The Split page as one file: markers live in WAV only, so that output is WAV whatever
    * format is remembered for the rest (which this choice leaves alone). */
   const splitAsOneFile = page === "split" && splitOneFile;
@@ -588,51 +590,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, []);
   /** Save or Download asked for before the formats were in; opens once they are. */
   const [pendingDlg, setPendingDlg] = useState<"save" | "download" | null>(null);
-  // A failed load is reported; opening Save or Download tries again.
-  const loadFormats = useCallback(() => {
-    fetchFormatCatalog()
-      .then((cat) => {
-        setFormats(cat);
-        setOutputSpecState((spec) => normalizeSpec(cat, spec));
-      })
-      .catch((err: unknown) => {
-        setPendingDlg(null);
-        reportError(err instanceof Error ? err.message : String(err));
-      });
-  }, [reportError]);
-  useEffect(loadFormats, [loadFormats]);
+  // A failed load is reported; opening Save or Download tries again (`loadFormats`).
   /** Which output dialog is open; it acts on the current page's output. */
   const [saveDlg, setSaveDlg] = useState<"save" | "download" | null>(null);
-  const [saveName, setSaveName] = useState<string>("");
   const [saveOverwrite, setSaveOverwrite] = useState<boolean>(false);
   /** Library folder Save to Library writes into; starts at the source's own folder. */
   const [saveFolder, setSaveFolder] = useState<string>(() => origin?.folder ?? "");
   const [downloading, setDownloading] = useState<boolean>(false);
   // Any save/download in flight: the dialog locks at once, the spinner waits.
   const outputBusy = savingToLibrary || savingBatch || downloading;
-  const [showBusySpinner, setShowBusySpinner] = useState<boolean>(false);
-  useEffect(() => {
-    if (!outputBusy) {
-      setShowBusySpinner(false);
-      return;
-    }
-    // Quick jobs (a WAV download) finish before this and never flash a spinner.
-    const t = window.setTimeout(() => setShowBusySpinner(true), 400);
-    return () => window.clearTimeout(t);
-  }, [outputBusy]);
+  const showBusySpinner = useBusySpinner(outputBusy);
   const saveDlgRef = useRef<HTMLDivElement | null>(null);
   const saveConfirmRef = useRef<HTMLButtonElement | null>(null);
-  const saveOpenerRef = useRef<HTMLElement | null>(null);
+  const saveOpener = useOpenerFocus();
   useEffect(() => {
-    if (saveDlg) {
-      return;
+    if (!saveDlg) {
+      saveOpener.restore();
     }
-    const opener = saveOpenerRef.current;
-    saveOpenerRef.current = null;
-    if (opener && opener.isConnected) {
-      opener.focus();
-    }
-  }, [saveDlg]);
+  }, [saveDlg, saveOpener]);
 
   // Saving writes into the host's library folders, so only the host machine offers it.
   const canSaveToLibrary = isLocal && libraryRoots.length > 0;
@@ -2655,8 +2630,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       setSaveOverwrite(false);
       setErrMsg(null);
       savedTakeIdsRef.current = new Set();
-      const a = document.activeElement;
-      saveOpenerRef.current = a instanceof HTMLElement ? a : null;
+      saveOpener.remember();
       setSaveDlg(mode);
     },
     [
@@ -2935,30 +2909,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (saveDlg && e.key === "Tab" && saveDlgRef.current) {
-        if ((document.activeElement as HTMLElement | null)?.closest?.(".ds-select-pop")) {
-          // DsSelect closes its own menu on Tab; let it finish rather than trapping on an option.
-          return;
-        }
-        const f = Array.from(
-          saveDlgRef.current.querySelectorAll<HTMLElement>(
-            "input, button, [tabindex]:not([tabindex='-1'])"
-          )
-        ).filter((el) => !el.matches(":disabled") && !el.closest(".ds-select-pop"));
-        if (f.length > 0) {
-          const first = f[0];
-          const last = f[f.length - 1];
-          const activeEl = document.activeElement;
-          if (!saveDlgRef.current.contains(activeEl)) {
-            e.preventDefault();
-            (e.shiftKey ? last : first).focus();
-          } else if (e.shiftKey && activeEl === first) {
-            e.preventDefault();
-            last.focus();
-          } else if (!e.shiftKey && activeEl === last) {
-            e.preventDefault();
-            first.focus();
-          }
-        }
+        trapTab(e, saveDlgRef.current);
         return;
       }
       const inputType =

@@ -391,6 +391,23 @@ export class MockApi {
       const type = { wav: "audio/wav", flac: "audio/flac", mp3: "audio/mpeg" }[fmt] ?? "audio/ogg";
       return route.fulfill({ status: 200, headers: { "Content-Type": type }, body: fmt });
     }
+    if (/^\/api\/files\/[^/]+\/stored-as$/.test(p)) {
+      // A 16-bit, 44.1 kHz WAV, as the mock library's sounds are.
+      const lossless = { bit_depth: 16, sample_rate: 44100 };
+      return json({
+        kind: "WAV",
+        sample_rate: 44100,
+        bit_depth: 16,
+        float: false,
+        outputs: {
+          wav: lossless,
+          flac: lossless,
+          mp3: { bit_depth: null, sample_rate: 44100 },
+          ogg: { bit_depth: null, sample_rate: 44100 },
+          opus: { bit_depth: null, sample_rate: 48000 },
+        },
+      });
+    }
     const fileMatch = /^\/api\/files\/([^/]+)$/.exec(p);
     if (fileMatch) {
       const id = decodeURIComponent(fileMatch[1]);

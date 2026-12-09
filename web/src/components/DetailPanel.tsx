@@ -3,6 +3,7 @@ import { useHostAccess } from "../hostAccess";
 import {
   Check,
   Copy,
+  Download,
   FolderOpen,
   Heart,
   PanelRightClose,
@@ -28,6 +29,7 @@ interface DetailPanelProps {
   onSeek: (timeS: number) => void;
   onClose: () => void;
   onOpenEditor: () => void;
+  onDownload: () => void;
   onFindSimilarFile: (fileId: string, filename?: string) => void;
   onToggleFavorite: () => void;
   onUserUpdated: (
@@ -47,6 +49,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   onSeek,
   onClose,
   onOpenEditor,
+  onDownload,
   onFindSimilarFile,
   onToggleFavorite,
   onUserUpdated,
@@ -338,6 +341,15 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
             >
               <Sparkles size={14} />
               <span className="sfx-btn-label">Find similar sounds</span>
+            </button>
+            <button
+              type="button"
+              onClick={onDownload}
+              className="ds-btn ds-btn-secondary"
+              title="Download this sound, choosing name and format"
+            >
+              <Download size={14} />
+              <span className="sfx-btn-label">Download</span>
             </button>
           </div>
         </div>

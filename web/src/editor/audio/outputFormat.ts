@@ -242,6 +242,34 @@ export async function encodeForDownload(
   return res.blob();
 }
 
+/** Encode a library sound for download in the backend, from its file: nothing is decoded or
+ * uploaded here, and its metadata is carried over (ADR 0027). */
+export async function encodeLibraryFile(
+  cat: FormatCatalog,
+  fileId: string,
+  spec: ResolvedSpec
+): Promise<Blob> {
+  const params = new URLSearchParams({
+    ...specParams(cat, spec),
+    ...sourceParams({ fileId, startS: 0, loop: false }),
+  });
+  const res = await fetch(`/api/transcode?${params}`, { method: "POST" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || `Encoding failed: ${res.statusText}`);
+  }
+  return res.blob();
+}
+
+/** What a library file is stored as, for the "Source" choices. */
+export async function fetchStoredAs(fileId: string): Promise<StoredAs> {
+  const res = await fetch(`/api/files/${encodeURIComponent(fileId)}/stored-as`);
+  if (!res.ok) {
+    throw new Error(`Could not read the sound's format (${res.status})`);
+  }
+  return (await res.json()) as StoredAs;
+}
+
 const STORAGE_KEY = "sfx.studio.outputSpec";
 
 /** Last used format, per viewer, as stored: check it with `normalizeSpec` once the
