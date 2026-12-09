@@ -55,7 +55,7 @@ from ..decode import DecodeError, ProbeInfo, decode_audio_planar_probed
 from ..loop_search import find_loop_candidates
 from ..scan import to_os_path
 from ..store import SfxStore
-from ..transcode import source_outputs
+from ..transcode import stored_as
 from . import ffmpeg_filter
 from .chain import ChainSpec, RenderError, Superseded, module_trace, render
 from .dsp import Audio, peak_of
@@ -178,20 +178,12 @@ def _source_json(src: Source, probe: ProbeInfo | None = None, name: str = "") ->
     an export's "Source" bit depth and sample rate turn into per format."""
     bit_depth = probe.bit_depth if probe else None
     float_samples = bool(probe and probe.float_samples)
-    kind = Path(name).suffix.lstrip(".").upper()
     return {
         "source_id": src.id,
         "channels": int(src.audio.shape[0]),
         "frames": int(src.audio.shape[1]),
         "sample_rate": src.sample_rate,
-        "stored_as": {
-            # What the file was: its extension ("WAV", "MP3"); empty when unknown.
-            "kind": kind if probe and kind.isascii() and kind.isalnum() and len(kind) <= 5 else "",
-            "sample_rate": src.sample_rate,
-            "bit_depth": bit_depth,
-            "float": float_samples,
-            "outputs": source_outputs(src.sample_rate, bit_depth, float_samples),
-        },
+        "stored_as": stored_as(name, src.sample_rate, bit_depth, float_samples, probe is not None),
     }
 
 

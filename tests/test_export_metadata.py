@@ -239,6 +239,38 @@ def test_download_carries_metadata_with_a_source(tmp_path: Path) -> None:
     assert _time_ref(bext) == 1_000_000 + 24000 and not any(bext[0:256])
 
 
+def test_download_of_a_library_sound_needs_no_upload(tmp_path: Path) -> None:
+    client, fid = _client(tmp_path)
+    r = client.post(
+        "/api/transcode",
+        params={"format": "wav", "source_file_id": fid, "source_start_s": "0"},
+    )
+    assert r.status_code == 200
+    out = tmp_path / "dl.wav"
+    out.write_bytes(r.content)
+    bext = read_chunks(out, (b"bext",))[b"bext"]
+    assert bext[0:256].rstrip(b"\x00") == b"frogs and trucks"
+    flac = client.post("/api/transcode", params={"format": "flac", "source_file_id": fid})
+    assert flac.status_code == 200 and flac.content[:4] == b"fLaC"
+
+
+def test_stored_as_of_a_library_sound(tmp_path: Path) -> None:
+    client, fid = _client(tmp_path)
+    r = client.get(f"/api/files/{fid}/stored-as")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["kind"] == "WAV" and body["sample_rate"] > 0
+    assert set(body["outputs"]) >= {"wav", "flac", "mp3"}
+    assert client.get("/api/files/nope/stored-as").status_code == 404
+
+
+def test_download_without_audio_or_known_sound_is_refused(tmp_path: Path) -> None:
+    client, fid = _client(tmp_path)
+    assert client.post("/api/transcode", params={"format": "wav"}).status_code == 400
+    unknown = client.post("/api/transcode", params={"format": "wav", "source_file_id": "nope"})
+    assert unknown.status_code == 400
+
+
 def test_full_length_save_keeps_the_description_searchable(tmp_path: Path) -> None:
     client, fid = _client(tmp_path)
     up = _upload(tmp_path / "up.wav", 2.0)

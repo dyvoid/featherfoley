@@ -269,6 +269,22 @@ def source_outputs(
     }
 
 
+def stored_as(
+    name: str, sample_rate: int, bit_depth: int | None, float_samples: bool, probed: bool
+) -> dict[str, object]:
+    """What a file was stored as, and what an export's "Source" bit depth and sample rate turn
+    into per format. `kind` is the extension ("WAV", "MP3"), empty when the file was not
+    probed or the extension is unusable."""
+    kind = Path(name).suffix.lstrip(".").upper()
+    return {
+        "kind": kind if probed and kind.isascii() and kind.isalnum() and len(kind) <= 5 else "",
+        "sample_rate": sample_rate,
+        "bit_depth": bit_depth,
+        "float": float_samples,
+        "outputs": source_outputs(sample_rate, bit_depth, float_samples),
+    }
+
+
 def transcode_file(
     src: str | Path,
     dst: str | Path,

@@ -30,7 +30,7 @@ from starlette.concurrency import run_in_threadpool
 from .asyncio_noise import install_connection_lost_filter
 from .commands import COMMANDS, HTTP_STATUS, CommandContext, CommandError, run_command
 from .config import Config, load_config
-from .decode import decode_audio_pcm
+from .decode import decode_audio_pcm, probe_audio
 from .embed_common import EmbedderProtocol
 from .export_metadata import Marker, SourceLink, keeps_full_length
 from .features import compute_waveform_peaks
@@ -44,7 +44,7 @@ from .model_worker import ModelLoadError
 from .scan import compute_file_id, normalize_path, to_os_path
 from .search import SearchEngine, SearchMode, SortMode
 from .store import FileRecord, ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
-from .transcode import EncodeSpec, TranscodeError, parse_spec, transcode_file
+from .transcode import EncodeSpec, TranscodeError, parse_spec, stored_as, transcode_file
 
 NATIVE_BROWSER_EXTS: set[str] = {".mp3", ".ogg", ".opus", ".m4a", ".aac", ".flac"}
 
@@ -866,6 +866,24 @@ def create_app(
             "note": u_rec.note,
         }
 
+    @app.get("/api/files/{file_id}/stored-as")
+    def api_file_stored_as(file_id: str) -> dict[str, Any]:
+        """What the file is stored as, for the Download dialog's "Source" choices (the same
+        values the Studio gets when it loads the file)."""
+        f_row = st.get_file_by_id_or_path(file_id)
+        if f_row is None:
+            raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
+        path = str(f_row["path"])
+        if not os.path.isfile(to_os_path(path)):
+            raise HTTPException(status_code=404, detail="Audio file missing on disk")
+        try:
+            probe = probe_audio(path, cfg.paths.ffprobe)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Could not read the audio: {exc}") from exc
+        return stored_as(
+            Path(path).name, probe.sample_rate, probe.bit_depth, probe.float_samples, True
+        )
+
     @app.get("/api/audio/{file_id}")
     @app.head("/api/audio/{file_id}", include_in_schema=False)
     def api_stream_audio(file_id: str, request: Request) -> Response:
@@ -1030,7 +1048,7 @@ def create_app(
 
     @app.post("/api/transcode")
     async def api_transcode(
-        file: UploadFile = File(...),
+        file: UploadFile | None = File(None),
         format: str = Query("wav"),
         bit_depth: int | None = Query(None),
         bitrate: int | None = Query(None),
@@ -1040,19 +1058,30 @@ def create_app(
         loop: bool = Query(False),
         markers: str | None = Form(None),
     ) -> Response:
-        """Encode Studio output for Download; nothing is kept on disk. With a library source,
-        its metadata is carried over (ADR 0027)."""
+        """Encode audio for Download; nothing is kept on disk. The audio is the uploaded
+        (Studio) WAV, or with no upload the library file `source_file_id` itself. With a
+        library source, its metadata is carried over (ADR 0027)."""
         try:
             spec = parse_spec(format, bit_depth, bitrate, sample_rate)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         src_row = st.get_file_by_id_or_path(source_file_id) if source_file_id else None
+        if file is None and (src_row is None or loop or markers):
+            raise HTTPException(
+                status_code=400, detail="Give the audio to encode, or a library file to encode"
+            )
         link = _source_link(src_row, source_start_s, loop)
         marks = _parse_markers(markers, spec)
         with tempfile.TemporaryDirectory(prefix="sfx-transcode-") as tmp:
-            src = os.path.join(tmp, "in.wav")
             dst = os.path.join(tmp, f"out{spec.extension}")
-            await _receive_wav(file, src, _MAX_UPLOAD_BYTES)
+            if file is not None:
+                src = os.path.join(tmp, "in.wav")
+                await _receive_wav(file, src, _MAX_UPLOAD_BYTES)
+            else:
+                assert src_row is not None
+                src = to_os_path(str(src_row["path"]))
+                if not os.path.isfile(src):
+                    raise HTTPException(status_code=404, detail="The sound's file is missing")
             try:
                 await run_in_threadpool(
                     transcode_file,
