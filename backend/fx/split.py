@@ -381,6 +381,8 @@ def join_pieces(
 ) -> Audio:
     """`audio` laid out as `layout` says. With `spec.fade` on, the edges where the sound was
     cut (not the ends of the file, nor where two spans run on from one another) are faded."""
+    if not layout.spans:
+        raise ValueError("No pieces to write")
     if spec is None or not spec.fade:
         if not layout.cut:
             return audio
@@ -458,6 +460,8 @@ def outputs_audio(
     manual = snap_manual_cuts(audio, env.sample_rate, manual_cuts)
     plan = split_plan(env, spec, joined_at, manual)
     keep = included(plan.segments, left_out_at)
+    if not any(keep):
+        raise ValueError("No pieces to write")
     if one_file:
         layout = join_layout(plan.segments, keep, env.length)
         return [(base_name, join_pieces(audio, layout, spec, env.sample_rate))]

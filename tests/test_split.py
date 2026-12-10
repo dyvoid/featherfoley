@@ -23,6 +23,7 @@ from featherfoley.fx.split import (
     join_layout,
     join_pieces,
     level_envelope,
+    outputs_audio,
     piece_names,
     segment_stems,
     snap_manual_cuts,
@@ -461,3 +462,31 @@ def test_a_name_for_a_piece_that_is_not_there_is_refused(run: Any, tmp_path: Pat
     assert res.exit_code != 0 and "No piece 9" in res.output
     res = run("split", "plan", str(_wav(tmp_path)), "--name", "nonsense")
     assert res.exit_code != 0
+
+
+# ----- Nothing to write -----
+
+
+def test_writing_with_every_piece_left_out_is_a_clear_error(tmp_path: Path) -> None:
+    x = _sound()
+    env = level_envelope(x, SR)
+    plan = split_plan(env, SplitSpec(), [], [])
+    middles = [(s.start + s.end) // 2 for s in plan.segments]
+    for one_file in (True, False):
+        with pytest.raises(ValueError, match="No pieces to write"):
+            outputs_audio(env, x, SplitSpec(), [], [], middles, "a", one_file)
+
+    client, _ = _client(tmp_path)
+    sid = _upload(client, x)
+    chain: dict[str, Any] = {"version": 1, "region": None, "modules": []}
+    r = client.post(
+        "/api/fx/split/output",
+        json={
+            "source_id": sid,
+            "chain": chain,
+            "base_name": "a",
+            "one_file": True,
+            "left_out_at": middles,
+        },
+    )
+    assert r.status_code == 422 and "No pieces to write" in r.text

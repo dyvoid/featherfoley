@@ -475,17 +475,20 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except RenderError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
-        outputs = outputs_audio(
-            env,
-            audio,
-            body.spec,
-            body.joined_at,
-            (ManualCut(c.id, c.at) for c in body.manual_cuts),
-            body.left_out_at,
-            body.base_name,
-            body.one_file,
-            (PieceName(n.at, n.name) for n in body.names),
-        )
+        try:
+            outputs = outputs_audio(
+                env,
+                audio,
+                body.spec,
+                body.joined_at,
+                (ManualCut(c.id, c.at) for c in body.manual_cuts),
+                body.left_out_at,
+                body.base_name,
+                body.one_file,
+                (PieceName(n.at, n.name) for n in body.names),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         parts: list[bytes] = []
         described: list[dict[str, Any]] = []
         for name, out in outputs:
