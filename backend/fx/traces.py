@@ -67,6 +67,26 @@ def gain_per_hop(out: F64, inp: F64, hop: int) -> F64:
     return mins
 
 
+def peak_gain_per_hop(out: F64, inp: F64, hop: int) -> F64:
+    """The output's peak over the input's peak per hop (linear), over every channel; NaN for a
+    hop whose input peak is under MIN_INPUT (see `hold`). For a waveshaper such as the Clipper,
+    which bends samples instead of multiplying them by a gain, that is how much it took off the
+    hop's peak: a per-sample ratio would read noise at the zero crossings around a clip."""
+    frames = inp.shape[-1]
+    n = hop_count(frames, hop)
+
+    def peaks(a: F64) -> F64:
+        padded = np.zeros(n * hop)
+        padded[:frames] = np.abs(a).max(axis=0) if frames else padded[:0]
+        m: F64 = padded.reshape(n, hop).max(axis=1)
+        return m
+
+    pin = peaks(inp)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio: F64 = np.where(pin >= MIN_INPUT, peaks(out) / np.maximum(pin, MIN_INPUT), np.nan)
+    return ratio
+
+
 def hold(values: F64) -> F64:
     """`values` with each NaN (a hop with nothing to measure) taking the previous hop's value,
     and 1 (no change) before the first measured hop."""

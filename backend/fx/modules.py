@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+import numpy as np
 from pydantic import Field, model_validator
 
-from . import dsp, pitch
+from . import dsp, pitch, traces
 from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -94,6 +95,16 @@ class ClipperParams(MixParams):
 def _clipper(x: dsp.Audio, sr: int, p: ClipperParams) -> Processed:
     out, threshold = dsp.clip_peaks(x, p.reduction_db, p.knee, p.oversample)
     return Processed(out, {"threshold": threshold} if threshold is not None else {})
+
+
+def clipper_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: ClipperParams) -> traces.Trace:
+    """The Clipper's trace: per hop, the input's peak and how far the clip took that peak down.
+    `y` is the Clipper's own output, before the Mix (chain.module_trace)."""
+    hop = traces.trace_hop(sr)
+    x64 = np.asarray(x, np.float64)
+    gain = traces.hold(traces.peak_gain_per_hop(np.asarray(y, np.float64), x64, hop))
+    level = traces.peak_level_db(np.abs(x64).max(axis=0), hop)
+    return traces.finish(hop, level, gain)
 
 
 # ----- Shape -----
@@ -355,6 +366,7 @@ MODULES: dict[str, ModuleDef] = {
             category="Dynamics",
             delta=True,
             mix=True,
+            trace=clipper_trace,
         ),
         ModuleDef(
             "fades",

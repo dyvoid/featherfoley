@@ -112,7 +112,7 @@ def test_compressor_trace_is_the_measured_gain_without_makeup() -> None:
     assert t.min_gain_db <= settled and t.gain_db[t.min_at] == t.min_gain_db
 
 
-@pytest.mark.parametrize("kind", ["compressor", "gate", "de_esser", "limiter"])
+@pytest.mark.parametrize("kind", ["compressor", "gate", "de_esser", "limiter", "clipper"])
 def test_a_trace_shows_the_module_alone_whatever_the_mix(kind: str) -> None:
     """The Mix is a blend after the module (ADR 0031): it does not change what the module's
     trace says it takes off."""
@@ -186,6 +186,29 @@ def test_limiter_level_is_the_loudest_channel() -> None:
     x[1] *= 0.1
     t = _trace("limiter", x)
     assert float(np.max(t.level_db)) == pytest.approx(-6.0, abs=0.1)
+
+
+# ----- Clipper -----
+
+
+@pytest.mark.parametrize("oversample", [False, True])
+def test_clipper_trace_is_what_it_takes_off_the_peaks(oversample: bool) -> None:
+    t = _trace("clipper", _tone(-6.0), reduction_db=4.0, knee=0.0, oversample=oversample)
+    assert t.min_gain_db == pytest.approx(-4.0, abs=0.3)
+    assert float(np.max(t.level_db)) == pytest.approx(-6.0, abs=0.1)
+
+
+def test_clipper_trace_ignores_the_band_limiting_around_a_clip() -> None:
+    """Oversampled, the clip's band limiting moves the samples near zero around each clipped
+    peak; read sample by sample, they would show tens of dB of reduction that never happened."""
+    x = np.asarray(np.random.default_rng(3).normal(0.0, 0.1, (2, SR)), np.float32)
+    t = _trace("clipper", x, reduction_db=6.0, knee=0.0, oversample=True)
+    assert -7.0 < t.min_gain_db < -4.0
+
+
+def test_clipper_trace_with_nothing_to_clip() -> None:
+    t = _trace("clipper", _tone(-6.0), reduction_db=0.0)
+    assert t.min_gain_db == pytest.approx(0.0, abs=0.01)
 
 
 # ----- De-esser -----

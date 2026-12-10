@@ -86,7 +86,7 @@
       "category": "Dynamics",
       "changes_length": false,
       "delta": true,
-      "trace": false,
+      "trace": true,
       "tables": {},
       "mix": true,
       "params": {
