@@ -528,30 +528,17 @@ class SfxStore:
         user_tags: list[str] | None = None,
         note: str | None = None,
     ) -> UserDataRecord:
-        with self._write_lock:
-            self.ensure_user_data_table()
-            tbl = self.db.open_table("user_data")
-            existing_map = self.get_user_data_map([file_id])
-            current = existing_map.get(file_id, UserDataRecord(file_id=file_id))
+        """Set the given fields of one file's user data, keeping the others."""
 
-            updated = UserDataRecord(
+        def change(current: UserDataRecord) -> UserDataRecord:
+            return UserDataRecord(
                 file_id=file_id,
                 favorite=favorite if favorite is not None else current.favorite,
                 user_tags=user_tags if user_tags is not None else current.user_tags,
                 note=note if note is not None else current.note,
             )
-            self._delete_by_file_ids(tbl, [file_id])
-            tbl.add(
-                [
-                    {
-                        "file_id": updated.file_id,
-                        "favorite": updated.favorite,
-                        "user_tags": updated.user_tags,
-                        "note": updated.note,
-                    }
-                ]
-            )
-        return updated
+
+        return self.update_user_data([file_id], change)[0]
 
     def build_files_where_clause(
         self, filters: SearchFilters | None = None
@@ -670,7 +657,7 @@ class SfxStore:
     ) -> list[UserDataRecord]:
         """Apply `change` to the user data of each file in one write. The read and the write
         share the write lock, so a concurrent save in this process cannot be lost in between
-        (`set_user_data` takes whole values from a caller that may hold stale ones)."""
+        (a caller that reads first and writes later may hold stale values)."""
         ids = list(dict.fromkeys(file_ids))
         if not ids:
             return []
@@ -679,18 +666,28 @@ class SfxStore:
             tbl = self.db.open_table("user_data")
             current = self.get_user_data_map(ids)
             updated = [change(current.get(fid, UserDataRecord(file_id=fid))) for fid in ids]
-            self._delete_by_file_ids(tbl, ids)
-            tbl.add(
-                [
-                    {
-                        "file_id": u.file_id,
-                        "favorite": u.favorite,
-                        "user_tags": u.user_tags,
-                        "note": u.note,
-                    }
-                    for u in updated
-                ]
-            )
+            # One upsert per batch: user data exists nowhere else, so it is never deleted
+            # first and written after (a failed write in between would lose it).
+            for i in range(0, len(updated), 200):
+                (
+                    tbl.merge_insert("file_id")
+                    .when_matched_update_all()
+                    .when_not_matched_insert_all()
+                    .execute(
+                        pa.Table.from_pylist(
+                            [
+                                {
+                                    "file_id": u.file_id,
+                                    "favorite": u.favorite,
+                                    "user_tags": list(u.user_tags),
+                                    "note": u.note,
+                                }
+                                for u in updated[i : i + 200]
+                            ],
+                            schema=make_user_data_schema(),
+                        )
+                    )
+                )
         return updated
 
     def browse_file_ids(
