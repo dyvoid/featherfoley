@@ -619,6 +619,9 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(false);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [isSimilarityView, setIsSimilarityView] = useState<boolean>(false);
+  // The last search left no results because it failed: the error toast says so, and the
+  // empty list must not blame the query.
+  const [searchFailed, setSearchFailed] = useState<boolean>(false);
   // What the similarity view is "similar to" (shown as a chip in the search bar).
   const [similarLabel, setSimilarLabel] = useState<string>("");
   // The query behind the current results ("" = browsing); drives the match column.
@@ -780,6 +783,7 @@ export const App: React.FC = () => {
           return;
         }
         setResults(page.results);
+        setSearchFailed(false);
         setTotalResults(page.total);
         nextOffsetRef.current = page.offset + page.count;
         if (preserveView) {
@@ -804,6 +808,7 @@ export const App: React.FC = () => {
           !preserveView &&
           !controller.signal.aborted
         ) {
+          setSearchFailed(true);
           reportLibError("Search failed", err);
         }
       } finally {
@@ -1586,10 +1591,12 @@ export const App: React.FC = () => {
         return;
       }
       setResults(hits);
+      setSearchFailed(false);
       setTotalResults(hits.length);
       showSimilarResults(`Similar to ${filename ?? fileId.slice(0, 8)}`);
     } catch (err) {
       if (reqId === searchReqRef.current && !controller.signal.aborted) {
+        setSearchFailed(true);
         reportLibError("Similarity search failed", err);
       }
     } finally {
@@ -1614,10 +1621,12 @@ export const App: React.FC = () => {
         return;
       }
       setResults(hits);
+      setSearchFailed(false);
       setTotalResults(hits.length);
       showSimilarResults(`Similar to ${file.name}`);
     } catch (err) {
       if (reqId === searchReqRef.current && !controller.signal.aborted) {
+        setSearchFailed(true);
         reportLibError("Upload failed", err);
       }
     } finally {
@@ -2656,6 +2665,9 @@ export const App: React.FC = () => {
           {hasIndexedFiles && (
             <div className="sfx-results-bar">
               <div className="sfx-transport-strip" aria-label="Playback options">
+                {/* Playback options only while there is something to play (UX Rule 1). */}
+                {results.length > 0 && (
+                  <>
                   <button
                     type="button"
                     role="switch"
@@ -2696,6 +2708,8 @@ export const App: React.FC = () => {
                     <Repeat size={13} />
                     Repeat
                   </button>
+                  </>
+                )}
 
                   {isPlaying && (
                     <>
@@ -2774,12 +2788,14 @@ export const App: React.FC = () => {
                 />
               )
             ) : results.length === 0 && !loading ? (
+              searchFailed ? null : (
               <div className="ds-empty" style={{ marginTop: "var(--space-10)" }}>
                 <div className="ds-empty-title">No matching sounds</div>
                 <div className="ds-empty-desc">
                   Adjust your query or clear active filters.
                 </div>
               </div>
+              )
             ) : (
               <>
                 {(isSimilarityView || committedQuery !== "") && hasNoCloseMatch(results) && (
@@ -2910,20 +2926,24 @@ export const App: React.FC = () => {
           </span>
           {hasIndexedFiles && (
             <KeyHints
-              hints={[
-                { keys: "↑ ↓", label: "Navigate" },
-                { keys: "Space", label: "Play" },
-                { keys: "E", label: "Edit in Studio" },
-                ...(isLocal
-                  ? [
-                      { keys: "R", label: "Show in Explorer" },
-                      { keys: "F", label: "Favorite" },
+              hints={
+                results.length === 0
+                  ? [{ keys: "/", label: "Search" }]
+                  : [
+                      { keys: "↑ ↓", label: "Navigate" },
+                      { keys: "Space", label: "Play" },
+                      { keys: "E", label: "Edit in Studio" },
+                      ...(isLocal
+                        ? [
+                            { keys: "R", label: "Show in Explorer" },
+                            { keys: "F", label: "Favorite" },
+                          ]
+                        : []),
+                      { keys: "Enter", label: "Inspector" },
+                      { keys: "/", label: "Search" },
+                      { keys: "Drag", label: "Export to DAW" },
                     ]
-                  : []),
-                { keys: "Enter", label: "Inspector" },
-                { keys: "/", label: "Search" },
-                { keys: "Drag", label: "Export to DAW" },
-              ]}
+              }
             />
           )}
         </footer>

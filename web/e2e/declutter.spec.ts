@@ -388,3 +388,39 @@ test.describe("inspector during indexing", () => {
     await expect(note).toHaveValue("half typed");
   });
 });
+
+test.describe("search with nothing to show", () => {
+  test("a failed search shows the error, not 'No matching sounds'", async ({
+    page,
+    api,
+    pageErrors,
+  }) => {
+    void api;
+    void pageErrors;
+    await page.route("**/api/search", (route) =>
+      route.fulfill({ status: 500, json: { detail: "model crashed" } })
+    );
+    await page.goto("/");
+    await expect(page.getByText(/Search failed/)).toBeVisible();
+    await expect(page.getByText("No matching sounds")).toHaveCount(0);
+  });
+
+  test("no results says so, and offers only the hints and toggles that can act", async ({
+    page,
+    api,
+    pageErrors,
+  }) => {
+    void api;
+    void pageErrors;
+    await page.route("**/api/search", (route) =>
+      route.fulfill({ json: { results: [], count: 0, total: 0, offset: 0 } })
+    );
+    await page.goto("/");
+    await expect(page.getByText("No matching sounds")).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Play from best match" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Repeat" })).toHaveCount(0);
+    const hints = statusbar(page).locator(".sfx-key-hint");
+    await expect(hints).toHaveCount(1);
+    await expect(hints).toHaveText("/Search");
+  });
+});
