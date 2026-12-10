@@ -59,7 +59,8 @@ interface EditorWaveformProps {
   onCutMove?: (cut: SplitCut, sample: number, done: boolean) => void;
   /** A double-click on the Split waveform, off the cut lines: add a cut there. */
   onAddCut?: (sample: number) => void;
-  /** Clipper threshold (linear, at the shown sound's scale): dashed lines at plus and minus it. */
+  /** A hard limit the shown sound stays under (linear, at its scale): the Clipper's threshold or
+   * the Limiter's ceiling. Dashed lines at plus and minus it. */
   clipLevel?: number | null;
   /** The sound before the selected module, same length: drawn faintly behind the wave where
    * it reaches beyond the shown sound (the module view). */

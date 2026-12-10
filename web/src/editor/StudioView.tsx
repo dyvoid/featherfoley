@@ -1185,8 +1185,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const clipperMaxReduction = Number(
     moduleDefs?.find((d) => d.type === "clipper")?.params.properties.reduction_db?.maximum ?? 12
   );
+  // The Limiter's ceiling is a level its output stays under: drawn straight from the knob.
+  const limiterDefaultCeiling = Number(
+    moduleDefs?.find((d) => d.type === "limiter")?.params.properties.ceiling_db?.default ?? -1
+  );
   const viewClipLevel =
-    moduleOutOnWave && viewedModule?.type === "clipper" && viewedModule.enabled
+    moduleOutOnWave && viewedModule?.type === "limiter" && viewedModule.enabled
+      ? 10 ** (Number(viewedModule.params.ceiling_db ?? limiterDefaultCeiling) / 20)
+      : moduleOutOnWave && viewedModule?.type === "clipper" && viewedModule.enabled
       ? paramsPending || rendering
         ? clipThreshold(
             clipperInputPeak,

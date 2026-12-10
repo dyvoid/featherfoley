@@ -1097,6 +1097,20 @@ test.describe("Limiter card", () => {
     await expect(wave).not.toHaveAttribute("data-reduction", "true");
   });
 
+  test("P14 a viewed Limiter draws its ceiling on the waveform, following the knob at once", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Limiter");
+    const wave = studioShell(app).locator("canvas.sfx-editor-wave-canvas").first();
+    const level = async () => Number(await wave.getAttribute("data-clip-level"));
+    await expect.poll(level).toBeCloseTo(10 ** (-1 / 20), 4); // the default -1 dB
+    const release = await holdRenders(app);
+    await setKnob(app, "Limiter", "Ceiling", "-6");
+    await expect.poll(level).toBeCloseTo(10 ** (-6 / 20), 4);
+    release();
+    await moduleRow(app, "Limiter").getByRole("switch", { name: "Limiter on" }).click();
+    await expect(wave).not.toHaveAttribute("data-clip-level", /.+/);
+  });
+
   test("P19 its Presets set every knob", async ({ app }) => {
     await openStudio(app);
     await addModule(app, "Limiter");
