@@ -89,14 +89,12 @@ export const ClipperCard: React.FC<CardProps & { live: DynamicsLive | null }> = 
           now={now}
         />
         <ReductionReadout db={gainDb} now={now} rangeDb={METER_RANGE_DB} live={p.live} />
-      </div>
-      <div className="sfx-card-col sfx-dyn-side">
-        <ParamSwitch p={p} k="oversample" />
         <div className="sfx-card-note ds-tnum">
           {threshold !== undefined
             ? `Threshold ${(20 * Math.log10(threshold)).toFixed(1)} dBFS`
             : "Nothing reaches the knee"}
         </div>
+        <ParamSwitch p={p} k="oversample" />
       </div>
     </div>
   );
