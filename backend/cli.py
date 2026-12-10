@@ -71,7 +71,7 @@ from .dispatch import wait_for_index, with_indexed_outputs
 from .fx.loop_spec import LoopSpec
 from .fx.split_spec import SplitSpec
 from .fx.variation_spec import VariationSpec
-from .search_types import SearchMode
+from .search_types import SearchMode, SortMode
 
 app = typer.Typer(
     name="featherfoley",
@@ -234,6 +234,13 @@ RootFilter = Annotated[
 Favorites = Annotated[bool, typer.Option("--favorites", help="Only favorites.")]
 UserTag = Annotated[str | None, typer.Option("--user-tag", help="Only sounds with this user tag.")]
 MinLoop = Annotated[float | None, typer.Option("--min-loop", help="Minimum loop score (0 to 1).")]
+FolderFilter = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--folder", help="Only files under this folder; given more than once, under any of them."
+    ),
+]
+Offset = Annotated[int, typer.Option("--offset", help="Skip this many (paging).")]
 Sounds = Annotated[
     list[str],
     typer.Argument(
@@ -285,6 +292,15 @@ def cmd_search(
     favorites: Favorites = False,
     user_tag: UserTag = None,
     min_loop: MinLoop = None,
+    folder_filter: FolderFilter = None,
+    sort: Annotated[
+        SortMode,
+        typer.Option(
+            "--sort",
+            help="Order of the results: relevance, or by name, duration or loudness.",
+        ),
+    ] = "relevance",
+    offset: Offset = 0,
     detail: Detail = False,
     as_json: JsonFlag = None,
     server: ServerFlag = None,
@@ -294,7 +310,12 @@ def cmd_search(
 
     def render(res: SearchResult) -> None:
         for s in res.searches:
-            _render_hits_table(s.results, title=f"Search: '{s.query}' ({res.mode})")
+            shown = f"{s.offset + 1}-{s.offset + s.count} of {s.total}" if s.count else ""
+            _render_hits_table(
+                s.results,
+                title=f"Search: '{s.query}' ({res.mode}) {shown}".rstrip(),
+                start=s.offset + 1,
+            )
 
     _execute(
         "search",
@@ -313,6 +334,9 @@ def cmd_search(
             "favorites_only": favorites,
             "user_tag": user_tag,
             "min_loop_score": min_loop,
+            "folders": folder_filter or None,
+            "sort": sort,
+            "offset": offset,
             "detail": detail,
         },
         as_json,
@@ -729,6 +753,7 @@ def cmd_browse(
     min_dur: MinDur = None,
     max_dur: MaxDur = None,
     min_loop: MinLoop = None,
+    folder_filter: FolderFilter = None,
     sort: Annotated[
         str,
         typer.Option(
@@ -736,7 +761,7 @@ def cmd_browse(
             help="name_asc, name_desc, duration_asc, duration_desc, lufs_asc or lufs_desc.",
         ),
     ] = "name_asc",
-    offset: Annotated[int, typer.Option("--offset", help="Skip this many (paging).")] = 0,
+    offset: Offset = 0,
     limit: Annotated[int, typer.Option("--limit", "-n", help="At most this many.")] = 50,
     as_json: JsonFlag = None,
     server: ServerFlag = None,
@@ -774,6 +799,7 @@ def cmd_browse(
             "min_duration": min_dur,
             "max_duration": max_dur,
             "min_loop_score": min_loop,
+            "folders": folder_filter or None,
             "sort": sort,
             "offset": offset,
             "limit": limit,
@@ -1935,7 +1961,7 @@ def _fmt(value: float | None, pattern: str) -> str:
     return pattern.format(value) if value is not None else "-"
 
 
-def _render_hits_table(hits: list[CompactHit], title: str) -> None:
+def _render_hits_table(hits: list[CompactHit], title: str, start: int = 1) -> None:
     if not hits:
         console.print(f"[yellow]No results[/yellow] for {escape(title)}.")
         return
@@ -1952,7 +1978,7 @@ def _render_hits_table(hits: list[CompactHit], title: str) -> None:
     table.add_column("Loop", justify="right")
     table.add_column("Path", style="dim")
 
-    for idx, h in enumerate(hits, start=1):
+    for idx, h in enumerate(hits, start=start):
         fav = "* " if h.favorite else ""
         table.add_row(
             str(idx),

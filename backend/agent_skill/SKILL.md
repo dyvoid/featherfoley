@@ -49,7 +49,9 @@ featherfoley search "whoosh" -q "swish" -q "swoosh" --format wav --json
   best match is), `favorite` and `user_tags`.
 - `--mode keyword_only` for exact names and catalog codes, `--mode audio_only` for pure sound
   description.
-- `-k` sets how many results each query returns.
+- `-k` sets how many results each query returns; each search also gives `.total`, so page on
+  with `--offset`. `--sort` orders by name, duration or loudness instead of relevance, and
+  `--folder` keeps to one folder (repeat it for several).
 - `featherfoley similar <file_id or any audio file> -k 10 --json` finds sounds that sound like
   it, best first, without the reference itself.
 

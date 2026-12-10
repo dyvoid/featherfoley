@@ -32,7 +32,7 @@ from pydantic import (
 )
 
 from .config import Config
-from .search_types import MAX_K, SearchMode
+from .search_types import MAX_K, SearchMode, SortMode
 
 # The engine, the store and the model are imported where a command runs, not here: a CLI call
 # that a running server answers must not pay for loading torch and LanceDB.
@@ -223,6 +223,17 @@ def _validation_message(exc: ValidationError) -> str:
     return "; ".join(parts) or "invalid parameters"
 
 
+M = TypeVar("M", bound=BaseModel)
+
+
+def parse_model(model: type[M], raw: dict[str, Any]) -> M:
+    """Validate raw parameters against `model`; a bad value is an `invalid_argument` error."""
+    try:
+        return model.model_validate(raw)
+    except ValidationError as exc:
+        raise CommandError("invalid_argument", _validation_message(exc)) from exc
+
+
 def parse_params(name: str, params: BaseModel | dict[str, Any]) -> BaseModel:
     """Validate raw parameters for command `name`; a bad value is an `invalid_argument` error."""
     cmd = COMMANDS.get(name)
@@ -231,10 +242,7 @@ def parse_params(name: str, params: BaseModel | dict[str, Any]) -> BaseModel:
     if isinstance(params, cmd.params):
         return params
     raw = params.model_dump() if isinstance(params, BaseModel) else params
-    try:
-        return cmd.params.model_validate(raw)
-    except ValidationError as exc:
-        raise CommandError("invalid_argument", _validation_message(exc)) from exc
+    return parse_model(cmd.params, raw)
 
 
 def run_command(name: str, ctx: CommandContext, params: BaseModel | dict[str, Any]) -> BaseModel:
@@ -409,6 +417,9 @@ class FilterParams(BaseModel):
     channels: int | None = Field(None, gt=0, description="Only this channel count.")
     format: str | None = Field(None, description="Only this audio format (e.g. wav, flac).")
     root: str | None = Field(None, description="Only files under this library root.")
+    folders: list[NonBlank] | None = Field(
+        None, description="Only files under one of these folders (paths as indexed)."
+    )
     favorites_only: bool = Field(False, description="Only favorited sounds.")
     user_tag: str | None = Field(None, description="Only sounds with this user tag.")
     min_loop_score: float | None = Field(
@@ -435,6 +446,7 @@ class FilterParams(BaseModel):
             channels=[self.channels] if self.channels is not None else None,
             formats=[self.format.lower().lstrip(".")] if self.format else None,
             roots=[self.root] if self.root else None,
+            folders=list(self.folders) if self.folders else None,
             favorites_only=self.favorites_only,
             user_tag=self.user_tag,
             min_loop_score=self.min_loop_score,
@@ -452,7 +464,21 @@ def _k_field(default_doc: str) -> Any:
 MAX_QUERIES = 20
 
 
-class SearchParams(FilterParams):
+class SearchPageParams(FilterParams):
+    """One page of one search: what the `search` command and the HTTP search route share."""
+
+    k: int | None = _k_field("Default: the configured default_k.")
+    offset: int = Field(0, ge=0, description="Skip this many results (paging).")
+    mode: SearchMode = Field("hybrid", description="hybrid, audio_only or keyword_only.")
+    sort: SortMode = Field(
+        "relevance",
+        description=(
+            "relevance, name_asc, name_desc, duration_asc, duration_desc, lufs_asc or lufs_desc."
+        ),
+    )
+
+
+class SearchParams(SearchPageParams):
     queries: list[str] = Field(
         min_length=1,
         max_length=MAX_QUERIES,
@@ -461,8 +487,6 @@ class SearchParams(FilterParams):
             'inline filters work too (dur:<2, fmt:wav, loop:true, fav:true, tag:x, -exclude, "phrase").'
         ),
     )
-    k: int | None = _k_field("Default: the configured default_k.")
-    mode: SearchMode = Field("hybrid", description="hybrid, audio_only or keyword_only.")
     detail: bool = Field(False, description="Return every stored field and the full tag set.")
 
     @field_validator("queries")
@@ -473,9 +497,31 @@ class SearchParams(FilterParams):
         return v
 
 
+class LibrarySearchParams(SearchPageParams):
+    """The HTTP search route's request: one query, which may be blank to list by filters alone
+    (the web app's library view). Unknown fields are refused, so a client that drifts from these
+    names hears about it instead of losing a filter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field("", description="Natural language and keywords, with inline filters.")
+
+
+def search_page(
+    ctx: CommandContext, query: str, p: SearchPageParams
+) -> tuple[list[SearchHit], int]:
+    """One page of hits for `query` and how many match before paging. Shared by the `search`
+    command and the HTTP search route, so every client pages, sorts and filters the same way."""
+    return ctx.engine.search_page(
+        query=query, k=p.k, offset=p.offset, mode=p.mode, sort=p.sort, filters=p.to_filters()
+    )
+
+
 class QueryResults(BaseModel):
     query: str
+    offset: int
     count: int
+    total: int = Field(description="How many sounds match, before paging.")
     results: list[FullHit | CompactHit] = Field(
         description="Compact hits, or full hits when detail is set."
     )
@@ -483,18 +529,26 @@ class QueryResults(BaseModel):
 
 class SearchResult(BaseModel):
     mode: SearchMode
+    sort: SortMode
     searches: list[QueryResults] = Field(description="One entry per query, in the order given.")
 
 
 @command("search", SearchParams, SearchResult, server=True, uses_model=True)
 def search(ctx: CommandContext, p: SearchParams) -> SearchResult:
     """Search the library by description, keywords and filters."""
-    filters = p.to_filters()
     out: list[QueryResults] = []
     for q in p.queries:
-        hits = ctx.engine.search(query=q, k=p.k, mode=p.mode, filters=filters)
-        out.append(QueryResults(query=q, count=len(hits), results=_hits(hits, p.detail)))
-    return SearchResult(mode=p.mode, searches=out)
+        hits, total = search_page(ctx, q, p)
+        out.append(
+            QueryResults(
+                query=q,
+                offset=p.offset,
+                count=len(hits),
+                total=total,
+                results=_hits(hits, p.detail),
+            )
+        )
+    return SearchResult(mode=p.mode, sort=p.sort, searches=out)
 
 
 # --- similar ------------------------------------------------------------------------------------

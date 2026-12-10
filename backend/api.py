@@ -24,7 +24,6 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from .asyncio_noise import install_connection_lost_filter
@@ -33,8 +32,11 @@ from .commands import (
     HTTP_STATUS,
     CommandContext,
     CommandError,
+    LibrarySearchParams,
     library_roots,
+    parse_model,
     run_command,
+    search_page,
     similar_hits,
 )
 from .config import Config, load_config
@@ -50,33 +52,11 @@ from .indexer import IndexStats, index_single_file, run_indexer
 from .model_host import ModelHost
 from .model_worker import ModelLoadError
 from .scan import compute_file_id, normalize_path, to_os_path
-from .search import SearchEngine, SearchMode, SortMode
-from .store import FileRecord, ModelMismatchError, SearchFilters, SfxStore, UserDataRecord
+from .search import SearchEngine
+from .store import FileRecord, ModelMismatchError, SfxStore, UserDataRecord
 from .transcode import EncodeSpec, TranscodeError, parse_spec, stored_as, transcode_file
 
 NATIVE_BROWSER_EXTS: set[str] = {".mp3", ".ogg", ".opus", ".m4a", ".aac", ".flac"}
-
-
-class SearchRequestBody(BaseModel):
-    model_config = ConfigDict(allow_inf_nan=False)
-
-    query: str = ""
-    k: int = Field(50, ge=1, le=500)
-    offset: int = Field(0, ge=0)
-    mode: SearchMode = "hybrid"
-    sort: SortMode = "relevance"
-    min_duration: float | None = None
-    max_duration: float | None = None
-    min_lufs: float | None = None
-    max_lufs: float | None = None
-    sample_rates: list[int] | None = None
-    channels: list[int] | None = None
-    formats: list[str] | None = None
-    roots: list[str] | None = None
-    folders: list[str] | None = None
-    favorites_only: bool = False
-    user_tag: str | None = None
-    min_loop_score: float | None = None
 
 
 class BackgroundIndexManager:
@@ -608,14 +588,32 @@ def create_app(
         picked = _pick_folder_native()
         return {"path": picked}
 
+    def _search(raw: dict[str, Any]) -> dict[str, Any]:
+        """One page of the shared search (the `search` command's paging, sort and filters), in
+        the full hit shape the web app reads."""
+        try:
+            p = parse_model(LibrarySearchParams, raw)
+            hits, total = search_page(_ctx(), p.query, p)
+        except CommandError as exc:
+            raise _http_error(exc) from exc
+        return {
+            "query": p.query,
+            "mode": p.mode,
+            "sort": p.sort,
+            "offset": p.offset,
+            "count": len(hits),
+            "total": total,
+            "results": [h.to_dict() for h in hits],
+        }
+
     @app.get("/api/search")
     def api_search_get(
-        q: str = Query("", alias="q"),
+        q: str = Query(""),
         query: str | None = Query(None),
-        k: int = Query(50, ge=1, le=500),
-        offset: int = Query(0, ge=0),
-        mode: SearchMode = Query("hybrid"),
-        sort: SortMode = Query("relevance"),
+        k: int | None = Query(None),
+        offset: int = Query(0),
+        mode: str = Query("hybrid"),
+        sort: str = Query("relevance"),
         min_dur: float | None = Query(None),
         max_dur: float | None = Query(None),
         min_lufs: float | None = Query(None),
@@ -624,77 +622,39 @@ def create_app(
         channels: int | None = Query(None),
         format: str | None = Query(None),
         root: str | None = Query(None),
-        folder: str | None = Query(None),
+        folder: list[str] | None = Query(None),
         favorites: bool = Query(False),
         user_tag: str | None = Query(None),
         min_loop: float | None = Query(None),
     ) -> dict[str, Any]:
-        eff_q = query if query is not None else q
-        filters = SearchFilters(
-            min_duration=min_dur,
-            max_duration=max_dur,
-            min_lufs=min_lufs,
-            max_lufs=max_lufs,
-            sample_rates=[sample_rate] if sample_rate is not None else None,
-            channels=[channels] if channels is not None else None,
-            formats=[format] if format else None,
-            roots=[root] if root else None,
-            folders=[folder] if folder else None,
-            favorites_only=favorites,
-            user_tag=user_tag,
-            min_loop_score=min_loop,
+        """The search for a link or a quick `curl`: short query names, then the POST route."""
+        return _search(
+            {
+                "query": query if query is not None else q,
+                "k": k,
+                "offset": offset,
+                "mode": mode,
+                "sort": sort,
+                "min_duration": min_dur,
+                "max_duration": max_dur,
+                "min_lufs": min_lufs,
+                "max_lufs": max_lufs,
+                "sample_rate": sample_rate,
+                "channels": channels,
+                "format": format,
+                "root": root,
+                "folders": folder,
+                "favorites_only": favorites,
+                "user_tag": user_tag,
+                "min_loop_score": min_loop,
+            }
         )
-        hits, total = engine.search_page(
-            query=eff_q,
-            k=k,
-            offset=offset,
-            mode=mode,
-            sort=sort,
-            filters=filters,
-        )
-        return {
-            "query": eff_q,
-            "mode": mode,
-            "sort": sort,
-            "offset": offset,
-            "count": len(hits),
-            "total": total,
-            "results": [h.to_dict() for h in hits],
-        }
 
     @app.post("/api/search")
-    def api_search_post(body: SearchRequestBody) -> dict[str, Any]:
-        filters = SearchFilters(
-            min_duration=body.min_duration,
-            max_duration=body.max_duration,
-            min_lufs=body.min_lufs,
-            max_lufs=body.max_lufs,
-            sample_rates=body.sample_rates,
-            channels=body.channels,
-            formats=body.formats,
-            roots=body.roots,
-            folders=body.folders,
-            favorites_only=body.favorites_only,
-            user_tag=body.user_tag,
-            min_loop_score=body.min_loop_score,
-        )
-        hits, total = engine.search_page(
-            query=body.query,
-            k=body.k,
-            offset=body.offset,
-            mode=body.mode,
-            sort=body.sort,
-            filters=filters,
-        )
-        return {
-            "query": body.query,
-            "mode": body.mode,
-            "sort": body.sort,
-            "offset": body.offset,
-            "count": len(hits),
-            "total": total,
-            "results": [h.to_dict() for h in hits],
-        }
+    def api_search_post(body: dict[str, Any] = Body(default_factory=dict)) -> dict[str, Any]:
+        """Search the library: the parameters of `LibrarySearchParams`. Open to LAN clients
+        (read-only), unlike /api/commands."""
+        return _search(body)
 
     @app.get("/api/similar/{file_id}")
     def api_similar(

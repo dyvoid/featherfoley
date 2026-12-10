@@ -49,6 +49,9 @@ Runs `search` (a running server answers when there is one, else it runs here). J
 | `--favorites` | Only favorites. |
 | `--user-tag` STR | Only sounds with this user tag. |
 | `--min-loop` FLOAT | Minimum loop score (0 to 1). |
+| `--folder` STR (repeatable) | Only files under this folder; given more than once, under any of them. |
+| `--sort` relevance\|name_asc\|name_desc\|duration_asc\|duration_desc\|lufs_desc\|lufs_asc | Order of the results: relevance, or by name, duration or loudness. Default: `relevance`. |
+| `--offset` INT | Skip this many (paging). Default: `0`. |
 | `--detail` | Every stored field and the full tag set per result. |
 
 ### `similar`
@@ -198,6 +201,7 @@ Runs `browse` (a running server answers when there is one, else it runs here). J
 | `--min-dur` FLOAT | Minimum seconds. |
 | `--max-dur` FLOAT | Maximum seconds. |
 | `--min-loop` FLOAT | Minimum loop score (0 to 1). |
+| `--folder` STR (repeatable) | Only files under this folder; given more than once, under any of them. |
 | `--sort` STR | name_asc, name_desc, duration_asc, duration_desc, lufs_asc or lufs_desc. Default: `name_asc`. |
 | `--offset` INT | Skip this many (paging). Default: `0`. |
 | `--limit` / `-n` INT | At most this many. Default: `50`. |
@@ -836,7 +840,9 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 `QueryResults`
 
 - `query` (string)
+- `offset` (integer)
 - `count` (integer)
+- `total` (integer): How many sounds match, before paging.
 - `results` (list of FullHit or CompactHit): Compact hits, or full hits when detail is set.
 
 `RenderedFile`
@@ -864,6 +870,7 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 `SearchResult`
 
 - `mode` ("hybrid" \| "audio_only" \| "keyword_only")
+- `sort` ("relevance" \| "name_asc" \| "name_desc" \| "duration_asc" \| "duration_desc" \| "lufs_desc" \| "lufs_asc")
 - `searches` (list of QueryResults): One entry per query, in the order given.
 
 `SimilarResult`

@@ -739,3 +739,40 @@ def test_root_commands_refuse_blank_and_unknown_paths(tmp_path: Path) -> None:
     r = local.post("/api/commands/roots_remove", json={"path": str(tmp_path / "nowhere")})
     assert r.status_code == 404
     assert len(local.get("/api/library").json()["roots"]) == 1
+
+
+def test_search_route_pages_and_filters_like_the_search_command(tmp_path: Path) -> None:
+    """The web search route and the `search` command share one implementation: the same hits,
+    paging, sort, folder filter and argument checks."""
+    local, lan = _remote_app_clients(tmp_path)
+    lib = tmp_path / "sfx"
+    write_sine_wav(lib / "Doors" / "door_tone.wav", freq_hz=220.0, duration_s=1.0)
+    write_sine_wav(lib / "Doors" / "door_tone_long.wav", freq_hz=330.0, duration_s=2.0)
+    run_indexer(
+        config=local.app.state.config,  # type: ignore[attr-defined]
+        store=local.app.state.store,  # type: ignore[attr-defined]
+        embedder=FakeEmbedder(embedding_dim=16),
+    )
+    params = {"k": 1, "offset": 1, "mode": "keyword_only", "sort": "duration_desc"}
+    route = lan.post("/api/search", json={"query": "door", **params}).json()
+    cmd = local.post("/api/commands/search", json={"queries": ["door"], **params}).json()
+    page = cmd["searches"][0]
+    assert (route["offset"], route["count"], route["total"]) == (1, 1, 2)
+    assert (page["offset"], page["count"], page["total"]) == (1, 1, 2)
+    assert route["results"][0]["file_id"] == page["results"][0]["file_id"]
+    assert route["results"][0]["filename"] == "door_tone.wav"  # the shorter one, second
+
+    # A folder filter, a format written the CLI's way (".WAV") and a blank query (filters alone).
+    folder = (lib / "Doors").as_posix()
+    by_folder = lan.post("/api/search", json={"folders": [folder], "format": ".WAV"}).json()
+    assert by_folder["total"] == 2
+    assert lan.get("/api/search", params={"folder": folder}).json()["total"] == 2
+
+    # Arguments the command refuses, the route refuses too, with the command's message.
+    bad = lan.post("/api/search", json={"query": "x", "min_duration": 3, "max_duration": 1})
+    assert bad.status_code == 400
+    assert "min_duration is above max_duration" in bad.json()["detail"]
+    assert lan.post("/api/search", json={"query": "x", "k": 0}).status_code == 400
+    assert lan.get("/api/search", params={"q": "x", "min_loop": 2}).status_code == 400
+    # A field name the command does not have is refused rather than silently dropped.
+    assert lan.post("/api/search", json={"query": "x", "formats": ["wav"]}).status_code == 400

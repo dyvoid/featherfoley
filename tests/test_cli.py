@@ -344,3 +344,15 @@ def test_tags_summary_prefers_descriptive_tags() -> None:
     for junk in ("Lavf", "A=PCM", "2019", "track_count"):
         assert junk not in summary
     assert summarize_tags({"title": "door"}, filename="door.wav") == ""
+
+
+def test_search_pages_sorts_and_filters_by_folder(run: Any, library: dict[str, Any]) -> None:
+    ambience = (library["root"] / "Ambience").as_posix()
+    args = ["search", "fmt:wav", "--folder", ambience]
+    first = _json(run(*args, "-k", "1", "--sort", "duration_asc"))["searches"][0]
+    second = _json(run(*args, "-k", "1", "--sort", "duration_asc", "--offset", "1"))["searches"][0]
+    assert (first["total"], first["count"], second["offset"]) == (2, 1, 1)
+    assert [first["results"][0]["filename"], second["results"][0]["filename"]] == [
+        "rain_roof.wav",
+        "forest_wind.wav",
+    ]
