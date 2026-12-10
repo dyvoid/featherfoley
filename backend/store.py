@@ -97,6 +97,10 @@ def _sql_like_escape(val: str) -> str:
 # `_score` is named explicitly: Lance is dropping its automatic projection.
 _BM25_COLUMNS = ["file_id", "path", "search_text", "_score"]
 
+#: Growth of a table (fraction of the rows its ANN index was trained on) past which the index is
+#: trained again at the end of an index run.
+VECTOR_INDEX_REBUILD_GROWTH = 0.5
+
 
 def _make_text_filter(
     filters: SearchFilters | None,
@@ -463,10 +467,13 @@ class SfxStore:
                 rows = tbl.count_rows()
                 if rows < 2048:
                     continue
+                if not self._vector_index_outgrown(tbl, column, rows):
+                    continue
                 num_sub_vectors = next(
                     (d for d in (64, 48, 32, 16, 8, 4, 2, 1) if embedding_dim % d == 0),
                     1,
                 )
+                name = self._vector_index_name(column, rows)
                 try:
                     tbl.create_index(
                         vector_column_name=column,
@@ -475,11 +482,41 @@ class SfxStore:
                         num_partitions=max(2, min(256, rows // 32)),
                         num_sub_vectors=num_sub_vectors,
                         replace=True,
+                        name=name,
                     )
+                    # Named indices are not replaced by one of another name: drop the old ones
+                    # on this column once the new one is in place.
+                    for ix in tbl.list_indices():
+                        if list(ix.columns) == [column] and ix.name != name:
+                            tbl.drop_index(ix.name)
                 except Exception as exc:
                     logger.warning(
                         "Failed to build IVF_PQ index on %s.%s: %s", table_name, column, exc
                     )
+
+    @staticmethod
+    def _vector_index_outgrown(tbl: Any, column: str, rows: int) -> bool:
+        """Whether `column` needs its ANN index (re)trained: it has none, or the table has grown
+        by more than `VECTOR_INDEX_REBUILD_GROWTH` since it was trained. Retraining IVF_PQ reads
+        every vector under the write lock, so a run that adds a few files should not pay for it;
+        `optimize_tables` adds the new rows to the existing index meanwhile. The row count at
+        training is kept in the index's name (`_vector_index_name`)."""
+        prefix = f"{column}_ivfpq_"
+        try:
+            for ix in tbl.list_indices():
+                if list(ix.columns) != [column]:
+                    continue
+                if not ix.name.startswith(prefix):
+                    return True
+                trained = int(ix.name[len(prefix) :])
+                return rows > trained * (1 + VECTOR_INDEX_REBUILD_GROWTH)
+        except Exception as exc:
+            logger.debug("Could not read the vector index of %s: %s", column, exc)
+        return True
+
+    @staticmethod
+    def _vector_index_name(column: str, rows: int) -> str:
+        return f"{column}_ivfpq_{rows}"
 
     def _delete_by_file_ids(self, table: Any, file_ids: Sequence[str]) -> None:
         if not file_ids or table.count_rows() == 0:
