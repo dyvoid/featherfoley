@@ -634,6 +634,10 @@ class SfxStore:
             or allowed_user_ids is not None
             or (filters is not None and bool(filters.required_phrases or filters.excluded_terms))
         )
+        if not has_extra_filters:
+            # Every `ok` file is eligible, and only `ok` files have chunks (an error row never
+            # gets any; `mark_missing` and every delete drop them), so there is nothing to list.
+            return None
         tbl = self.db.open_table("files")
         total = tbl.count_rows()
         if total == 0:
