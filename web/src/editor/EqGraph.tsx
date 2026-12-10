@@ -206,7 +206,7 @@ export const EqGraph: React.FC<EqGraphProps> = ({
     // Grid and axis labels
     g.strokeStyle = pal.grid;
     g.lineWidth = 1;
-    g.font = '11px "DM Mono", ui-monospace, monospace';
+    g.font = '12px "DM Mono", ui-monospace, monospace';
     g.fillStyle = pal.text;
     g.textBaseline = "middle";
     g.beginPath();

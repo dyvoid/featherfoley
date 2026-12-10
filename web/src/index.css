@@ -2371,7 +2371,7 @@ body.sfx-resizing-x {
   background: var(--accent-1-600);
   color: var(--gray-950, #0b0d12);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   line-height: 1;
   cursor: grab;
@@ -3828,9 +3828,15 @@ button.ds-check:focus-visible {
   border-radius: var(--radius-sm);
 }
 
+/* A 28px hit area (DESIGN.md readable floor) around the small cross. */
 .sfx-chain-row-remove {
   display: inline-flex;
-  padding: 2px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -4134,7 +4140,7 @@ button.ds-check:focus-visible {
   position: relative;
   color: var(--text-tertiary);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 1;
 }
 
@@ -4254,11 +4260,10 @@ button.ds-check:focus-visible {
   text-align: center;
 }
 
+/* A key under its value, like a knob's label. */
 .sfx-output-caption {
   color: var(--text-tertiary);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--font-size-xs);
 }
 
 /* DsKnob: a rotary control built from kit tokens. */
@@ -4776,7 +4781,7 @@ button.ds-check:focus-visible {
 }
 
 .sfx-view-pill .ds-segmented-item {
-  height: 22px;
+  height: 24px;
   padding: 0 var(--space-2);
   font-size: var(--font-size-xs);
 }
