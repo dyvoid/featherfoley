@@ -348,9 +348,6 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
             </li>
           ))}
         </ul>
-        {doc.modules.length === 0 && (
-          <p className="sfx-chain-empty-hint">Add a module to start shaping the sound.</p>
-        )}
         <button
           type="button"
           className={`sfx-chain-output-row ${outputSelected ? "selected" : ""}`}

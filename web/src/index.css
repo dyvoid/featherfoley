@@ -3805,12 +3805,6 @@ button.ds-check:focus-visible {
   background: var(--surface-hover);
 }
 
-.sfx-chain-empty-hint {
-  margin: 0;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
-}
-
 .sfx-chain-output-row {
   padding: 6px 10px;
   border: 1px solid var(--border-subtle);
