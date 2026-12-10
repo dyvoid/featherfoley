@@ -75,7 +75,7 @@ const SplitGraph: React.FC<{
   const maxRatio = 10 ** (maxReductionDb / 20);
   const outDb = Array.from(freqs, (f) => splitResponseDb(f, splitHz, ratio));
   const maxDb = Array.from(freqs, (f) => splitResponseDb(f, splitHz, maxRatio));
-  const label = `De-esser: turns down the sound above ${splitHz >= 1000 ? `${(splitHz / 1000).toFixed(2)}k` : splitHz.toFixed(0)} Hz, by up to ${maxReductionDb.toFixed(1)} dB`;
+  const label = `De-esser: turns down the sound above ${splitHz >= 1000 ? `${(splitHz / 1000).toFixed(2)} kHz` : `${splitHz.toFixed(0)} Hz`}, by up to ${maxReductionDb.toFixed(1)} dB`;
   return (
     <svg className="sfx-deess-graph" viewBox={`0 0 ${GW} ${GH}`} role="img" aria-label={label}>
       <rect className="sfx-graph-frame" x="0.5" y="0.5" width={GW - 1} height={PLOT_H - 1} />

@@ -1200,7 +1200,7 @@ test.describe("De-esser card", () => {
     await addModule(app, "De-esser");
     const card = moduleCard(app, "De-esser");
     const knob = (name: string) => card.getByRole("button", { name: `${name} value, type to set` });
-    await expect(knob("Frequency")).toContainText("3.00k Hz");
+    await expect(knob("Frequency")).toContainText("3.00 kHz");
     await expect(knob("Intensity")).toContainText("50 %");
     await expect(knob("Max reduction")).toContainText("12.0 dB");
   });

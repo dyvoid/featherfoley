@@ -5,10 +5,11 @@ import type { ModuleDef, ParamSchema } from "./registry";
 
 /** A parameter's value as text, with its unit; signed for ranges around zero. */
 export function formatParam(s: ParamSchema, v: number): string {
-  const unit = s.unit ?? "";
+  let unit = s.unit ?? "";
   let text: string;
   if (unit === "Hz") {
-    text = v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 1 : 2)}k` : v.toFixed(0);
+    text = v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2) : v.toFixed(0);
+    unit = v >= 1000 ? "kHz" : unit;
   } else {
     const step = s.step ?? (s.scale === "log" ? 0.01 : (Number(s.maximum) - Number(s.minimum)) / 100);
     const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
