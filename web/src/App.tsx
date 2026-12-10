@@ -2715,9 +2715,7 @@ export const App: React.FC = () => {
                     <>
                       {playingHit && (
                         <span className="sfx-readout-val warm">
-                          {`${currentTimeS.toFixed(2).padStart(5, "0")}s / ${playingHit.duration_s
-                            .toFixed(2)
-                            .padStart(5, "0")}s`}
+                          {`${currentTimeS.toFixed(2)} / ${playingHit.duration_s.toFixed(2)} s`}
                         </span>
                       )}
                       <SpectrumMeter
