@@ -18,6 +18,19 @@
   --control-height-md: 32px;
 }
 
+/* Number fields are typed into or stepped with the arrow keys; the browser's spinner arrows are
+   a native control that does not belong to the kit. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 /* ===== Readability layer =====
    Words in the body font as written; mono only for values (DESIGN.md "Readability Rules").
    These restyle the kit's uppercase mono label classes app-wide; panel titles keep
