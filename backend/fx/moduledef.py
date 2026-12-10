@@ -35,6 +35,10 @@ class Processed:
     #: sound by this much so the two line up (ADR 0031); a module whose output is aligned
     #: with its input leaves it at 0.
     latency_frames: int = 0
+    #: The fixed gain (dB) the module adds on top of what it removes, such as a compressor's
+    #: makeup or a limiter's drive. The browser takes it back out of the delta so the delta is
+    #: only what the module removes (ADR 0034); a module without a gain stage leaves it at 0.
+    delta_gain_db: float = 0.0
 
 
 class Params(BaseModel):

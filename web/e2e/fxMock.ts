@@ -2,7 +2,8 @@
 //
 // The real modules are tested in tests/test_fx.py; this renders close enough for the UI
 // tests: exact gain, normalize, reverse, DC and fades, the browser's EQ filter design applied here, the
-// soft clip curve without oversampling, and Pitch as a pass-through. Bodies are float32 (the
+// soft clip curve without oversampling, the Compressor's and Limiter's fixed gain alone, and the
+// other dynamics and Pitch as a pass-through. Bodies are float32 (the
 // page runs on localhost).
 import type { Route } from "@playwright/test";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -155,20 +156,29 @@ function renderModule(
       return out;
     }
     case "eq":
+      info[m.id] = { delta_gain_db: 0 };
       return applyEqMock(chs, sr, eqSpecOf(p));
     case "pitch":
       // Not shifted: the real module is tested in tests/test_fx.py; the length is kept, as there.
       return chs.map((ch) => ch.slice());
     case "compressor":
+    case "limiter": {
+      // Only the fixed gain (makeup, drive), reported for the delta as the backend does (ADR
+      // 0034): the real modules are tested in tests/test_fx_filters.py; length kept.
+      const mod = { ...m, enabled: true, params: p } as unknown as ChainModule;
+      const gainDb = m.type === "compressor" ? compressorSettings(mod).makeupDb : limiterSettings(mod).driveDb;
+      info[m.id] = { delta_gain_db: gainDb };
+      return scaled(chs, Math.pow(10, gainDb / 20));
+    }
     case "gate":
     case "de_esser":
-    case "limiter":
       // Not processed: the real modules are tested in tests/test_fx_filters.py; length kept.
+      info[m.id] = { delta_gain_db: 0 };
       return chs.map((ch) => ch.slice());
     case "clipper": {
       const t = peakOf(chs) * Math.pow(10, -Math.min(12, num(p, "reduction_db", 3)) / 20);
       const k = t * (1 - 0.6 * Math.max(0, Math.min(1, num(p, "knee", 0.5))));
-      info[m.id] = { threshold: t };
+      info[m.id] = { threshold: t, delta_gain_db: 0 };
       const span = t - k;
       return chs.map((ch) =>
         ch.map((v) => {

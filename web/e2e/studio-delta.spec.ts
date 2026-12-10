@@ -197,6 +197,40 @@ test.describe("Studio delta", () => {
     await expect(hearing(app)).toContainText("Hearing delta: EQ");
   });
 
+  test("P17 the delta leaves out the module's own gain and follows its Mix", async ({ app }) => {
+    // The mocked Limiter is its drive alone: a louder result, nothing removed.
+    await addModule(app, "Limiter");
+    await setKnob(app, "Limiter", "Drive", "12");
+    await app.waitForTimeout(400);
+    await renderSettled(app);
+    await studioPlayButton(app).click();
+    await expect.poll(() => lastPeak(app)).toBeGreaterThan(0.5);
+    await deltaToggle(app).click();
+    await expect(hearing(app)).toContainText("Hearing delta: Limiter");
+    await expect.poll(() => lastPeak(app)).toBeLessThan(1e-4);
+    await setKnob(app, "Limiter", "Mix", "50");
+    await app.waitForTimeout(400);
+    await renderSettled(app);
+    await expect.poll(() => lastPeak(app)).toBeLessThan(1e-4);
+
+    // A Clipper's delta halves at Mix 50 and is silent at Mix 0.
+    await addModule(app, "Clipper");
+    await setKnob(app, "Clipper", "Peak reduction", "6");
+    await app.waitForTimeout(400);
+    await renderSettled(app);
+    await expect(hearing(app)).toContainText("Hearing delta: Clipper");
+    await expect.poll(() => lastPeak(app)).toBeGreaterThan(0.01);
+    const full = await lastPeak(app);
+    await setKnob(app, "Clipper", "Mix", "50");
+    await app.waitForTimeout(400);
+    await renderSettled(app);
+    await expect.poll(() => lastPeak(app)).toBeCloseTo(full / 2, 3);
+    await setKnob(app, "Clipper", "Mix", "0");
+    await app.waitForTimeout(400);
+    await renderSettled(app);
+    await expect.poll(() => lastPeak(app)).toBeLessThan(1e-6);
+  });
+
   test("P17 Output, Delta and Final output are one choice", async ({ app }) => {
     await addModule(app, "Clipper");
     const final = pill(app).getByRole("button", { name: "Final output" });

@@ -1,0 +1,112 @@
+"""Null tests for the delta's gain compensation (ADR 0034).
+
+A sound a module leaves alone must give a silent delta at any Mix, once the module's fixed gain
+(`delta_gain_db`) is taken back out. `compensated_delta` mirrors `deltaOf` in
+web/src/editor/audio/delta.ts; web/e2e/delta-formula.spec.ts pins the browser's side.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+from featherfoley.fx import dsp
+from featherfoley.fx.chain import ChainSpec, ModuleSpec, RenderResult, render
+from featherfoley.fx.modules import MODULES
+from featherfoley.fx.store import FxStore
+
+SR = 48000
+F32 = npt.NDArray[np.float32]
+MIXES = (0.0, 25.0, 60.0, 100.0)
+#: The delta of a sound a module leaves alone stays this far under the sound itself.
+NULL_DB = -90.0
+
+
+def compensated_delta(x: F32, out: F32, mix: float, gain_db: float) -> npt.NDArray[np.float64]:
+    """What the module removed: mix * x - (out - (1 - mix) * x) / gain."""
+    g = 10 ** (gain_db / 20)
+    x64 = x.astype(np.float64)
+    return mix * x64 - (out.astype(np.float64) - (1 - mix) * x64) / g
+
+
+def _sine(level_db: float, hz: float = 440.0, seconds: float = 1.0, cosine: bool = False) -> F32:
+    t = np.arange(int(seconds * SR)) / SR
+    # A cosine is at full level from the first sample, so a gate is open from the start (a sine
+    # starts quiet, and a gate opening is something it removes). Other modules get the sine: a
+    # cosine starts with a click, which is sibilance to a de-esser.
+    wave = np.cos if cosine else np.sin
+    x = 10 ** (level_db / 20) * wave(2 * math.pi * hz * t)
+    return np.tile(x.astype(np.float32), (2, 1))
+
+
+def _run(kind: str, x: F32, **params: Any) -> RenderResult:
+    store = FxStore(1 << 30)
+    version = MODULES[kind].version
+    chain = ChainSpec(modules=[ModuleSpec(id="m", type=kind, version=version, params=params)])
+    return render(store, store.add_source(x, SR), chain)
+
+
+def _null_db(x: F32, res: RenderResult, mix_pct: float) -> float:
+    gain_db = res.info["m"]["delta_gain_db"]
+    d = compensated_delta(x, res.audio, mix_pct / 100, gain_db)
+    return 20 * math.log10(max(float(np.abs(d).max()), 1e-30) / dsp.peak_of(x))
+
+
+# Each case: a module set up so that the sound is under everything it reacts to.
+UNTOUCHED: list[tuple[str, F32, dict[str, Any]]] = [
+    ("compressor", _sine(-40.0), {"threshold_db": -20.0, "ratio": 4.0, "makeup_db": 9.0}),
+    ("compressor", _sine(-40.0), {"threshold_db": -20.0, "ratio": 8.0, "auto_makeup": True}),
+    ("limiter", _sine(-20.0), {"drive_db": 12.0, "ceiling_db": -1.0}),
+    ("limiter", _sine(-20.0), {"drive_db": 0.0, "ceiling_db": -1.0}),
+    ("gate", _sine(-6.0, cosine=True), {"threshold_db": -40.0}),
+    ("de_esser", _sine(-6.0, hz=150.0), {}),
+    ("eq", _sine(-6.0), {}),
+]
+
+
+@pytest.mark.parametrize("mix_pct", MIXES)
+@pytest.mark.parametrize(("kind", "x", "params"), UNTOUCHED, ids=lambda v: str(v)[:24])
+def test_an_untouched_sound_gives_a_silent_delta(
+    kind: str, x: F32, params: dict[str, Any], mix_pct: float
+) -> None:
+    res = _run(kind, x, mix_pct=mix_pct, **params)
+    assert _null_db(x, res, mix_pct) < NULL_DB
+
+
+def test_every_delta_module_reports_its_delta_gain() -> None:
+    x = _sine(-40.0)
+    for kind, definition in MODULES.items():
+        res = _run(kind, x)
+        assert ("delta_gain_db" in res.info["m"]) == definition.delta, kind
+
+
+def test_the_gain_to_take_out_is_the_makeup_or_the_drive() -> None:
+    x = _sine(-40.0)
+    comp = _run("compressor", x, threshold_db=-20.0, makeup_db=7.5)
+    assert comp.info["m"]["delta_gain_db"] == pytest.approx(7.5)
+    assert comp.info["m"]["delta_gain_db"] == comp.info["m"]["makeup_db"]
+    lim = _run("limiter", x, drive_db=6.0, ceiling_db=-3.0)
+    assert lim.info["m"]["delta_gain_db"] == pytest.approx(6.0)  # the ceiling is no gain
+    assert _run("gate", x).info["m"]["delta_gain_db"] == 0.0
+
+
+@pytest.mark.parametrize("oversample", [True, False])
+@pytest.mark.parametrize("mix_pct", MIXES)
+def test_the_clipper_s_delta_is_silent_away_from_what_it_clips(
+    oversample: bool, mix_pct: float
+) -> None:
+    """The Clipper always reaches the peak (its threshold is relative to it), so its null is
+    everywhere the clip does not reach: exactly the input there, oversampled or not."""
+    x = _sine(-12.0)
+    x[:, 24000:24480] *= 4  # one loud burst; the rest stays under the knee
+    res = _run("clipper", x, reduction_db=3.0, knee=0.5, oversample=oversample, mix_pct=mix_pct)
+    d = compensated_delta(x, res.audio, mix_pct / 100, res.info["m"]["delta_gain_db"])
+    knee = dsp.knee_start(res.info["m"]["threshold"], 0.5)
+    hot = np.any(np.abs(x) > knee, axis=0)
+    # The band-limited clip spreads over the down-filter's length around each clipped sample.
+    reach = np.convolve(hot.astype(np.float64), np.ones(2 * 40 + 1), "same") > 0
+    assert hot.any()
+    assert float(np.abs(d[:, ~reach]).max()) < 1e-12  # the Mix's float rounding

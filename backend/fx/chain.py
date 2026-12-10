@@ -137,7 +137,8 @@ def stage_keys(source: Source, region: tuple[int, int], mods: list[PreparedModul
 
 def run_module(m: PreparedModule, audio: Audio, sample_rate: int) -> tuple[Audio, ModuleInfo]:
     """One module's stage: the module, then its Mix (ADR 0031), and what its card shows (the
-    peak going in and coming out, the level change, and the module's own values)."""
+    peak going in and coming out, the level change, and the module's own values). A module with
+    a delta also reports the gain its delta takes back out (`delta_gain_db`, ADR 0034)."""
     try:
         result = m.definition.process(audio, sample_rate, m.params)
     except FilterError as exc:
@@ -152,6 +153,8 @@ def run_module(m: PreparedModule, audio: Audio, sample_rate: int) -> tuple[Audio
         change = dsp.level_change_db(audio, out, sample_rate)
         if change is not None and math.isfinite(change):
             info["level_change_db"] = change
+    if m.definition.delta:
+        info["delta_gain_db"] = result.delta_gain_db
     return out, {**info, **result.info}
 
 

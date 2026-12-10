@@ -154,8 +154,9 @@ def _compressor_makeup_db(p: CompressorParams) -> float:
 
 
 def _compressor(x: dsp.Audio, sr: int, p: CompressorParams) -> Processed:
+    makeup_db = _compressor_makeup_db(p)
     return Processed(
-        run_filter(x, sr, compressor_graph(p)), {"makeup_db": _compressor_makeup_db(p)}
+        run_filter(x, sr, compressor_graph(p)), {"makeup_db": makeup_db}, delta_gain_db=makeup_db
     )
 
 
@@ -575,7 +576,8 @@ def limiter_graph(p: LimiterParams, sample_rate: int) -> str:
 
 
 def _limiter(x: dsp.Audio, sr: int, p: LimiterParams) -> Processed:
-    return Processed(run_filter(x, sr, limiter_graph(p, sr)))
+    # The ceiling is where the gain reduction starts, not a gain; the drive is the only gain.
+    return Processed(run_filter(x, sr, limiter_graph(p, sr)), delta_gain_db=p.drive_db)
 
 
 def limiter_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: LimiterParams) -> traces.Trace:
