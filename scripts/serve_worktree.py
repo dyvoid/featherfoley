@@ -9,8 +9,8 @@ folder), created on first use and moved to <branch> on every later run, so its P
 and node_modules are installed once and reused. It syncs the Python environment, builds the web
 UI, then serves it in the foreground on --port. Stop it with Ctrl-C, or from anywhere with --stop:
 that finds the process listening on --port (nothing is written to disk to track it), refuses
-unless the process runs from `featherfoley-test/`, and kills its process tree. --remove stops the
-server on --port first, then deletes the worktree.
+unless its executable or one of its arguments is in `featherfoley-test/`, and kills its process
+tree. --remove stops the server on --port first, then deletes the worktree.
 
 The checkout's own config, running app and library data are only read. The test build gets a
 generated config (`featherfoley-test/config.toml`: a copy of the checkout's config.toml with its
@@ -79,12 +79,31 @@ def _listener_pid(port: int) -> int | None:
     return int(out[0]) if out else None
 
 
-def _process_path(pid: int) -> str:
+def _process_files(pid: int) -> list[str]:
+    """The executable and command-line arguments of `pid`, found live. The executable alone does
+    not identify a test server: a venv's python is a launcher (Windows) or a symlink (POSIX), so
+    the process holding the port runs the base interpreter, and only its arguments (the venv's
+    `featherfoley` script) point into the test folder."""
     if sys.platform == "win32":
-        cmd = ["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {pid}).Path"]
-    else:
-        cmd = ["readlink", f"/proc/{pid}/exe"]
-    return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+        query = (
+            f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId={pid}';"
+            " $p.ExecutablePath; $p.CommandLine"
+        )
+        cmd = ["powershell", "-NoProfile", "-Command", query]
+        out = subprocess.run(cmd, capture_output=True, text=True).stdout.splitlines()
+        exe = out[0].strip() if out else ""
+        line = out[1] if len(out) > 1 else ""
+        args = [a or b for a, b in re.findall(r'"([^"]*)"|(\S+)', line)]
+        return [exe, *args] if exe else args
+    try:
+        exe = os.readlink(f"/proc/{pid}/exe")
+        args = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+        return [exe, *args]
+    except OSError:  # no /proc (macOS)
+        out = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True
+        )
+        return out.stdout.split()
 
 
 def _norm(path: str | Path) -> str:
@@ -97,11 +116,11 @@ def _stop_server(port: int, test_dir: Path) -> None:
     if pid is None:
         print(f"[test-link] Nothing is listening on port {port}.")
         return
-    exe = _process_path(pid)
-    if not exe or not _norm(exe).startswith(_norm(test_dir) + os.sep):
-        sys.exit(
-            f"Port {port} is held by PID {pid} ({exe or 'unknown'}), not a test server. Left alone."
-        )
+    files = [f for f in _process_files(pid) if f]
+    inside = _norm(test_dir) + os.sep
+    if not any(_norm(f).startswith(inside) for f in files):
+        what = files[0] if files else "unknown"
+        sys.exit(f"Port {port} is held by PID {pid} ({what}), not a test server. Left alone.")
     if sys.platform == "win32":
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], check=True)
     else:
