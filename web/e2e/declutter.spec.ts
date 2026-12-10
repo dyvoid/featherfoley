@@ -1,7 +1,16 @@
 // UX rules (DESIGN.md "UX Rules"): first-run screen shows the true state, and
 // the library screen carries only controls that work in the current state.
 import type { Page } from "@playwright/test";
-import { expect, flushApi, foldersModal, row, statusbar, test } from "./fixtures";
+import {
+  expect,
+  flushApi,
+  foldersModal,
+  makeHit,
+  row,
+  selectedIndex,
+  statusbar,
+  test,
+} from "./fixtures";
 
 const searchBox = (page: Page) => page.getByLabel("Search sounds");
 const heading = (page: Page, name: string) => page.getByRole("heading", { name });
@@ -386,6 +395,27 @@ test.describe("inspector during indexing", () => {
     await expect.poll(() => api.callsTo("POST /api/search").length).toBeGreaterThan(searches);
     await expect(note).toBeFocused();
     await expect(note).toHaveValue("half typed");
+  });
+
+  test("a background refresh keeps the selected sound selected when new files move it", async ({
+    app,
+    api,
+  }) => {
+    await app.keyboard.press("ArrowDown");
+    await app.keyboard.press("ArrowDown");
+    await app.keyboard.press("ArrowDown");
+    expect(await selectedIndex(app)).toBe(3);
+    // Newly indexed files sort in ahead of the selected one.
+    let refreshed = 0;
+    await app.route("**/api/search", (route) => {
+      refreshed += 1;
+      const hits = [makeHit(900), makeHit(901), ...Array.from({ length: 50 }, (_, i) => makeHit(i))];
+      return route.fulfill({ json: { results: hits, count: hits.length, total: 122, offset: 0 } });
+    });
+    api.opts.total += 2;
+    await expect.poll(() => refreshed).toBeGreaterThan(0);
+    await expect.poll(() => selectedIndex(app)).toBe(5);
+    await expect(row(app, 5)).toContainText("snd3.wav");
   });
 });
 

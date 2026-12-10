@@ -91,6 +91,8 @@ function extractQueryTokens(q: string): string[] {
 }
 
 const PAGE_SIZE = 50;
+/** Most rows a background refresh asks for in one request (the backend's MAX_K). */
+const MAX_REFRESH_ROWS = 500;
 
 /** How long "Studio now holds …" offers Undo after replacing unsaved Studio work. */
 const UNDO_WINDOW_MS = 8000;
@@ -636,6 +638,8 @@ export const App: React.FC = () => {
   }, []);
 
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const selectedIndexRef = useRef(0);
+  selectedIndexRef.current = selectedIndex;
   const [tab, setTab] = useState<AppTab>("library");
   const [studio, setStudio] = useState<StudioSessions>({ current: null, undo: null });
   const studioRef = useRef<StudioSessions>(studio);
@@ -750,9 +754,21 @@ export const App: React.FC = () => {
         if (!committed) {
           return;
         }
+        // A refresh replaces the loaded rows with one request of at most MAX_REFRESH_ROWS;
+        // past that it would cut the list the user has scrolled through, so it waits for
+        // the next search instead.
+        if (resultsRef.current.length > MAX_REFRESH_ROWS) {
+          return;
+        }
         ({ q, f, s } = committed);
       }
 
+      if (!preserveView && filterTimerRef.current !== null) {
+        // A search the user starts now reads the current filters; a debounced filter search
+        // still waiting would run after it with the query and sort it captured.
+        window.clearTimeout(filterTimerRef.current);
+        filterTimerRef.current = null;
+      }
       const effectiveMode: SearchMode = !q.trim() ? "keyword_only" : "hybrid";
       const reqId = ++searchReqRef.current;
       searchAbortRef.current?.abort();
@@ -768,8 +784,12 @@ export const App: React.FC = () => {
       }
       try {
         const limit = preserveView
-          ? Math.min(Math.max(PAGE_SIZE, resultsRef.current.length), 500)
+          ? Math.min(Math.max(PAGE_SIZE, resultsRef.current.length), MAX_REFRESH_ROWS)
           : PAGE_SIZE;
+        // The sound selected when the refresh was asked for: newly indexed files can move it.
+        const selectedId = preserveView
+          ? resultsRef.current[selectedIndexRef.current]?.file_id
+          : undefined;
         const page = await searchSounds(
           q,
           effectiveMode,
@@ -787,8 +807,12 @@ export const App: React.FC = () => {
         setTotalResults(page.total);
         nextOffsetRef.current = page.offset + page.count;
         if (preserveView) {
+          const at =
+            selectedId === undefined
+              ? -1
+              : page.results.findIndex((h) => h.file_id === selectedId);
           setSelectedIndex((prev) =>
-            Math.min(prev, Math.max(0, page.results.length - 1))
+            at >= 0 ? at : Math.min(prev, Math.max(0, page.results.length - 1))
           );
         } else {
           committedSearchRef.current = { q, f, s };
@@ -1808,6 +1832,7 @@ export const App: React.FC = () => {
     userTags: string[],
     note: string
   ) => {
+    const before = resultsRef.current.find((h) => h.file_id === fileId);
     setResults((prev) =>
       prev.map((h) =>
         h.file_id === fileId
@@ -1815,7 +1840,13 @@ export const App: React.FC = () => {
           : h
       )
     );
-    fetchAvailableFilters().then(setAvailFilters).catch(() => {});
+    // Only the tag list can change here, and listing the filters reads the whole library:
+    // ask again only when the tags changed.
+    const tagKey = (tags: string[]) =>
+      tags.map((t) => t.toLowerCase()).sort().join("\n");
+    if (!before || tagKey(before.user_tags ?? []) !== tagKey(userTags)) {
+      fetchAvailableFilters().then(setAvailFilters).catch(() => {});
+    }
   };
 
   const handleSavedToLibrary = useCallback(
@@ -2273,9 +2304,12 @@ export const App: React.FC = () => {
                     }}
                   />
 
+                  {/* Not disabled while searching: Enter in the box must still start a new
+                      search (a disabled default button blocks implicit submission), and a new
+                      search supersedes the one in flight. */}
                   <button
                     type="submit"
-                    disabled={loading}
+                    aria-busy={loading}
                     className="ds-btn ds-btn-primary sfx-btn-lg"
                   >
                     <Search size={15} />
