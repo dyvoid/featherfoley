@@ -4089,7 +4089,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             : []),
           { keys: "C", label: "Edit / Create" },
           { keys: "Ctrl+Z", label: "Undo" },
-          { keys: "Ctrl+S", label: "Save" },
+          { keys: "Ctrl+S", label: canSaveToLibrary ? "Save" : "Download" },
           { keys: "Alt+1", label: "Library" },
           { keys: "Scroll", label: "Zoom" },
         ]
@@ -4101,7 +4101,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "[ ]", label: "Pick marker" },
           { keys: "← →", label: "Nudge (Shift: 10 ms)" },
           { keys: "Esc", label: "Back" },
-          { keys: "Ctrl+S", label: "Save" },
+          { keys: "Ctrl+S", label: canSaveToLibrary ? "Save" : "Download" },
           { keys: "Scroll", label: "Zoom" },
         ]
       : page === "split"
@@ -4111,14 +4111,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "P", label: "Play piece" },
           { keys: "J", label: "Join next" },
           { keys: "Esc", label: "Back" },
-          { keys: "Ctrl+S", label: "Save" },
+          { keys: "Ctrl+S", label: canSaveToLibrary ? "Save" : "Download" },
           { keys: "Scroll", label: "Zoom" },
         ]
       : [
           { keys: "Space", label: "Preview" },
           { keys: "G", label: "Generate" },
           { keys: "Esc", label: "Back" },
-          { keys: "Ctrl+S", label: "Save" },
+          { keys: "Ctrl+S", label: canSaveToLibrary ? "Save" : "Download" },
         ];
 
   /** The EQ card's header extra: the spectrum legend. */
