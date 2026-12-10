@@ -208,7 +208,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
               <DsRange
                 aria-label="Protect start"
                 min={0}
-                max={45}
+                max={50}
                 step={1}
                 value={varSpec.protect_start_pct}
                 onChange={(e) => set("protect_start_pct")(Number(e.target.value))}
@@ -217,7 +217,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
               <DsRange
                 aria-label="Protect end"
                 min={0}
-                max={45}
+                max={50}
                 step={1}
                 value={varSpec.protect_end_pct}
                 onChange={(e) => set("protect_end_pct")(Number(e.target.value))}
