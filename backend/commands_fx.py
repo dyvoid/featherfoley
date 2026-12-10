@@ -758,6 +758,21 @@ def variations_generate(ctx: CommandContext, p: VariationsParams) -> VariationsR
 # --- split_plan, split_write --------------------------------------------------------------------
 
 
+# Defined before the params that use it: the MCP adapter builds tool signatures from the
+# field annotations, and a forward reference would not resolve there.
+class SplitNameParam(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    number: int = Field(ge=1, description="The piece's number, from 1, as split_plan lists it.")
+    name: str = Field(
+        min_length=1,
+        max_length=255,
+        description="The name its file gets, without extension; letters, digits and . _ - space "
+        "are kept, anything else is dropped (a name left empty is ignored). Names are made unique, "
+        "so a repeated one gets _2, _3.",
+    )
+
+
 class SplitParams(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
@@ -789,19 +804,6 @@ class SplitParams(BaseModel):
         max_length=10000,
         description="Names for pieces, by number in split_plan; the others are named "
         "<sound>_01 and on. In one file, a piece's name is its marker label.",
-    )
-
-
-class SplitNameParam(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    number: int = Field(ge=1, description="The piece's number, from 1, as split_plan lists it.")
-    name: str = Field(
-        min_length=1,
-        max_length=255,
-        description="The name its file gets, without extension; letters, digits and . _ - space "
-        "are kept, anything else is dropped (a name left empty is ignored). Names are made unique, "
-        "so a repeated one gets _2, _3.",
     )
 
 
