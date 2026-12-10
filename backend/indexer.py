@@ -26,6 +26,7 @@ from .embed_common import (
 )
 from .features import AcousticFeatures, compute_waveform_peaks, extract_features
 from .metadata import extract_metadata
+from .model_worker import ModelLoadError, ModelProcessDied
 from .scan import (
     ScannedFile,
     compute_file_id,
@@ -190,6 +191,35 @@ def _embed_item(
         indexed_at=datetime.now(UTC),
     )
     return f_rec, chunks
+
+
+#: Files in a row the model may fail to embed before the run stops: one bad file is an error
+#: row, a broken model is not a reason to mark a whole library as errors.
+MAX_EMBED_FAILURES_IN_A_ROW = 3
+
+
+class _EmbedFailed(Exception):
+    """The model could not embed one file."""
+
+
+def _embed_failsafe(
+    item: DecodedWorkItem, embedder: EmbedderProtocol
+) -> tuple[FileRecord, list[ChunkRecord]]:
+    """`_embed_item`, with a model process that died mid-call given one more try (the next call
+    starts a new one). A model that cannot load stops the run; any other failure is this file's
+    and raises `_EmbedFailed`."""
+    for attempt in (1, 2):
+        try:
+            return _embed_item(item, embedder)
+        except ModelLoadError:
+            raise
+        except ModelProcessDied as exc:
+            if attempt == 2:
+                raise _EmbedFailed(str(exc)) from exc
+            logger.warning("The model process died on %s; trying once more", item.scanned.path)
+        except Exception as exc:
+            raise _EmbedFailed(str(exc)) from exc
+    raise AssertionError("unreachable")
 
 
 def _write_peaks_cache(peaks_dir: Path, item: DecodedWorkItem) -> None:
@@ -483,6 +513,7 @@ def run_indexer(
     zero_vec = [0.0] * embedder.embedding_dim
     commit_every = max(1, config.indexing.commit_every_files)
     committed_first_ok = False
+    embed_failures = 0
 
     try:
         while True:
@@ -492,7 +523,25 @@ def run_indexer(
 
             sf = decoded_item.scanned
 
-            if decoded_item.error is not None:
+            error = decoded_item.error
+            embedded: tuple[FileRecord, list[ChunkRecord]] | None = None
+            if error is None:
+                try:
+                    embedded = _embed_failsafe(decoded_item, embedder)
+                    embed_failures = 0
+                except _EmbedFailed as exc:
+                    # A file the model cannot embed is recorded as an error, like an
+                    # undecodable one; a model that fails file after file stops the run.
+                    embed_failures += 1
+                    if embed_failures >= MAX_EMBED_FAILURES_IN_A_ROW:
+                        raise RuntimeError(
+                            f"The search model failed on {embed_failures} files in a row; "
+                            f"last error: {exc}"
+                        ) from exc
+                    logger.warning("Could not embed %s: %s", sf.path, exc)
+                    error = f"Embedding failed: {exc}"
+
+            if embedded is None:
                 pending_files.append(
                     FileRecord(
                         file_id=sf.file_id,
@@ -512,13 +561,13 @@ def run_indexer(
                         file_vec=zero_vec,
                         embedding_model=embedder.model_id,
                         status="error",
-                        error=decoded_item.error,
+                        error=error,
                         indexed_at=datetime.now(UTC),
                     )
                 )
                 stats.indexed_errors += 1
             else:
-                f_rec, file_chunks = _embed_item(decoded_item, embedder)
+                f_rec, file_chunks = embedded
                 pending_chunks.extend(file_chunks)
                 pending_files.append(f_rec)
                 _write_peaks_cache(peaks_dir, decoded_item)

@@ -137,6 +137,10 @@ class ProcessEmbedder:
         except (EOFError, OSError) as exc:
             self._broken = True
             raise ModelProcessDied("The model process closed the connection") from exc
+        except Exception as exc:
+            # An answer that cannot be read leaves the next one out of step with its request.
+            self._broken = True
+            raise ModelProcessDied(f"Unreadable answer from the model process: {exc}") from exc
         return msg
 
     def _call(self, op: str, *args: Any) -> Any:
