@@ -296,7 +296,7 @@ test.describe("focus handling around mouse and Tab", () => {
     await app.keyboard.press("Enter");
     await expect(inspector(app)).toBeHidden();
     await app.keyboard.press("Space");
-    expect(await playingIndex(app)).toBe(sel + 1);
+    await expect.poll(() => playingIndex(app)).toBe(sel + 1); // play() resolves asynchronously
   });
 
   test("L10 a row button focused by Tab is activated by Space/Enter, and only that button", async ({

@@ -39,6 +39,8 @@ async function gainValueField(page: Page): Promise<Locator> {
   return moduleCard(page, "Gain").getByRole("textbox", { name: "Gain value" });
 }
 const timeNow = (page: Page) => studioFront(page).locator(".sfx-tp-time span").first();
+/** The audio clock starts when the OS opens its output stream, which takes seconds when a full run loads the machine. */
+const AUDIO_CLOCK_START_MS = 40_000;
 const snapCheckbox = (page: Page) => page.getByRole("checkbox", { name: /Snap markers/ });
 const outputGain = (page: Page) => page.getByLabel("Output gain (dB)", { exact: true });
 
@@ -292,7 +294,7 @@ test.describe("Studio, nothing focused", () => {
     await openPage(app, "loop");
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await expect(timeNow(app)).not.toHaveText("0:00.00");
+    await expect(timeNow(app)).not.toHaveText("0:00.00", { timeout: AUDIO_CLOCK_START_MS });
     await app.keyboard.press("Space"); // pause with the playhead parked mid-file
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     const parked = await timeNow(app).textContent();
