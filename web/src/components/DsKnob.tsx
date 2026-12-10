@@ -144,7 +144,7 @@ export const DsKnob: React.FC<DsKnobProps> = ({
     if (typing !== null) {
       const v = parse
         ? parse(typing)
-        : Number(typing.replace(",", ".").replace(/[^\d.+-eE]/g, ""));
+        : Number(typing.replace(",", ".").replace(/[^\d.+\-eE]/g, ""));
       if (v !== null && Number.isFinite(v) && typing.trim() !== "") {
         set(v);
       }
