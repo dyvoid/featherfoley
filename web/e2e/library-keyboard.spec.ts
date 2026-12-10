@@ -278,7 +278,7 @@ test.describe("focus handling around mouse and Tab", () => {
       // The clicked button was not re-activated by Enter/Space.
       const extra = api.calls
         .slice(callsBefore)
-        .filter((c) => /\/reveal|\/user|\/similar\//.test(c));
+        .filter((c) => /\/reveal|\/commands\/(favorite|tag|note)|\/similar\//.test(c));
       expect(extra, "no repeated button action").toEqual([]);
     });
   }
@@ -517,7 +517,8 @@ test.describe("Library (folders) modal", () => {
     await expect(searchBox(app)).not.toBeFocused();
     expect(await selectedIndex(app)).toBe(0);
     expect(await playingIndex(app)).toBe(-1);
-    expect(api.calls.slice(callsBefore).filter((c) => /\/reveal|\/user/.test(c))).toEqual([]);
+    const sent = api.calls.slice(callsBefore);
+    expect(sent.filter((c) => /\/reveal|\/commands\/(favorite|tag|note)/.test(c))).toEqual([]);
 
     await app.keyboard.press("Escape");
     await expect(foldersModal(app)).toHaveCount(0);
@@ -549,23 +550,23 @@ test.describe("Library (folders) modal", () => {
 
     await remove.click();
     await expect(remove).toHaveText("Confirm remove");
-    expect(api.callsTo("DELETE /api/library/roots")).toEqual([]);
+    expect(api.callsTo("POST /api/commands/roots_remove")).toEqual([]);
 
     // Still armed just before 3 s, disarmed shortly after (without acting).
     await page.clock.runFor(2400);
     await expect(remove).toHaveText("Confirm remove");
     await page.clock.runFor(900);
     await expect(remove).toHaveText("Remove");
-    expect(api.callsTo("DELETE /api/library/roots")).toEqual([]);
+    expect(api.callsTo("POST /api/commands/roots_remove")).toEqual([]);
 
     // After a time-out, the next click only arms again.
     await remove.click();
     await expect(remove).toHaveText("Confirm remove");
-    expect(api.callsTo("DELETE /api/library/roots")).toEqual([]);
+    expect(api.callsTo("POST /api/commands/roots_remove")).toEqual([]);
 
     // The second click acts.
     await remove.click();
-    await expect.poll(() => api.callsTo("DELETE /api/library/roots").length).toBe(1);
+    await expect.poll(() => api.callsTo("POST /api/commands/roots_remove").length).toBe(1);
   });
 
   test("L17 Rebuild all arms on the first click for ~3 s and only a second click acts", async ({
@@ -577,7 +578,7 @@ test.describe("Library (folders) modal", () => {
     await loadWithClock(page);
     await openFolders(page);
     const rebuild = page.getByRole("button", { name: /^(Confirm rebuild|Rebuild all)$/ });
-    const rescans = () => api.callsTo("POST /api/library/rescan").length;
+    const rescans = () => api.callsTo("POST /api/commands/rescan").length;
     const before = rescans();
 
     await rebuild.click();
@@ -600,7 +601,7 @@ test.describe("Library (folders) modal", () => {
     await openFolders(app);
     await expect(pathField(app)).toHaveCount(0);
     await app.getByRole("button", { name: "Add folder…" }).click();
-    await expect.poll(() => api.callsTo("POST /api/library/roots").length).toBe(1);
+    await expect.poll(() => api.callsTo("POST /api/commands/roots_add").length).toBe(1);
     expect(api.callsTo("POST /api/library/pick-folder")).toHaveLength(1);
   });
 
@@ -614,7 +615,7 @@ test.describe("Library (folders) modal", () => {
     await expect(pathField(app)).not.toHaveAttribute("placeholder");
     await app.keyboard.type("D:/SFX/Foley");
     await app.keyboard.press("Enter");
-    await expect.poll(() => api.callsTo("POST /api/library/roots").length).toBe(1);
+    await expect.poll(() => api.callsTo("POST /api/commands/roots_add").length).toBe(1);
     await expect(pathField(app)).toHaveCount(0);
     await expect(foldersModal(app)).toBeVisible();
   });
@@ -626,7 +627,7 @@ test.describe("Library (folders) modal", () => {
     await app.getByRole("button", { name: "Cancel" }).click();
     await expect(pathField(app)).toHaveCount(0);
     await expect(app.getByRole("button", { name: "or enter a path" })).toBeFocused();
-    expect(api.callsTo("POST /api/library/roots")).toEqual([]);
+    expect(api.callsTo("POST /api/commands/roots_add")).toEqual([]);
   });
 
   test.describe("while a scan runs", () => {
@@ -637,7 +638,7 @@ test.describe("Library (folders) modal", () => {
       await expect(remove).toBeDisabled();
       await remove.click({ force: true });
       await expect(remove).toHaveText("Remove"); // never arms
-      expect(api.callsTo("DELETE /api/library/roots")).toEqual([]);
+      expect(api.callsTo("POST /api/commands/roots_remove")).toEqual([]);
     });
   });
 });

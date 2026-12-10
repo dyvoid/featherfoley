@@ -39,7 +39,7 @@ import {
   rescanLibrary,
   revealInExplorer,
   searchSounds,
-  updateUserData,
+  setFavorite,
 } from "./api";
 import { DetailPanel } from "./components/DetailPanel";
 import { useHostAccess } from "./hostAccess";
@@ -1473,9 +1473,7 @@ export const App: React.FC = () => {
   ]);
 
   const handleAddRoot = async (path: string) => {
-    const res = await addLibraryRoot(path);
-    setRoots(res.roots);
-    setIndexing(res.indexing);
+    await addLibraryRoot(path);
     await refreshLibraryState();
   };
 
@@ -1488,64 +1486,70 @@ export const App: React.FC = () => {
 
   const handleRemoveRoot = async (path: string) => {
     try {
-      const res = await removeLibraryRoot(path, true);
+      await removeLibraryRoot(path);
+    } catch (err) {
+      reportLibError("Remove folder failed", err);
+      return;
+    }
+    // The folder is gone; a failed read of the new state is left to the regular refresh.
+    const res = await fetchLibraryState().catch(() => null);
+    if (res) {
       setRoots(res.roots);
       setMissingRoots(res.missing_roots ?? []);
       setStats(res.stats);
       setIndexing(res.indexing);
       prevOkFilesRef.current = res.stats.ok_files;
+    } else {
+      void refreshLibraryState();
+    }
+    const libraryEmpty = res?.stats.ok_files === 0;
 
-      const underRemoved = (p: string) => isInFolder(p, path);
+    const underRemoved = (p: string) => isInFolder(p, path);
 
-      const prunedFolders = filters.folders.filter((fd) => !underRemoved(fd));
-      const nextFilters =
-        prunedFolders.length !== filters.folders.length
-          ? { ...filters, folders: prunedFolders }
-          : filters;
-      if (nextFilters !== filters) {
-        setFilters(nextFilters);
+    const prunedFolders = filters.folders.filter((fd) => !underRemoved(fd));
+    const nextFilters =
+      prunedFolders.length !== filters.folders.length
+        ? { ...filters, folders: prunedFolders }
+        : filters;
+    if (nextFilters !== filters) {
+      setFilters(nextFilters);
+    }
+
+    const playing = resultsRef.current.find((r) => r.file_id === playingFileId);
+    if (libraryEmpty || (playing && underRemoved(playing.path))) {
+      playSeqRef.current += 1;
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
       }
+      setIsPlaying(false);
+      setPlayingFileId(null);
+    }
 
-      const playing = resultsRef.current.find((r) => r.file_id === playingFileId);
-      if (res.stats.ok_files === 0 || (playing && underRemoved(playing.path))) {
-        playSeqRef.current += 1;
-        if (audioRef.current && !audioRef.current.paused) {
-          audioRef.current.pause();
-        }
-        setIsPlaying(false);
-        setPlayingFileId(null);
-      }
+    fetchAvailableFilters().then(setAvailFilters).catch(() => {});
+    fetchFolders().then(setFolderIndex).catch(() => {});
 
-      fetchAvailableFilters().then(setAvailFilters).catch(() => {});
-      fetchFolders().then(setFolderIndex).catch(() => {});
-
-      if (res.stats.ok_files === 0) {
-        searchReqRef.current += 1;
-        searchAbortRef.current?.abort();
-        setResults([]);
-        setTotalResults(0);
-        setIsSimilarityView(false);
-      } else {
-        // Re-run the committed search with removed-root folders pruned.
-        const committed = committedSearchRef.current;
-        const committedFilters = committed
-          ? {
-              ...committed.f,
-              folders: committed.f.folders.filter((fd) => !underRemoved(fd)),
-            }
-          : nextFilters;
-        runSearch(committed?.q, committedFilters, committed?.s);
-      }
-    } catch (err) {
-      reportLibError("Remove folder failed", err);
+    if (libraryEmpty) {
+      searchReqRef.current += 1;
+      searchAbortRef.current?.abort();
+      setResults([]);
+      setTotalResults(0);
+      setIsSimilarityView(false);
+    } else {
+      // Re-run the committed search with removed-root folders pruned.
+      const committed = committedSearchRef.current;
+      const committedFilters = committed
+        ? {
+            ...committed.f,
+            folders: committed.f.folders.filter((fd) => !underRemoved(fd)),
+          }
+        : nextFilters;
+      runSearch(committed?.q, committedFilters, committed?.s);
     }
   };
 
   const handleRescan = async (reindex: boolean) => {
     try {
-      const res = await rescanLibrary(reindex);
-      setRoots(res.roots);
-      setIndexing(res.indexing);
+      await rescanLibrary(reindex);
       void refreshLibraryState();
     } catch (err) {
       reportLibError("Rescan failed", err);
@@ -1737,9 +1741,7 @@ export const App: React.FC = () => {
     }
     favPendingRef.current.add(hit.file_id);
     try {
-      const updated = await updateUserData(hit.file_id, {
-        favorite: !hit.favorite,
-      });
+      const updated = await setFavorite(hit.file_id, !hit.favorite);
       handleUserUpdated(
         hit.file_id,
         updated.favorite,

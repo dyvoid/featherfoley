@@ -15,7 +15,7 @@ from featherfoley.metadata import extract_metadata, parse_wav_chunks
 from featherfoley.riff import add_chunks, read_chunks, walk
 from featherfoley.transcode import EncodeSpec, transcode_file
 
-from tests.conftest import FakeEmbedder, write_sine_wav
+from tests.conftest import FakeEmbedder, set_user_data, write_sine_wav
 
 SR = 48000
 IXML = (
@@ -293,8 +293,7 @@ def test_full_length_save_keeps_the_description_searchable(tmp_path: Path) -> No
 
 def _save_with_user_data(tmp_path: Path, seconds: float, start: str | None) -> dict:
     client, fid = _client(tmp_path)
-    body = {"favorite": True, "user_tags": ["frogs"], "note": "keeper"}
-    assert client.put(f"/api/files/{fid}/user", json=body).status_code == 200
+    set_user_data(client, fid, True, ["frogs"], "keeper")
     up = _upload(tmp_path / "up.wav", seconds)
     params = {"folder": str(tmp_path / "sfx" / "Swamp"), "name": "out", "source_file_id": fid}
     if start is not None:

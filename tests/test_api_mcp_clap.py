@@ -19,7 +19,7 @@ from featherfoley.indexer import run_indexer
 from featherfoley.scan import compute_file_id
 from featherfoley.store import SfxStore
 
-from .conftest import FakeEmbedder, write_sine_wav
+from .conftest import FakeEmbedder, set_user_data, write_sine_wav
 
 
 def test_health_endpoint(tmp_path: Path) -> None:
@@ -72,9 +72,9 @@ def test_fastapi_endpoints_range_and_transcode(tmp_path: Path) -> None:
     client = TestClient(app, client=("127.0.0.1", 50000))
 
     # 1. Stats & Filters
-    r_stats = client.get("/api/stats")
+    r_stats = client.post("/api/commands/stats")
     assert r_stats.status_code == 200
-    assert r_stats.json()["ok_files"] == 2
+    assert r_stats.json()["stats"]["ok_files"] == 2
 
     r_filters = client.get("/api/filters")
     assert r_filters.status_code == 200
@@ -97,12 +97,13 @@ def test_fastapi_endpoints_range_and_transcode(tmp_path: Path) -> None:
     assert r_file.status_code == 200
     assert r_file.json()["filename"] == "laser_zap_01.wav"
 
-    r_user = client.put(
-        f"/api/files/{wav1_id}/user",
-        json={"favorite": True, "user_tags": ["laser", "weapon"], "note": "Punchy"},
+    set_user_data(client, wav1_id, True, ["laser", "weapon"], "Punchy")
+    r_detail = client.get(f"/api/files/{wav1_id}").json()
+    assert (r_detail["favorite"], r_detail["user_tags"], r_detail["note"]) == (
+        True,
+        ["laser", "weapon"],
+        "Punchy",
     )
-    assert r_user.status_code == 200
-    assert r_user.json()["favorite"] is True
 
     # 4. Waveform peaks
     r_peaks = client.get(f"/api/peaks/{wav1_id}")
@@ -172,16 +173,12 @@ def test_fastapi_endpoints_range_and_transcode(tmp_path: Path) -> None:
 
     extra_root = tmp_path / "extra_sfx"
     write_sine_wav(extra_root / "UI" / "button_pop.wav", freq_hz=500.0, duration_s=0.4)
-    r_add = client.post("/api/library/roots", json={"path": str(extra_root)})
+    r_add = client.post("/api/commands/roots_add", json={"path": str(extra_root)})
     assert r_add.status_code == 200
     assert len(r_add.json()["roots"]) == 2
     assert cfg.settings_file.is_file()
 
-    r_rem = client.request(
-        "DELETE",
-        "/api/library/roots",
-        json={"path": str(extra_root), "remove_indexed_files": True},
-    )
+    r_rem = client.post("/api/commands/roots_remove", json={"path": str(extra_root)})
     assert r_rem.status_code == 200
     assert len(r_rem.json()["roots"]) == 1
 
@@ -360,8 +357,7 @@ def test_save_edited_rejects_non_wav_payload(tmp_path: Path) -> None:
 def test_save_edited_overwrite_keeps_target_user_data(tmp_path: Path) -> None:
     client, _wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
     oid = _post_edit(client, wid, tmp_path, name="other").json()["hit"]["file_id"]
-    body = {"favorite": True, "user_tags": ["keep"], "note": "mine"}
-    assert client.put(f"/api/files/{oid}/user", json=body).status_code == 200
+    set_user_data(client, oid, True, ["keep"], "mine")
     hit = _post_edit(client, wid, tmp_path, name="other", overwrite="true").json()["hit"]
     assert hit["file_id"] == oid
     assert hit["favorite"] is True
@@ -385,11 +381,9 @@ def test_save_edited_rejects_riff_header_with_junk_body(tmp_path: Path) -> None:
 
 def test_save_edited_ignores_orphan_target_user_data(tmp_path: Path) -> None:
     client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
-    body = {"favorite": False, "user_tags": ["src"], "note": "srcnote"}
-    assert client.put(f"/api/files/{wid}/user", json=body).status_code == 200
+    set_user_data(client, wid, False, ["src"], "srcnote")
     oid = _post_edit(client, wid, tmp_path, name="other").json()["hit"]["file_id"]
-    stale = {"favorite": True, "user_tags": ["stale"], "note": "stale"}
-    assert client.put(f"/api/files/{oid}/user", json=stale).status_code == 200
+    set_user_data(client, oid, True, ["stale"], "stale")
     (wav.parent / "other.wav").unlink()
     hit = _post_edit(client, wid, tmp_path, name="other").json()["hit"]
     assert hit["note"] == ""
@@ -455,8 +449,7 @@ def test_library_save_without_library_source(tmp_path: Path) -> None:
     r = _post_library_save(client, tmp_path, folder=folder, name="fresh", overwrite="true")
     assert r.json()["hit"]["filename"] == "fresh.wav"
     # A loop gets the "loop" tag but not the source's user data.
-    body = {"favorite": True, "user_tags": ["src"], "note": "n"}
-    assert client.put(f"/api/files/{wid}/user", json=body).status_code == 200
+    set_user_data(client, wid, True, ["src"], "n")
     r = _post_library_save(
         client, tmp_path, folder=folder, name="zl", source_file_id=wid, loop="true"
     )
@@ -589,14 +582,14 @@ def test_removing_a_nested_root_keeps_files_of_the_remaining_root(tmp_path: Path
     )
 
     # The outer root still covers the nested folder: nothing may be dropped.
-    r = client.request("DELETE", "/api/library/roots", json={"path": str(nested)})
+    r = client.post("/api/commands/roots_remove", json={"path": str(nested)})
     assert r.status_code == 200
     assert r.json()["removed_files"] == 0
-    assert r.json()["stats"]["ok_files"] == 2
+    assert client.get("/api/library").json()["stats"]["ok_files"] == 2
 
     # Removing the outer root while the nested one stays keeps only the nested files.
     cfg.save_library_roots([str(lib_root), str(nested)])
-    r = client.request("DELETE", "/api/library/roots", json={"path": str(lib_root)})
+    r = client.post("/api/commands/roots_remove", json={"path": str(lib_root)})
     assert r.json()["removed_files"] == 1
     assert client.get(f"/api/files/{compute_file_id(nested_wav)}").status_code == 200
     assert client.get(f"/api/files/{compute_file_id(outer_wav)}").status_code == 404
@@ -628,24 +621,25 @@ def test_host_only_endpoints_refuse_lan_clients(tmp_path: Path) -> None:
     local, lan = _remote_app_clients(tmp_path)
     extra = tmp_path / "other"
     extra.mkdir()
-    assert lan.post("/api/library/roots", json={"path": str(extra)}).status_code == 403
-    assert (
-        lan.request(
-            "DELETE", "/api/library/roots", json={"path": str(extra), "remove_indexed_files": True}
-        ).status_code
-        == 403
-    )
-    assert lan.post("/api/library/rescan").status_code == 403
+    # Library changes go through the command endpoint, which is host-only as a whole.
+    for name, params in (
+        ("roots_add", {"path": str(extra)}),
+        ("roots_remove", {"path": str(extra)}),
+        ("rescan", {}),
+        ("favorite", {"sounds": ["whatever"]}),
+        ("tag", {"sounds": ["whatever"], "add": ["x"]}),
+        ("note", {"sound": "whatever", "note": "x"}),
+    ):
+        assert lan.post(f"/api/commands/{name}", json=params).status_code == 403
     assert lan.post("/api/library/pick-folder").status_code == 403
     assert lan.post("/api/files/whatever/reveal").status_code == 403
     # Writes to the library (saved audio, favorites, tags, notes) are host-only too.
     wav = {"file": ("x.wav", b"RIFF", "audio/wav")}
     assert lan.post("/api/library/save?folder=x&name=y", files=wav).status_code == 403
     assert lan.post("/api/files/whatever/save-edited", files=wav).status_code == 403
-    assert lan.put("/api/files/whatever/user", json={"favorite": True}).status_code == 403
     # Nothing was changed by the refused calls, and the host machine still can.
     assert len(local.get("/api/library").json()["roots"]) == 1
-    assert local.post("/api/library/roots", json={"path": str(extra)}).status_code == 200
+    assert local.post("/api/commands/roots_add", json={"path": str(extra)}).status_code == 200
 
 
 def test_lan_clients_can_still_search_and_stream(tmp_path: Path) -> None:
@@ -707,7 +701,41 @@ def test_origin_guard_blocks_dns_rebinding(tmp_path: Path) -> None:
     extra.mkdir()
     rebound = {"Origin": "http://evil.example:8765", "Host": "evil.example:8765"}
     # From the host machine (the browser's TCP peer is loopback) and over the LAN.
-    r = local.post("/api/library/roots", json={"path": str(extra)}, headers=rebound)
+    r = local.post("/api/commands/roots_add", json={"path": str(extra)}, headers=rebound)
     assert r.status_code == 403
     assert lan.post("/api/search", json={"query": "x"}, headers=rebound).status_code == 403
+    assert len(local.get("/api/library").json()["roots"]) == 1
+
+
+def test_read_routes_answer_like_the_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sound detail, find-similar and the library panel come from the shared commands."""
+    local, lan = _remote_app_clients(tmp_path)
+    run_indexer(
+        config=local.app.state.config,  # type: ignore[attr-defined]
+        store=local.app.state.store,  # type: ignore[attr-defined]
+        embedder=FakeEmbedder(embedding_dim=16),
+    )
+    fid = compute_file_id(tmp_path / "sfx" / "a.wav")
+    detail = lan.get(f"/api/files/{fid}")
+    assert detail.status_code == 200
+    assert detail.json() == local.post("/api/commands/detail", json={"sound": fid}).json()
+    assert lan.get("/api/files/nope").json()["detail"] == "Sound not found: nope"
+
+    assert lan.get(f"/api/similar/{fid}").status_code == 200
+    # Any audio file on the host's disk works for the CLI, but the route takes library sounds:
+    # a one-segment reference that names a file next to the server's working folder.
+    write_sine_wav(tmp_path / "elsewhere" / "b.wav")
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    r = lan.get("/api/similar/b.wav")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Sound not found: b.wav"
+
+
+def test_root_commands_refuse_blank_and_unknown_paths(tmp_path: Path) -> None:
+    local, _ = _remote_app_clients(tmp_path)
+    assert local.post("/api/commands/roots_add", json={"path": "   "}).status_code == 400
+    r = local.post("/api/commands/roots_remove", json={"path": str(tmp_path / "nowhere")})
+    assert r.status_code == 404
     assert len(local.get("/api/library").json()["roots"]) == 1

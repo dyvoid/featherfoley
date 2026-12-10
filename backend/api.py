@@ -28,7 +28,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from .asyncio_noise import install_connection_lost_filter
-from .commands import COMMANDS, HTTP_STATUS, CommandContext, CommandError, run_command
+from .commands import (
+    COMMANDS,
+    HTTP_STATUS,
+    CommandContext,
+    CommandError,
+    library_roots,
+    run_command,
+    similar_hits,
+)
 from .config import Config, load_config
 from .decode import decode_audio_pcm, probe_audio
 from .embed_common import EmbedderProtocol
@@ -69,25 +77,6 @@ class SearchRequestBody(BaseModel):
     favorites_only: bool = False
     user_tag: str | None = None
     min_loop_score: float | None = None
-
-
-class UserDataUpdateBody(BaseModel):
-    favorite: bool | None = None
-    user_tags: list[str] | None = None
-    note: str | None = None
-
-
-class RootAddBody(BaseModel):
-    path: str
-
-
-class RootRemoveBody(BaseModel):
-    path: str
-    remove_indexed_files: bool = True
-
-
-class RescanBody(BaseModel):
-    reindex: bool = False
 
 
 class BackgroundIndexManager:
@@ -577,87 +566,40 @@ def create_app(
             "model_state": engine.model.state,
         }
 
+    def _ctx() -> CommandContext:
+        return CommandContext(config=cfg, store=st, engine=engine, indexer=index_mgr)
+
+    def _http_error(exc: CommandError) -> HTTPException:
+        """A command failure as the routes report it: the command's status and message."""
+        return HTTPException(status_code=HTTP_STATUS[exc.code], detail=exc.message)
+
     @app.post("/api/commands/{name}")
     def api_run_command(
         name: str, request: Request, params: dict[str, Any] = Body(default_factory=dict)
     ) -> JSONResponse:
-        """Run a shared command with this server's warm engine (ADR 0013): the CLI's fast path."""
+        """Run a shared command with this server's warm engine (ADR 0013). The CLI's fast path,
+        and the web app's way to change the library (roots, rescan, favorites, tags, notes):
+        host only, so LAN clients stay read-only (ADR 0023)."""
         _require_local(request)
         cmd = COMMANDS.get(name)
         if cmd is None or not cmd.server:
             err = CommandError("usage", f"The server does not run '{name}'")
             return JSONResponse(status_code=404, content=err.to_dict())
-        ctx = CommandContext(config=cfg, store=st, engine=engine, indexer=index_mgr)
         try:
-            result = run_command(name, ctx, params)
+            result = run_command(name, _ctx(), params)
         except CommandError as exc:
             return JSONResponse(status_code=HTTP_STATUS[exc.code], content=exc.to_dict())
         return JSONResponse(content=result.model_dump(mode="json"))
 
     @app.get("/api/library")
     def api_get_library(request: Request) -> dict[str, Any]:
-        stats = st.get_library_stats()
-        configured_roots = [normalize_path(r) for r in cfg.library.roots if str(r).strip()]
-        missing_roots = [r for r in configured_roots if not os.path.isdir(to_os_path(r))]
+        roots = library_roots(_ctx())
         return {
-            "roots": configured_roots,
-            "missing_roots": missing_roots,
-            "stats": stats,
-            "indexing": index_mgr.get_status(),
-            "is_local": _is_local_client(request),
-        }
-
-    @app.post("/api/library/roots")
-    def api_add_library_root(body: RootAddBody, request: Request) -> dict[str, Any]:
-        _require_local(request)
-        raw = body.path.strip()
-        if not raw:
-            raise HTTPException(status_code=400, detail="Folder path cannot be empty")
-        norm = normalize_path(raw)
-        if not os.path.isdir(to_os_path(norm)):
-            raise HTTPException(status_code=400, detail=f"Folder does not exist on disk: {norm}")
-
-        current = [normalize_path(r) for r in cfg.library.roots if str(r).strip()]
-        if norm.lower() not in [c.lower() for c in current]:
-            current.append(norm)
-        cfg.save_library_roots(current)
-        index_mgr.trigger_scan(reindex=False)
-
-        return {
-            "roots": cfg.library.roots,
-            "indexing": index_mgr.get_status(),
-        }
-
-    @app.delete("/api/library/roots")
-    def api_remove_library_root(body: RootRemoveBody, request: Request) -> dict[str, Any]:
-        _require_local(request)
-        if not body.path.strip():
-            raise HTTPException(status_code=400, detail="Path must not be empty")
-        norm = normalize_path(body.path.strip())
-        current = [
-            normalize_path(r)
-            for r in cfg.library.roots
-            if str(r).strip() and normalize_path(r).lower() != norm.lower()
-        ]
-        cfg.save_library_roots(current)
-        removed_count = 0
-        if body.remove_indexed_files:
-            removed_count = st.remove_root_files(norm, keep_roots=current)
-        return {
-            "roots": cfg.library.roots,
-            "removed_files": removed_count,
+            "roots": [r.path for r in roots],
+            "missing_roots": [r.path for r in roots if not r.available],
             "stats": st.get_library_stats(),
             "indexing": index_mgr.get_status(),
-        }
-
-    @app.post("/api/library/rescan")
-    def api_rescan_library(request: Request, body: RescanBody | None = None) -> dict[str, Any]:
-        _require_local(request)
-        reindex = body.reindex if body is not None else False
-        index_mgr.trigger_scan(reindex=reindex)
-        return {
-            "roots": cfg.library.roots,
-            "indexing": index_mgr.get_status(),
+            "is_local": _is_local_client(request),
         }
 
     @app.post("/api/library/pick-folder")
@@ -760,11 +702,9 @@ def create_app(
         k: int = Query(30, ge=1, le=500),
     ) -> dict[str, Any]:
         try:
-            hits = engine.find_similar(file_id_or_path=file_id, k=k)
-        except FileNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            hits = similar_hits(_ctx(), file_id, k, library_only=True)
+        except CommandError as exc:
+            raise _http_error(exc) from exc
         return {
             "source_file_id": file_id,
             "count": len(hits),
@@ -817,54 +757,11 @@ def create_app(
 
     @app.get("/api/files/{file_id}")
     def api_get_file(file_id: str) -> dict[str, Any]:
-        f_row = st.get_file_by_id_or_path(file_id)
-        if f_row is None:
-            raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
-        fid = str(f_row["file_id"])
-        u_map = st.get_user_data_map([fid])
-        u_rec = u_map.get(fid, UserDataRecord(file_id=fid))
         try:
-            tags_dict = json.loads(str(f_row.get("tags_json") or "{}"))
-        except Exception:
-            tags_dict = {}
-
-        p = Path(str(f_row["path"]))
-        return {
-            "file_id": fid,
-            "path": str(f_row["path"]),
-            "filename": p.name,
-            "folder": str(p.parent).replace("\\", "/"),
-            "root": str(f_row.get("root") or ""),
-            "size_bytes": int(f_row.get("size_bytes") or 0),
-            "mtime_ns": int(f_row.get("mtime_ns") or 0),
-            "format": str(f_row.get("format") or ""),
-            "duration_s": round(float(f_row.get("duration_s") or 0.0), 3),
-            "sample_rate": int(f_row.get("sample_rate") or 0),
-            "channels": int(f_row.get("channels") or 0),
-            "lufs_integrated": (
-                round(float(f_row["lufs_integrated"]), 2)
-                if f_row.get("lufs_integrated") is not None
-                else None
-            ),
-            "peak_dbfs": (
-                round(float(f_row["peak_dbfs"]), 2)
-                if f_row.get("peak_dbfs") is not None
-                else -120.0
-            ),
-            "loop_score": (
-                round(float(f_row["loop_score"]), 3)
-                if f_row.get("loop_score") is not None
-                else None
-            ),
-            "tags": tags_dict,
-            "search_text": str(f_row.get("search_text") or ""),
-            "embedding_model": str(f_row.get("embedding_model") or ""),
-            "status": str(f_row.get("status") or "ok"),
-            "error": f_row.get("error"),
-            "favorite": u_rec.favorite,
-            "user_tags": u_rec.user_tags,
-            "note": u_rec.note,
-        }
+            result = run_command("detail", _ctx(), {"sound": file_id})
+        except CommandError as exc:
+            raise _http_error(exc) from exc
+        return result.model_dump(mode="json")
 
     @app.get("/api/files/{file_id}/stored-as")
     def api_file_stored_as(file_id: str) -> dict[str, Any]:
@@ -1001,28 +898,6 @@ def create_app(
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
-    @app.put("/api/files/{file_id}/user")
-    def api_update_user_data(
-        file_id: str, body: UserDataUpdateBody, request: Request
-    ) -> dict[str, Any]:
-        _require_local(request)
-        f_row = st.get_file_by_id_or_path(file_id)
-        if f_row is None:
-            raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
-        fid = str(f_row["file_id"])
-        updated = st.set_user_data(
-            file_id=fid,
-            favorite=body.favorite,
-            user_tags=body.user_tags,
-            note=body.note,
-        )
-        return {
-            "file_id": updated.file_id,
-            "favorite": updated.favorite,
-            "user_tags": updated.user_tags,
-            "note": updated.note,
-        }
-
     @app.post("/api/files/{file_id}/reveal")
     def api_reveal_file(file_id: str, request: Request) -> dict[str, Any]:
         _require_local(request)
@@ -1043,8 +918,7 @@ def create_app(
     @app.get("/api/output-formats")
     def api_output_formats() -> dict[str, Any]:
         """What the Save / Download dialog offers; open to LAN clients, which download too."""
-        ctx = CommandContext(config=cfg, store=st, engine=engine, indexer=index_mgr)
-        return run_command("output_formats", ctx, {}).model_dump(mode="json")
+        return run_command("output_formats", _ctx(), {}).model_dump(mode="json")
 
     @app.post("/api/transcode")
     async def api_transcode(
@@ -1404,15 +1278,6 @@ def create_app(
             source=_source_link(f_row, source_start_s, loop),
             markers=marks,
         )
-
-    @app.get("/api/stats")
-    def api_stats() -> dict[str, Any]:
-        stats = st.get_library_stats()
-        stats["configured_model"] = cfg.embedding.model_id
-        stats["configured_precision"] = cfg.embedding.precision
-        stats["configured_roots"] = cfg.library.roots
-        stats["indexing"] = index_mgr.get_status()
-        return stats
 
     @app.get("/api/filters")
     def api_filters() -> dict[str, Any]:

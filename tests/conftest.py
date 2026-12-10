@@ -6,6 +6,7 @@ import hashlib
 import struct
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -157,3 +158,22 @@ def append_bwf_and_ixml_chunks(
     riff_size = len(raw) - 8
     raw[4:8] = struct.pack("<I", riff_size)
     wav_path.write_bytes(bytes(raw))
+
+
+def set_user_data(
+    client: Any, file_id: str, favorite: bool, user_tags: list[str], note: str
+) -> None:
+    """Give a sound exactly this favorite, tags and note, through the commands the web app
+    uses."""
+    calls: list[tuple[str, dict[str, Any]]] = [
+        ("favorite", {"sounds": [file_id], "favorite": favorite}),
+        ("note", {"sound": file_id, "note": note}),
+    ]
+    current = client.get(f"/api/files/{file_id}").json()["user_tags"]
+    if current:
+        calls.append(("tag", {"sounds": [file_id], "remove": current}))
+    if user_tags:
+        calls.append(("tag", {"sounds": [file_id], "add": user_tags}))
+    for name, params in calls:
+        r = client.post(f"/api/commands/{name}", json=params)
+        assert r.status_code == 200, r.text

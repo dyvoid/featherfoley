@@ -15,7 +15,9 @@ import {
 import {
   fetchFileDetail,
   revealInExplorer,
-  updateUserData,
+  addUserTag,
+  removeUserTag,
+  setNote,
 } from "../api";
 import { FileDetail, SearchHit } from "../types";
 import { matchRegion } from "../matchRegion";
@@ -138,8 +140,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
     const fileId = hit.file_id;
     tagBusyRef.current = true;
     try {
-      const nextTags = Array.from(new Set([...hit.user_tags, clean]));
-      const updated = await updateUserData(fileId, { user_tags: nextTags });
+      const updated = await addUserTag(fileId, clean);
       if (currentFileIdRef.current === fileId) {
         setTagInput("");
         setActionError("");
@@ -166,8 +167,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
     const fileId = hit.file_id;
     tagBusyRef.current = true;
     try {
-      const nextTags = hit.user_tags.filter((t) => t !== tagToRemove);
-      const updated = await updateUserData(fileId, { user_tags: nextTags });
+      const updated = await removeUserTag(fileId, tagToRemove);
       if (currentFileIdRef.current === fileId) {
         setActionError("");
       }
@@ -187,13 +187,14 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   };
 
   const handleSaveNote = async () => {
-    if (noteInput === savedNoteRef.current) {
+    // The server trims the note, so surrounding spaces alone are no change.
+    if (noteInput.trim() === savedNoteRef.current) {
       return;
     }
     const fileId = hit.file_id;
     const text = noteInput;
     try {
-      const updated = await updateUserData(fileId, { note: text });
+      const updated = await setNote(fileId, text);
       if (currentFileIdRef.current === fileId) {
         savedNoteRef.current = updated.note || "";
         setActionError("");

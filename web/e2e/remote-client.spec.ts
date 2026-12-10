@@ -50,7 +50,7 @@ test.describe("LAN client", () => {
     await expect(app.getByRole("combobox", { name: "Tag" })).toHaveCount(0);
     await app.keyboard.press("Escape");
     await app.keyboard.press("f");
-    expect(api.callsTo("PUT /api/files/f0/user")).toHaveLength(0);
+    expect(api.callsTo("POST /api/commands/favorite")).toHaveLength(0);
   });
 
   test("L21 the Studio has no Save to Library; Ctrl+S downloads instead", async ({ app, api }) => {

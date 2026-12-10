@@ -516,19 +516,30 @@ class SimilarResult(BaseModel):
     )
 
 
-@command("similar", SimilarParams, SimilarResult, server=True, uses_model=True)
-def similar(ctx: CommandContext, p: SimilarParams) -> SimilarResult:
-    """Find sounds that sound like a reference file."""
+def similar_hits(
+    ctx: CommandContext, reference: str, k: int | None, library_only: bool = False
+) -> list[SearchHit]:
+    """The sounds most like `reference`: a file_id, an indexed path or, unless `library_only`,
+    any audio file on disk. Shared by the `similar` command and the HTTP route, which serves
+    LAN clients and so takes only library sounds."""
     from .decode import DecodeError
 
+    if library_only and ctx.store.get_file_by_id_or_path(reference) is None:
+        raise CommandError("not_found", f"Sound not found: {reference}")
     try:
-        hits = ctx.engine.find_similar(file_id_or_path=p.reference, k=p.k)
+        return ctx.engine.find_similar(file_id_or_path=reference, k=k)
     except FileNotFoundError as exc:
         raise CommandError("not_found", str(exc)) from exc
     except DecodeError as exc:
-        raise CommandError("invalid_argument", f"Not a readable audio file: {p.reference}") from exc
+        raise CommandError("invalid_argument", f"Not a readable audio file: {reference}") from exc
     except ValueError as exc:
         raise CommandError("failed", str(exc)) from exc
+
+
+@command("similar", SimilarParams, SimilarResult, server=True, uses_model=True)
+def similar(ctx: CommandContext, p: SimilarParams) -> SimilarResult:
+    """Find sounds that sound like a reference file."""
+    hits = similar_hits(ctx, p.reference, p.k)
     return SimilarResult(reference=p.reference, count=len(hits), results=_hits(hits, p.detail))
 
 
@@ -1258,7 +1269,7 @@ class StatusParams(BaseModel):
     pass
 
 
-def _roots(ctx: CommandContext) -> list[RootEntry]:
+def library_roots(ctx: CommandContext) -> list[RootEntry]:
     from .scan import normalize_path, to_os_path
 
     out: list[RootEntry] = []
@@ -1298,7 +1309,7 @@ def _index_status(ctx: CommandContext) -> IndexStatus:
 def _status(ctx: CommandContext) -> StatusResult:
     stats = ctx.store.get_library_stats()
     return StatusResult(
-        roots=_roots(ctx),
+        roots=library_roots(ctx),
         indexing=_index_status(ctx),
         files=LibraryCounts.model_validate(stats),
     )
@@ -1355,7 +1366,7 @@ def roots_add(ctx: CommandContext, p: RootAddParams) -> RootsResult:
             "Not indexed yet: no server runs for this library. Run `featherfoley index`."
         )
     return RootsResult(
-        roots=_roots(ctx), changed=changed, indexing=_index_status(ctx), warnings=warnings
+        roots=library_roots(ctx), changed=changed, indexing=_index_status(ctx), warnings=warnings
     )
 
 
@@ -1378,7 +1389,7 @@ def roots_remove(ctx: CommandContext, p: RootRemoveParams) -> RootsResult:
     if not p.keep_files:
         removed = ctx.store.remove_root_files(p.path, keep_roots=keep)
     return RootsResult(
-        roots=_roots(ctx), changed=True, removed_files=removed, indexing=_index_status(ctx)
+        roots=library_roots(ctx), changed=True, removed_files=removed, indexing=_index_status(ctx)
     )
 
 
@@ -1395,7 +1406,7 @@ def rescan(ctx: CommandContext, p: RescanParams) -> StatusResult:
             "Background indexing runs in `featherfoley serve`, and none runs for this library; "
             "run `featherfoley index` instead.",
         )
-    if not _roots(ctx):
+    if not library_roots(ctx):
         raise CommandError("invalid_argument", "No library roots: add one first.")
     ctx.indexer.trigger_scan(reindex=p.reindex)
     return _status(ctx)

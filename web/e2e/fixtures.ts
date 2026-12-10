@@ -192,6 +192,8 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
 export class MockApi {
   readonly calls: string[] = [];
   readonly favorites = new Set<string>();
+  readonly userTags = new Map<string, string[]>();
+  readonly notes = new Map<string, string>();
   private formatsFailed = 0;
   readonly wav: Buffer;
   /** The Studio's effects backend (/api/fx/*). */
@@ -244,6 +246,8 @@ export class MockApi {
   private hit(i: number): SearchHit {
     const h = makeHit(i, this.opts.hit);
     h.favorite = this.favorites.has(h.file_id);
+    h.user_tags = this.userTags.get(h.file_id) ?? h.user_tags;
+    h.note = this.notes.get(h.file_id) ?? h.note;
     return h;
   }
 
@@ -268,10 +272,7 @@ export class MockApi {
     });
     const hostOnly =
       !this.opts.isLocal &&
-      (p === "/api/library/pick-folder" ||
-        p === "/api/library/rescan" ||
-        (p === "/api/library/roots" && m !== "GET") ||
-        p.endsWith("/reveal"));
+      (p === "/api/library/pick-folder" || p.startsWith("/api/commands/") || p.endsWith("/reveal"));
     if (hostOnly) return json({ detail: "Only on the host machine" }, 403);
     if (await this.fx.handle(route, p, url)) return;
 
@@ -306,9 +307,10 @@ export class MockApi {
       return json(library());
     }
     if (p === "/api/library/pick-folder") return json({ path: "D:/Picked" });
-    if (p === "/api/library/roots") return json(library());
-    if (p === "/api/library/rescan") return json(library());
-    if (p === "/api/stats") return json(this.stats());
+    if (p === "/api/commands/roots_add" || p === "/api/commands/roots_remove") {
+      return json({ roots: [], changed: true, removed_files: 0, indexing: {}, warnings: [] });
+    }
+    if (p === "/api/commands/rescan") return json({ roots: [], indexing: {}, files: {} });
     if (p === "/api/folders") {
       return json({ folders: [{ path: "/lib/a", count: this.opts.total }] });
     }
@@ -352,13 +354,38 @@ export class MockApi {
         body: w,
       });
     }
-    const userMatch = /^\/api\/files\/([^/]+)\/user$/.exec(p);
-    if (userMatch) {
-      const id = decodeURIComponent(userMatch[1]);
-      const body = JSON.parse(req.postData() ?? "{}") as { favorite?: boolean };
-      if (body.favorite) this.favorites.add(id);
-      else this.favorites.delete(id);
-      return json({ file_id: id, favorite: !!body.favorite, user_tags: [], note: "" });
+    if (/^\/api\/commands\/(favorite|tag|note)$/.test(p)) {
+      // The user-data commands for one sound, as the web app sends them.
+      const body = JSON.parse(req.postData() ?? "{}") as {
+        sounds?: string[];
+        sound?: string;
+        favorite?: boolean;
+        add?: string[];
+        remove?: string[];
+        note?: string;
+      };
+      const id = body.sound ?? (body.sounds ?? [])[0];
+      if (p.endsWith("/favorite")) {
+        if (body.favorite !== false) this.favorites.add(id);
+        else this.favorites.delete(id);
+      } else if (p.endsWith("/tag")) {
+        const drop = new Set((body.remove ?? []).map((t) => t.toLowerCase()));
+        const tags = (this.userTags.get(id) ?? []).filter((t) => !drop.has(t.toLowerCase()));
+        for (const t of body.add ?? []) {
+          if (!tags.some((x) => x.toLowerCase() === t.toLowerCase())) tags.push(t);
+        }
+        this.userTags.set(id, tags);
+      } else {
+        this.notes.set(id, (body.note ?? "").trim());
+      }
+      const sound = {
+        file_id: id,
+        path: `/lib/a/${id}.wav`,
+        favorite: this.favorites.has(id),
+        user_tags: this.userTags.get(id) ?? [],
+        note: this.notes.get(id) ?? "",
+      };
+      return json({ count: 1, sounds: [sound] });
     }
     if (p.endsWith("/reveal")) {
       return this.opts.failReveal
@@ -411,13 +438,29 @@ export class MockApi {
     const fileMatch = /^\/api\/files\/([^/]+)$/.exec(p);
     if (fileMatch) {
       const id = decodeURIComponent(fileMatch[1]);
+      const h = this.hit(Number(id.slice(1)) || 0);
       const detail: FileDetail = {
-        ...this.hit(Number(id.slice(1)) || 0),
+        file_id: h.file_id,
+        path: h.path,
+        root: h.root,
+        filename: h.filename,
+        format: h.format,
+        duration_s: h.duration_s,
+        sample_rate: h.sample_rate,
+        channels: h.channels,
+        lufs_integrated: h.lufs_integrated,
+        peak_dbfs: h.peak_dbfs,
+        loop_score: h.loop_score,
+        tags: h.tags,
+        search_text: h.search_text,
+        favorite: h.favorite,
+        user_tags: h.user_tags,
+        note: h.note,
         size_bytes: 200_000,
-        mtime_ns: 1,
+        tags_summary: "",
         embedding_model: "laion/larger_clap_general",
         status: "ok",
-        error: null,
+        chunks: [{ chunk_idx: 0, start_s: 0, end_s: h.duration_s }],
       };
       return json(detail);
     }
@@ -670,7 +713,7 @@ export function saveCalls(api: MockApi): string[] {
  * recorded; makes "nothing was sent" assertions deterministic without sleeping.
  */
 export async function flushApi(page: Page): Promise<void> {
-  await page.evaluate(() => fetch("/api/stats").then((r) => r.json()));
+  await page.evaluate(() => fetch("/api/folders").then((r) => r.json()));
 }
 
 /**

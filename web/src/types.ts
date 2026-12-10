@@ -51,12 +51,13 @@ export interface SearchHit extends LibraryFile {
   close_match: boolean | null;
 }
 
-export interface FileDetail extends LibraryFile {
+/** Everything stored about one sound: the `detail` command's result. */
+export interface FileDetail extends Omit<LibraryFile, "folder"> {
   size_bytes: number;
-  mtime_ns: number;
+  tags_summary: string;
   embedding_model: string;
   status: string;
-  error: string | null;
+  chunks: { chunk_idx: number; start_s: number; end_s: number }[];
 }
 
 export interface FilterState {
@@ -120,8 +121,6 @@ export interface LibraryStats {
   roots: string[];
   formats: Record<string, number>;
   favorites_count: number;
-  configured_roots?: string[];
-  indexing?: IndexingProgress;
 }
 
 export interface LibraryStateResponse {

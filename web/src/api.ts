@@ -3,7 +3,6 @@ import {
   FileDetail,
   FilterState,
   FolderEntry,
-  IndexingProgress,
   LibraryStateResponse,
   ModelStatus,
   SearchHit,
@@ -13,11 +12,31 @@ import {
 } from "./types";
 import { OutputMarker, uploadForm } from "./editor/audio/outputFormat";
 
-/** The server's own reason for a failed request (FastAPI's `detail`), else the status text. */
+/** The server's own reason for a failed request (a route's `detail`, or a command's
+ * `error.message`), else the status text. */
 async function failureReason(res: Response): Promise<string> {
   const body = await res.json().catch(() => null);
-  const detail = body && typeof body.detail === "string" ? body.detail : "";
+  const detail =
+    body && typeof body.detail === "string"
+      ? body.detail
+      : body && typeof body.error?.message === "string"
+      ? body.error.message
+      : "";
   return detail || res.statusText || `HTTP ${res.status}`;
+}
+
+/** Run a shared command on the server (host machine only): the same commands, checks and
+ * errors as the CLI and MCP, so library changes behave the same from every client. */
+async function runCommand<T>(name: string, params: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`/api/commands/${name}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    throw new Error(await failureReason(res));
+  }
+  return (await res.json()) as T;
 }
 
 export async function searchSounds(
@@ -124,19 +143,36 @@ export async function fetchPeaks(
   return (data.peaks as number[]) || [];
 }
 
-export async function updateUserData(
-  fileId: string,
-  payload: { favorite?: boolean; user_tags?: string[]; note?: string }
-): Promise<{ file_id: string; favorite: boolean; user_tags: string[]; note: string }> {
-  const res = await fetch(`/api/files/${encodeURIComponent(fileId)}/user`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    throw new Error(await failureReason(res));
-  }
-  return await res.json();
+/** A sound's favorite, tags and note after a change. */
+export interface UserData {
+  file_id: string;
+  favorite: boolean;
+  user_tags: string[];
+  note: string;
+}
+
+async function changeUserData(name: string, params: Record<string, unknown>): Promise<UserData> {
+  const res = await runCommand<{ sounds: UserData[] }>(name, params);
+  return res.sounds[0];
+}
+
+export function setFavorite(fileId: string, favorite: boolean): Promise<UserData> {
+  return changeUserData("favorite", { sounds: [fileId], favorite });
+}
+
+/** Add a user tag; one the sound has in any letter case is not added twice. */
+export function addUserTag(fileId: string, tag: string): Promise<UserData> {
+  return changeUserData("tag", { sounds: [fileId], add: [tag] });
+}
+
+/** Remove a user tag, matched in any letter case. */
+export function removeUserTag(fileId: string, tag: string): Promise<UserData> {
+  return changeUserData("tag", { sounds: [fileId], remove: [tag] });
+}
+
+/** Set the note; empty clears it. */
+export function setNote(fileId: string, note: string): Promise<UserData> {
+  return changeUserData("note", { sound: fileId, note });
 }
 
 export async function revealInExplorer(fileId: string): Promise<void> {
@@ -173,47 +209,19 @@ export async function fetchLibraryState(): Promise<LibraryStateResponse> {
   return (await res.json()) as LibraryStateResponse;
 }
 
-export async function addLibraryRoot(
-  path: string
-): Promise<{ roots: string[]; indexing: IndexingProgress }> {
-  const res = await fetch("/api/library/roots", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
-  });
-  if (!res.ok) {
-    throw new Error(await failureReason(res));
-  }
-  return await res.json();
+/** Add a library folder and start indexing it; the library state is fetched afterwards. */
+export async function addLibraryRoot(path: string): Promise<void> {
+  await runCommand("roots_add", { path });
 }
 
-export async function removeLibraryRoot(
-  path: string,
-  removeIndexedFiles: boolean = true
-): Promise<LibraryStateResponse> {
-  const res = await fetch("/api/library/roots", {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, remove_indexed_files: removeIndexedFiles }),
-  });
-  if (!res.ok) {
-    throw new Error(await failureReason(res));
-  }
-  return await res.json();
+/** Remove a library folder and drop its sounds from the index. */
+export async function removeLibraryRoot(path: string): Promise<void> {
+  await runCommand("roots_remove", { path });
 }
 
-export async function rescanLibrary(
-  reindex: boolean = false
-): Promise<{ roots: string[]; indexing: IndexingProgress }> {
-  const res = await fetch("/api/library/rescan", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ reindex }),
-  });
-  if (!res.ok) {
-    throw new Error(await failureReason(res));
-  }
-  return await res.json();
+/** Start a background index run of every library folder. */
+export async function rescanLibrary(reindex: boolean = false): Promise<void> {
+  await runCommand("rescan", { reindex });
 }
 
 export async function fetchModelStatus(): Promise<ModelStatus> {

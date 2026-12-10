@@ -101,9 +101,9 @@ test.describe("first run: scan failed", () => {
     await expect(details.locator("pre")).toContainText("OSError: boom");
     await expect(searchBox(page)).toHaveCount(0);
 
-    const before = api.callsTo("POST /api/library/rescan").length;
+    const before = api.callsTo("POST /api/commands/rescan").length;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect.poll(() => api.callsTo("POST /api/library/rescan").length).toBe(before + 1);
+    await expect.poll(() => api.callsTo("POST /api/commands/rescan").length).toBe(before + 1);
   });
 });
 
@@ -281,7 +281,7 @@ test.describe("library: scan failed with sounds indexed", () => {
     await expect(banner).toContainText("CUDA error: no kernel image");
     await expect(banner).not.toContainText("stack line");
     await banner.getByRole("button", { name: "Try again" }).click();
-    await expect.poll(() => api.callsTo("POST /api/library/rescan").length).toBe(1);
+    await expect.poll(() => api.callsTo("POST /api/commands/rescan").length).toBe(1);
   });
 });
 
