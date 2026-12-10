@@ -43,6 +43,35 @@ function readTokenColor(varName: string, fallback: string): string {
   return val || fallback;
 }
 
+interface WaveColors {
+  waveColor: string;
+  progressColor: string;
+  cursorColor: string;
+  regionColor: string;
+  matchColor: string;
+  hoverColor: string;
+}
+
+let waveColors: WaveColors | null = null;
+
+/** Token colours, read once per page load and shared by every row. */
+function getWaveColors(): WaveColors {
+  if (!waveColors) {
+    waveColors = {
+      waveColor: readTokenColor("--gray-500", "oklch(52% 0.015 260)"),
+      progressColor: readTokenColor("--primary-400", "oklch(62% 0.14 275)"),
+      cursorColor: readTokenColor("--accent-2-400", "oklch(78% 0.08 190)"),
+      regionColor: readTokenColor(
+        "--accent-3-muted-bg",
+        "oklch(64% 0.17 345 / 0.16)"
+      ),
+      matchColor: readTokenColor("--accent-3-400", "oklch(74% 0.14 345)"),
+      hoverColor: readTokenColor("--gray-200", "oklch(85% 0.009 260)"),
+    };
+  }
+  return waveColors;
+}
+
 function sampleBars(peaks: number[], barCount: number): Float32Array {
   const bars = new Float32Array(barCount);
   const n = peaks.length;
@@ -90,29 +119,8 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const [canvasWidth, setCanvasWidth] = useState<number>(320);
   const isScrubbingRef = useRef<boolean>(false);
-  const colorsRef = useRef<{
-    waveColor: string;
-    progressColor: string;
-    cursorColor: string;
-    regionColor: string;
-    matchColor: string;
-    hoverColor: string;
-  } | null>(null);
-
-  // Token colors are read once on mount instead of per draw frame.
-  useEffect(() => {
-    colorsRef.current = {
-      waveColor: readTokenColor("--gray-500", "oklch(52% 0.015 260)"),
-      progressColor: readTokenColor("--primary-400", "oklch(62% 0.14 275)"),
-      cursorColor: readTokenColor("--accent-2-400", "oklch(78% 0.08 190)"),
-      regionColor: readTokenColor(
-        "--accent-3-muted-bg",
-        "oklch(64% 0.17 345 / 0.16)"
-      ),
-      matchColor: readTokenColor("--accent-3-400", "oklch(74% 0.14 345)"),
-      hoverColor: readTokenColor("--gray-200", "oklch(85% 0.009 260)"),
-    };
-  }, []);
+  // Off screen, the canvas bitmap is released; the peaks stay and it redraws on return.
+  const [onScreen, setOnScreen] = useState(true);
 
   useEffect(() => {
     let listeners = invalidationListeners.get(fileId);
@@ -188,6 +196,24 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
 
   useEffect(() => {
     const el = wrapRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        const last = entries[entries.length - 1];
+        if (last) {
+          setOnScreen(last.isIntersecting);
+        }
+      },
+      { rootMargin: "280px 0px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = wrapRef.current;
     if (!el) {
       return;
     }
@@ -208,6 +234,11 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     if (!canvas) {
       return;
     }
+    if (!onScreen) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return;
+    }
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       return;
@@ -223,14 +254,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     ctx.clearRect(0, 0, width, h);
 
     // Exact same token palette used across row and sidebar waveforms
-    const colors = colorsRef.current || {
-      waveColor: "oklch(52% 0.015 260)",
-      progressColor: "oklch(62% 0.14 275)",
-      cursorColor: "oklch(78% 0.08 190)",
-      regionColor: "oklch(64% 0.17 345 / 0.16)",
-      matchColor: "oklch(74% 0.14 345)",
-      hoverColor: "oklch(85% 0.009 260)",
-    };
+    const colors = getWaveColors();
     const {
       waveColor,
       progressColor,
@@ -333,6 +357,7 @@ export const MiniWaveform: React.FC<MiniWaveformProps> = ({
     hoverRatio,
     canvasWidth,
     height,
+    onScreen,
   ]);
 
   const ratioFromClientX = (
