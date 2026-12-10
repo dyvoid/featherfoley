@@ -5,8 +5,11 @@
 // soft clip curve without oversampling, and Pitch as a pass-through. Bodies are float32 (the
 // page runs on localhost).
 import type { Route } from "@playwright/test";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { DEFAULT_EQ_SPEC, eqStages, type EqSpec } from "../src/editor/audio/eq";
 import { compressorSettings, staticGainDb } from "../src/editor/chain/compressor";
@@ -339,10 +342,23 @@ class SplitBackend {
   private readonly waiting: ((line: string) => void)[] = [];
 
   private start(): ChildProcessWithoutNullStreams {
-    const script = new URL("./split_backend.py", import.meta.url).pathname;
+    const script = fileURLToPath(new URL("./split_backend.py", import.meta.url));
+    const root = fileURLToPath(new URL("../../", import.meta.url));
+    // The backend's own locked dependencies (pyproject.toml, uv.lock), without the ML stack the
+    // planner and the loop bake never import. A new backend dependency is installed by default, so
+    // this can only get slower, never miss a package.
+    const heavy = ["torch", "transformers", "lancedb", "pyarrow"].flatMap((p) => ["--prune", p]);
+    const exported = spawnSync(
+      "uv",
+      ["export", "--quiet", "--color", "never", "--frozen", "--no-dev", "--no-emit-project", "--no-hashes", ...heavy],
+      { cwd: root, encoding: "utf-8" }
+    );
+    if (exported.status !== 0) throw new Error(`uv export failed: ${exported.stderr}`);
+    const reqs = join(mkdtempSync(join(tmpdir(), "ff-e2e-")), "requirements.txt");
+    writeFileSync(reqs, exported.stdout);
     const proc = spawn(
       "uv",
-      ["run", "--quiet", "--no-project", "--with", "numpy", "--with", "scipy", "--with", "pydantic", "python", script],
+      ["run", "--quiet", "--no-project", "--with-requirements", reqs, "python", script],
       { stdio: ["pipe", "pipe", "pipe"] }
     );
     proc.stderr.on("data", (d: Buffer) => process.stderr.write(d));

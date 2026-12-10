@@ -4,8 +4,8 @@ mock's /api/fx/split, /api/fx/split/output and /api/fx/loop.
 The mock renders the chain itself and sends each request as one JSON line: the route, the
 rendered audio (planar float32, base64), its rate and channel count, the request body and the
 query's format. The answer is one line each: the route's JSON, or for a loop its binary body in
-base64. It needs only numpy, scipy and pydantic, so fxMock.ts runs it with
-`uv run --no-project --with ...` and no project install.
+base64. fxMock.ts runs it in an environment exported from uv.lock (so no package list to keep in
+step), leaving out the ML packages it never imports.
 """
 
 from __future__ import annotations

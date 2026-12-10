@@ -32,8 +32,8 @@ CLAP embedding in `fp16` on the GPU ([ADR 0005](adr/0005-pytorch-cuda13-with-cpu
 
 The web build and the e2e suite in `web/` (Playwright against a mocked API, no server needed). The
 mock's `/api/fx/split` runs the real Python planner (`web/e2e/split_backend.py`) through
-`uv run --no-project`, so the Split specs also need `uv` (it fetches numpy, scipy and pydantic into
-its cache on first use).
+`uv export` and `uv run --no-project` (the backend's locked dependencies, minus the ML packages), so the
+Split specs also need `uv` (it fetches those into its cache on first use).
 - Probe: `node --version`, then `npx playwright --version` inside `web/`.
 - If the installed Chromium does not match the pinned `@playwright/test`, set `PW_CHROMIUM_PATH` to a
   Chromium binary (read by `web/playwright.config.ts`). Installing a browser is an install: ask first.
