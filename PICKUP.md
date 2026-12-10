@@ -27,6 +27,8 @@ only); version 1.0.0 in `pyproject.toml` and `web/package.json`.
 
 v1, in this order:
 - Clipper card live preview, like the other cards.
+- Search routes through the command layer ([Roadmap](docs/ROADMAP.md)), the last web routes with
+  their own copy of a command's logic.
 
 After v1:
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
