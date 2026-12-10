@@ -176,7 +176,7 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
             onChange={set("threshold_db")}
           />
           <Row
-            label="Min Pause"
+            label="Min pause"
             tip="A silence must last this long to become a cut. Lines often have short pauses inside (breaths, commas): set this longer than those, shorter than the gaps between lines."
             value={p.spec.min_pause_ms}
             min={L.min_pause_ms.min}
@@ -196,7 +196,7 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
             onChange={set("padding_ms")}
           />
           <Row
-            label="Min Piece"
+            label="Min piece"
             tip="Pieces shorter than this (a cough, a click, a lone breath) are merged into the neighbour across the shorter pause."
             value={p.spec.min_piece_ms}
             min={L.min_piece_ms.min}

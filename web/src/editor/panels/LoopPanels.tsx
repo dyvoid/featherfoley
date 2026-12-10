@@ -103,7 +103,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
           <div className="ds-segmented" role="group" aria-label="Fade curve">
             {(
               [
-                ["equal-power", "Equal Power"],
+                ["equal-power", "Equal power"],
                 ["cosine", "Cosine"],
                 ["linear", "Linear"],
               ] as const
@@ -220,7 +220,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
             title="Scan audio for seamless loop points (F)"
           >
             <Wand2 size={13} />
-            {p.searching ? "Scanning…" : "Find Loops"}
+            {p.searching ? "Scanning…" : "Find loops"}
           </button>
         </div>
       </div>
@@ -229,14 +229,14 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
         <div className="sfx-rack-row">
           <LabelWithTip
             label="Search strategy"
-            tip="How candidates are found. Auto tries both; Best Pairs matches loop start and end independently; Match End pins the loop end to the file end."
+            tip="How candidates are found. Auto tries both; Best pairs matches loop start and end independently; Match end pins the loop end to the file end."
           />
           <div className="ds-segmented" role="group" aria-label="Search strategy">
             {(
               [
                 ["auto", "Auto"],
-                ["pairs", "Best Pairs (S & E)"],
-                ["fixed-end", "Match End (E)"],
+                ["pairs", "Best pairs (S & E)"],
+                ["fixed-end", "Match end (E)"],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -307,7 +307,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
             </div>
           ) : p.candidates.length === 0 ? (
             <div className="sfx-candidate-empty">
-              Click <strong>Find Loops</strong> (or press <kbd className="sfx-kbd">F</kbd>) to
+              Click <strong>Find loops</strong> (or press <kbd className="sfx-kbd">F</kbd>) to
               scan for phase-aligned loop regions.
             </div>
           ) : (

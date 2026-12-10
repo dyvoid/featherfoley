@@ -57,7 +57,7 @@ test.describe("split page", () => {
     await expect(app.getByRole("button", { name: "Download 4 files" })).toBeEnabled();
 
     // A minimum pause longer than every pause leaves one piece.
-    await studioShell(app).getByLabel("Min Pause").fill("1500");
+    await studioShell(app).getByLabel("Min pause").fill("1500");
     await expect(pieces(app)).toHaveCount(1);
 
     await app.keyboard.press("Escape"); // S12: the first Escape blurs the slider
@@ -144,7 +144,7 @@ test.describe("split page", () => {
     await expect(pieces(app)).toHaveCount(4);
     api.fx.splitDelayMs = 150;
     const before = api.fx.splitCalls;
-    const slider = studioShell(app).getByLabel("Min Pause");
+    const slider = studioShell(app).getByLabel("Min pause");
     await slider.focus();
     for (let i = 0; i < 30; i++) {
       await app.keyboard.press("ArrowRight"); // 10 ms a step: 600 -> 900 ms

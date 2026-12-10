@@ -49,10 +49,10 @@ test.describe("Studio, loop search on the backend", () => {
     expect(req?.chain.modules?.map((m) => m.type)).toEqual(["gain"]);
   });
 
-  test("Match End keeps the end marker and sends it", async ({ app, api }) => {
+  test("Match end keeps the end marker and sends it", async ({ app, api }) => {
     await openStudio(app);
     await openPage(app, "loop");
-    await app.getByRole("group", { name: "Search strategy" }).getByRole("button", { name: "Match End (E)" }).click();
+    await app.getByRole("group", { name: "Search strategy" }).getByRole("button", { name: "Match end (E)" }).click();
     await app.keyboard.press("f");
     await expect(app.locator(".sfx-candidate-chip").first()).toBeVisible({ timeout: 15_000 });
     const req = api.fx.loopSearches.at(-1);
@@ -64,7 +64,7 @@ test.describe("Studio, loop search on the backend", () => {
     await openStudio(app);
     await openPage(app, "loop");
     await app.getByLabel("Min loop length (s)").fill("10");
-    await app.getByRole("button", { name: /Find Loops/ }).click();
+    await app.getByRole("button", { name: /Find loops/ }).click();
     // Said where the suggestions would be, not only in the status bar.
     const none = app.locator(".sfx-candidate-none");
     await expect(none).toHaveText("No loops found. The sound is shorter than the minimum loop length.");

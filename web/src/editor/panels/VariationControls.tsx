@@ -117,7 +117,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
 
         <div className="sfx-rack-fields">
           <SliderRow
-            label="Pitch Shift"
+            label="Pitch shift"
             tip="Shifts the overall pitch of each take up or down (evenly spread across your takes so no two sound identical). Great for footsteps, impacts, and weapons."
             value={varSpec.pitch_shift}
             max={100}
@@ -125,7 +125,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
             onChange={set("pitch_shift")}
           />
           <SliderRow
-            label="Pitch Drift"
+            label="Pitch drift"
             tip="Bends pitch and speed dynamically over time along a smooth curve (amber line) without changing the total length of the sound. Ideal for whooshes, creaks, vocals, and textures."
             value={varSpec.drift_amount}
             max={100}
@@ -133,7 +133,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
             onChange={set("drift_amount")}
           />
           <SliderRow
-            label="Volume Swell"
+            label="Volume swell"
             tip="Varies the loudness contour over time (teal line) as well as the overall hit strength of each take."
             value={varSpec.volume_amount}
             max={100}
@@ -141,8 +141,8 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
             onChange={set("volume_amount")}
           />
           <SliderRow
-            label="Curve Complexity"
-            tip="Number of random inflection points along the Pitch Drift and Volume Swell curves (2 = slow gentle bend, 16 = fast wobbly movement)."
+            label="Curve complexity"
+            tip="Number of random inflection points along the Pitch drift and Volume swell curves (2 = slow gentle bend, 16 = fast wobbly movement)."
             value={varSpec.control_points}
             min={2}
             max={16}
@@ -175,7 +175,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
 
         <div className="sfx-rack-fields">
           <SliderRow
-            label="Tone Variation"
+            label="Tone variation"
             tip="Controls how much EQ color (brightness, warmth, and resonant body) varies per take. Harder hits are naturally brighter; set to 0% for zero EQ change."
             value={varSpec.tone_spread}
             max={100}
@@ -183,7 +183,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
             onChange={set("tone_spread")}
           />
           <SliderRow
-            label="Attack Punch"
+            label="Attack punch"
             tip="Subtly varies the crispness and snap of the first 30ms of each take so rapid-fire footsteps or weapon hits never sound robotic ('machine-gun effect')."
             value={varSpec.attack_snap}
             max={100}
@@ -191,7 +191,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
             onChange={set("attack_snap")}
           />
           <SliderRow
-            label="Length Variation"
+            label="Length variation"
             tip="How much shorter or longer each take may be. The pitch does not change. Set to 0% when variations must stay locked to an exact animation length."
             value={varSpec.length_spread_pct}
             max={25}
@@ -201,27 +201,27 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
 
           <div className="sfx-rack-row">
             <LabelWithTip
-              label="Protect Start / End"
-              tip="Fades the internal Pitch Drift and Volume Swell in at the start and out at the end so your initial impact stays untouched and your tail/loop end stays anchored."
+              label="Protect start / end"
+              tip="Fades the internal Pitch drift and Volume swell in at the start and out at the end so your initial impact stays untouched and your tail/loop end stays anchored."
             />
             <div className="sfx-rack-control-inline">
               <DsRange
-                aria-label="Protect Start"
+                aria-label="Protect start"
                 min={0}
                 max={45}
                 step={1}
                 value={varSpec.protect_start_pct}
                 onChange={(e) => set("protect_start_pct")(Number(e.target.value))}
-                title={`Protect Start: ${varSpec.protect_start_pct}%`}
+                title={`Protect start: ${varSpec.protect_start_pct}%`}
               />
               <DsRange
-                aria-label="Protect End"
+                aria-label="Protect end"
                 min={0}
                 max={45}
                 step={1}
                 value={varSpec.protect_end_pct}
                 onChange={(e) => set("protect_end_pct")(Number(e.target.value))}
-                title={`Protect End: ${varSpec.protect_end_pct}%`}
+                title={`Protect end: ${varSpec.protect_end_pct}%`}
               />
               <span className="sfx-val-readout ds-tnum">
                 {varSpec.protect_start_pct}% / {varSpec.protect_end_pct}%
