@@ -73,8 +73,9 @@ test.describe("Live parameter feedback", () => {
     await app.mouse.move(x, y);
     await app.mouse.down();
     await app.mouse.move(x, y - 40, { steps: 20 });
+    // The line follows the pointer on the next frame, which a loaded run delays.
+    await expect.poll(() => clipLevel(app)).toBeLessThan(before);
     const during = await clipLevel(app);
-    expect(during).toBeLessThan(before);
     expect(renders.count()).toBe(0);
     await app.mouse.up();
     await expect.poll(renders.count).toBeGreaterThan(0);
