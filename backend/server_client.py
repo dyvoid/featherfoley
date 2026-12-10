@@ -100,13 +100,23 @@ def probe_server(config: Config, *, check_model: bool = True) -> ServerInfo:
     return ServerInfo(url, state if isinstance(state, str) else None)
 
 
-def call_server(url: str, name: str, params: dict[str, Any]) -> dict[str, Any]:
+#: Request header asking the server to run a command for a caller that may read only the
+#: library (`CommandContext.library_only`). It can only narrow what a command does.
+LIBRARY_ONLY_HEADER = "X-FeatherFoley-Library-Only"
+
+
+def call_server(
+    url: str, name: str, params: dict[str, Any], *, library_only: bool = False
+) -> dict[str, Any]:
     """Run command `name` on the server. A command error comes back as `CommandError`; a
     transport failure (refused, reset, timeout, not our API) as `ServerUnavailable`."""
+    headers = {"Content-Type": "application/json"}
+    if library_only:
+        headers[LIBRARY_ONLY_HEADER] = "1"
     req = urllib.request.Request(
         f"{url}/api/commands/{name}",
         data=json.dumps(params).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:

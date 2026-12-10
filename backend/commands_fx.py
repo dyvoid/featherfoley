@@ -104,12 +104,14 @@ def _chain_file_schema() -> dict[str, Any]:
 # --- Chains and output formats ------------------------------------------------------------------
 
 
-def load_chain(chain: str | dict[str, Any]) -> ChainSpec:
-    """A chain from a JSON file path or an object, validated, with its modules' parameters
-    migrated to the current versions. A chain file has no region (that is per sound) and no
-    stop_after (a Studio view)."""
+def load_chain(chain: str | dict[str, Any], *, files: bool = True) -> ChainSpec:
+    """A chain from a JSON file path or an object, validated. A chain file has no region (that
+    is per sound) and no stop_after (a Studio view). `files=False` refuses a path (a caller that
+    may read only the library)."""
     from .fx.chain import ChainSpec, prepare
 
+    if isinstance(chain, str) and not files:
+        raise CommandError("invalid_argument", "Give the chain as an object, not a file path.")
     if isinstance(chain, str):
         path = Path(chain)
         if not path.is_file():
@@ -402,6 +404,8 @@ def _source_path(ctx: CommandContext, ref: str) -> tuple[str, str | None]:
     from .scan import to_os_path
 
     row = ctx.store.get_file_by_id_or_path(ref)
+    if row is None and ctx.library_only:
+        raise CommandError("not_found", f"Not a sound in the library: {ref}")
     path = os.path.normpath(str(row["path"])) if row is not None else ref
     if not os.path.isfile(to_os_path(path)):
         what = "Not on disk" if row is not None else "Not a file or a sound in the library"
@@ -474,7 +478,7 @@ def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
     """Run an effects chain over one sound and write the result."""
     from .transcode import EXTENSIONS
 
-    chain = load_chain(p.chain)
+    chain = load_chain(p.chain, files=not ctx.library_only)
     source, fid = _source_path(ctx, p.sound)
     target = os.path.abspath(p.output)
     ext = Path(target).suffix.lower().lstrip(".")
@@ -591,7 +595,7 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
     """Run an effects chain over many sounds or folders, one output file each."""
     from .commands import _unique_name
 
-    chain = load_chain(p.chain)
+    chain = load_chain(p.chain, files=not ctx.library_only)
     spec = _encode_spec(p, "wav")
     from .scan import to_os_path
 
@@ -707,7 +711,7 @@ def variations_generate(ctx: CommandContext, p: VariationsParams) -> VariationsR
     from .fx.variations import generate, new_seed, take_name
     from .scan import to_os_path
 
-    chain = load_chain(p.chain) if p.chain is not None else None
+    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
     spec = _encode_spec(p, "wav")
     source, fid = _source_path(ctx, p.sound)
     dest = os.path.abspath(p.destination)
@@ -841,7 +845,7 @@ def _chain_output(
     starts at (None when the chain plays it backwards)."""
     from .fx.chain import clamp_region
 
-    chain = load_chain(chain_ref) if chain_ref is not None else None
+    chain = load_chain(chain_ref, files=not ctx.library_only) if chain_ref is not None else None
     source, fid = _source_path(ctx, sound)
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate
@@ -1291,7 +1295,7 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
     from .fx.store import FxStore
 
     ffmpeg_filter.configure(ctx.config.paths.ffmpeg)
-    chain = load_chain(p.chain)
+    chain = load_chain(p.chain, files=not ctx.library_only)
     ids = [m.id for m in chain.modules]
     if p.module not in ids:
         raise CommandError("invalid_argument", f"The chain has no module {p.module!r}.")

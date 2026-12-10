@@ -130,8 +130,12 @@ class CommandContext:
         log: Callable[[str], None] | None = None,
         engine: SearchEngine | None = None,
         indexer: BackgroundIndexer | None = None,
+        library_only: bool = False,
     ) -> None:
         self.config = config
+        #: The caller may read only the library (a remote MCP client, ADR 0023): a sound must be
+        #: an indexed one, and a chain an object rather than a file on this machine.
+        self.library_only = library_only
         self._store = store
         self.embedder = embedder
         self._log = log
@@ -593,7 +597,7 @@ def similar_hits(
 @command("similar", SimilarParams, SimilarResult, server=True, uses_model=True)
 def similar(ctx: CommandContext, p: SimilarParams) -> SimilarResult:
     """Find sounds that sound like a reference file."""
-    hits = similar_hits(ctx, p.reference, p.k)
+    hits = similar_hits(ctx, p.reference, p.k, library_only=ctx.library_only)
     return SimilarResult(reference=p.reference, count=len(hits), results=_hits(hits, p.detail))
 
 

@@ -44,7 +44,7 @@ def run(
             url, model_state = probe_server(ctx.config, check_model=cmd.uses_model)
             if cmd.uses_model and model_state not in (None, "ready"):
                 ctx.log("The server's search model is not loaded yet; it loads now if needed.")
-            payload = call_server(url, name, params)
+            payload = call_server(url, name, params, library_only=ctx.library_only)
         except ServerUnavailable as exc:
             if server:
                 raise CommandError("backend_unavailable", f"Server required, but {exc}.") from exc
@@ -112,7 +112,7 @@ def run_write(
             "Leave out --in-process, or stop the server.",
         )
     try:
-        payload = call_server(url, cmd.name, params)
+        payload = call_server(url, cmd.name, params, library_only=ctx.library_only)
     except ServerUnavailable as exc:
         raise CommandError(
             "backend_unavailable",

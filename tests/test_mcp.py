@@ -17,7 +17,7 @@ from featherfoley.search_types import MAX_K
 from mcp import Client
 from mcp.types import TextContent, TextResourceContents
 
-from .conftest import FakeEmbedder
+from .conftest import FakeEmbedder, write_sine_wav
 
 # The server tests' library and server fixtures, shared: pytest finds them by name here.
 from .test_cli_server import library, server  # noqa: F401
@@ -206,3 +206,43 @@ async def test_mcp_sees_newly_added_root_when_indexing_fx_output(
         assert res["in_library"] is True
         assert res["indexed"] is not None
         assert res["indexed"]["files"][0]["status"] == "ok"
+
+
+async def _error_code(client: Any, name: str, args: dict[str, Any]) -> str:
+    res = await client.call_tool(name, args)
+    assert res.is_error, res.content
+    return str(json.loads(_text(res.content[0]))["error"]["code"])
+
+
+async def _read_only_reads_only_the_library(library: dict[str, Any], tmp_path: Path) -> None:
+    outside = write_sine_wav(tmp_path / "elsewhere" / "private.wav", freq_hz=440.0)
+    chain_file = tmp_path / "chain.json"
+    chain_file.write_text(json.dumps(NORMALIZE), encoding="utf-8")
+    wind = str(library["wind"])
+    async with Client(_mcp(library, read_only=True)) as client:
+        # A file outside the library is not read, whichever tool is asked.
+        assert await _error_code(client, "similar", {"reference": str(outside)}) == "not_found"
+        for name in ("split_plan", "loop_find"):
+            assert await _error_code(client, name, {"sound": str(outside)}) == "not_found"
+        # Nor is a chain file: chains come as objects.
+        code = await _error_code(
+            client, "fx_trace", {"sound": wind, "chain": str(chain_file), "module": "n"}
+        )
+        assert code == "invalid_argument"
+        # The library itself is read as before.
+        found = await _call(client, "similar", {"reference": wind})
+        assert found["count"] >= 1
+        plan = await _call(client, "split_plan", {"sound": wind})
+        assert plan["pieces"]
+
+
+async def test_read_only_reads_only_the_library_in_process(
+    library: dict[str, Any], tmp_path: Path
+) -> None:
+    await _read_only_reads_only_the_library(library, tmp_path)
+
+
+async def test_read_only_reads_only_the_library_through_the_server(
+    library: dict[str, Any], server: FakeEmbedder, tmp_path: Path
+) -> None:
+    await _read_only_reads_only_the_library(library, tmp_path)

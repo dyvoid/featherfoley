@@ -54,6 +54,7 @@ from .model_host import ModelHost
 from .model_worker import ModelLoadError
 from .scan import compute_file_id, normalize_path, to_os_path
 from .search import SearchEngine
+from .server_client import LIBRARY_ONLY_HEADER
 from .store import FileRecord, ModelMismatchError, SfxStore, UserDataRecord
 from .transcode import EncodeSpec, TranscodeError, parse_spec, stored_as, transcode_file
 
@@ -547,8 +548,10 @@ def create_app(
             "model_state": engine.model.state,
         }
 
-    def _ctx() -> CommandContext:
-        return CommandContext(config=cfg, store=st, engine=engine, indexer=index_mgr)
+    def _ctx(library_only: bool = False) -> CommandContext:
+        return CommandContext(
+            config=cfg, store=st, engine=engine, indexer=index_mgr, library_only=library_only
+        )
 
     def _http_error(exc: CommandError) -> HTTPException:
         """A command failure as the routes report it: the command's status and message."""
@@ -567,7 +570,8 @@ def create_app(
             err = CommandError("usage", f"The server does not run '{name}'")
             return JSONResponse(status_code=404, content=err.to_dict())
         try:
-            result = run_command(name, _ctx(), params)
+            library_only = request.headers.get(LIBRARY_ONLY_HEADER) == "1"
+            result = run_command(name, _ctx(library_only), params)
         except CommandError as exc:
             return JSONResponse(status_code=HTTP_STATUS[exc.code], content=exc.to_dict())
         return JSONResponse(content=result.model_dump(mode="json"))

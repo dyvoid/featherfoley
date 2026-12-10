@@ -165,7 +165,8 @@ def create_mcp_server(
 ) -> MCPServer:
     """The MCP server over `config`'s library. `embedder` replaces the model (tests)."""
     cfg = config or load_config()
-    ctx = CommandContext(config=cfg, embedder=embedder, log=log.info)
+    # Read-only means a remote client: it reads the library, not other files on this machine.
+    ctx = CommandContext(config=cfg, embedder=embedder, log=log.info, library_only=read_only)
     if start_warm and library_server(cfg) is None:
         # No server answers searches for this library, so this process will (ADR 0024).
         ctx.engine.model.start_warm()
