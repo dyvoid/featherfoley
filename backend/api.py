@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -482,7 +483,7 @@ def create_app(
         # The model process ends with the server.
         engine.model.close()
 
-    app = FastAPI(title="FeatherFoley API", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="FeatherFoley API", version=version("featherfoley"), lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
