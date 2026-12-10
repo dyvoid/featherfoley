@@ -5,7 +5,6 @@
 
 | Feature | Status | Description | ADR |
 |---------|--------|-------------|-----|
-| **API: Search routes through the command layer** | Open (v1) | The web API's search routes build their own filters and paging; the `search` command has no paging, sort or folder filter. Give the command those, make the routes thin calls into it, and the CLI and MCP gain paging too | [ADR 0013](adr/0013-cli-first-agent-interface.md) |
 | **Design system: Contribute components back** | Open (first after v1) | Move the reusable controls built here into the dyvoided design system, so every app on the kit gets them: `DsKnob` (rotary knob), the folded-row `Disclosure` used in the Save / Download dialog, and any further generic components built along the way. Each moves with its tokens, keyboard behaviour and a re-vendor note in the app; app-specific text and behaviour stay behind | — |
 | **Library: Multi-select download** | Open (post-v1) | Select several results (Ctrl/Shift+click plus a keyboard equivalent) and download the originals in one go, for remote sessions where Reveal in Explorer does not help | — |
 | **Library: Similarity map** | Open (post-v1) | A 2D map of the library where each sound is a dot placed by acoustic similarity, for browsing and finding gaps; reuses the stored per-file vectors, so the work is a projection (cached, refreshed after indexing), a canvas view and click-to-audition. Dot colour must map to a category (folder, tag) per DESIGN.md. A projection library is a new dependency | [ADR 0003](adr/0003-chunked-clap-audio-embeddings.md) |
