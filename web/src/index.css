@@ -3334,8 +3334,29 @@ button.ds-check:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  /* Full width but short: the waveform sits beside its transport, so the takes and Generate
+     stay on screen at 1024x768. */
   .sfx-var-source {
     grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-5);
+  }
+
+  .sfx-var-source > .sfx-rack-card-head {
+    grid-column: 1 / -1;
+  }
+
+  .sfx-var-source > .sfx-var-source-wave {
+    grid-column: 2;
+    grid-row: 2;
+    height: 88px;
+  }
+
+  .sfx-var-source > .sfx-var-source-transport {
+    grid-column: 1;
+    grid-row: 2;
   }
 }
 
