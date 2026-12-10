@@ -6,9 +6,11 @@ import {
   downloadButton,
   expect,
   moduleCard,
+  moduleRow,
   openStudio,
   renderSettled,
   setKnob,
+  studioPlayButton,
   studioShell,
   test,
 } from "./fixtures";
@@ -38,6 +40,71 @@ test("P11 The Clipper shaves the peak by its amount; a Normalize after it lifts 
   const dlg = app.getByRole("dialog", { name: "Download" });
   await expect(dlg).toContainText("Clipper: peaks 6.0 dB down (hard, 4x oversampled)");
   await expect(dlg).toContainText("Peak normalized to -1.0 dB");
+});
+
+test("P13 the Clipper card: the curve follows the knobs at once, the level and reduction come with the render", async ({
+  app,
+}) => {
+  await openStudio(app);
+  await addModule(app, "Clipper");
+  const card = moduleCard(app, "Clipper");
+  const meter = card.getByRole("meter", { name: "Gain reduction" });
+  const dot = card.locator(".sfx-dyn-curve .sfx-graph-level-dot");
+  // Stopped: the loudest moment, at the peak, and the most taken off anywhere.
+  await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
+  await expect(dot).toBeVisible();
+  await expect(dot).not.toHaveClass(/now/);
+  // Hold every render: the curve and the dot on it must not wait for one, the reduction does.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await app.route("**/api/fx/render**", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const curve = card.locator(".sfx-dyn-curve polyline");
+  const curveBefore = await curve.getAttribute("points");
+  const dotBefore = await dot.getAttribute("cy");
+  const meterBefore = await meter.getAttribute("aria-valuetext");
+  await setKnob(app, "Clipper", "Knee", "0");
+  await setKnob(app, "Clipper", "Peak reduction", "6");
+  await expect(curve).not.toHaveAttribute("points", curveBefore ?? "");
+  await expect(dot).not.toHaveAttribute("cy", dotBefore ?? "");
+  await expect(meter).toHaveAttribute("aria-valuetext", meterBefore ?? "");
+  release();
+  // A hard clip 6 dB under the peak takes 6 dB off it.
+  await expect.poll(async () => Number(await meter.getAttribute("aria-valuenow"))).toBeCloseTo(6, 0);
+
+  // Playing: the playhead's moment, filled.
+  await app.keyboard.press("Space");
+  await expect(studioPlayButton(app)).toHaveClass(/playing/);
+  await expect(dot).toHaveClass(/now/);
+  await expect(meter).toHaveAttribute("aria-valuetext", /dB now$/);
+  await app.keyboard.press("Space");
+  await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
+  await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
+  await expect(dot).not.toHaveClass(/now/);
+
+  await setKnob(app, "Clipper", "Peak reduction", "0");
+  await expect(meter).toHaveAttribute("aria-valuetext", "0.0 dB at most");
+});
+
+test("P13 behind another module and not selected, the Clipper card does not guess its input", async ({
+  app,
+}) => {
+  await openStudio(app);
+  await addModule(app, "Gain");
+  await addModule(app, "Clipper");
+  const card = moduleCard(app, "Clipper");
+  const meter = card.getByRole("meter", { name: "Gain reduction" });
+  await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
+  const box = await card.boundingBox();
+  await moduleRow(app, "Gain").getByRole("button", { name: "Gain", exact: true }).click();
+  await expect(card.getByText("Select this module to measure its input.")).toBeVisible();
+  await expect(meter).toHaveCount(0);
+  await expect(card.locator(".sfx-graph-level-dot")).toHaveCount(0);
+  expect(await card.boundingBox()).toEqual(box);
+  await moduleRow(app, "Clipper").getByRole("button", { name: "Clipper", exact: true }).click();
+  await expect(meter).toHaveAttribute("aria-valuetext", /dB at most$/);
 });
 
 test("P11 Gain and Normalize are separate modules: their order decides the level", async ({

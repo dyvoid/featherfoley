@@ -31,6 +31,8 @@ FIXTURE = Path(__file__).parent / "fixtures" / "live_parity.json"
 
 _LEVELS = [-90.0, -60.0, -40.5, -24.0, -21.0, -18.0, -15.0, -12.0, -6.0, -1.0, 0.0]
 _RATES = [22050, 44100, 48000, 96000]
+#: Input levels relative to the peak reaching the Clipper, where its curve is drawn.
+_CLIP_XS = np.array([0.0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 1.0])
 
 
 def _cut(on: bool, hz: float, slope: int) -> dict[str, Any]:
@@ -165,6 +167,17 @@ def build() -> dict[str, Any]:
             for peak in (0.0, 1e-7, 0.25, 1.0, 1.7)
             for red in (0.0, 0.005, 3.0, 12.0, 20.0)
         ],
+        "clip_curve": [
+            {
+                "reduction_db": red,
+                "knee": knee,
+                "x": [float(x) for x in _CLIP_XS],
+                "y": [float(y) for y in dsp.clip_curve(_CLIP_XS, t, dsp.knee_start(t, knee))],
+            }
+            for red in (0.5, 3.0, 12.0)
+            for knee in (0.0, 0.5, 1.0)
+            for t in [10 ** (-red / 20)]
+        ],
         "eq_response": eq,
         "fades": fades,
     }
@@ -205,6 +218,10 @@ def test_the_fixture_covers_each_side_of_every_branch() -> None:
     assert 0.0 in gains and min(gains) < -10
     assert any(c["threshold"] is None for c in data["clip_threshold"])
     assert any(c["threshold"] is not None for c in data["clip_threshold"])
+    bent = [
+        c for c in data["clip_curve"] if any(y < x for x, y in zip(c["x"], c["y"], strict=True))
+    ]
+    assert bent and any(c["knee"] == 0.0 for c in bent)
     gate = [c["gain_db"] for c in data["gate_static_gain"]]
     assert 0.0 in gate and -40.0 in gate and any(-40.0 < g < 0.0 for g in gate)
     limiter = [c["gain_db"] for c in data["limiter_static_gain"]]

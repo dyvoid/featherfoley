@@ -60,6 +60,7 @@ import {
 } from "./audio/fxClient";
 import { measureSignalStats, SignalStats } from "./audio/levels";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
+import { ClipperCard } from "./chain/cards/ClipperCard";
 import { CompressorCard } from "./chain/cards/CompressorCard";
 import type { DynamicsLive } from "./chain/cards/DynamicsParts";
 import { DeEsserCard } from "./chain/cards/DeEsserCard";
@@ -4101,10 +4102,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** A module card the Studio builds itself, as it owns the sound and the playhead they show. */
   const moduleCardBody = (m: ChainModule): React.ReactNode | null => eqCardBody(m) ?? dynamicsCardBody(m);
 
-  /** A dynamics module's card, with the sound reaching it and the playhead for its live readouts. */
+  /** A dynamics module's card (or the Clipper's, which reads the same trace), with the sound
+   * reaching it and the playhead for its live readouts. */
   const dynamicsCardBody = (m: ChainModule): React.ReactNode | null => {
     const def = moduleDefs?.find((d) => d.type === m.type);
-    if (!isDynamics(m.type) || !def) {
+    if (!(isDynamics(m.type) || m.type === "clipper") || !def) {
       return null;
     }
     const at = doc.modules.findIndex((x) => x.id === m.id);
@@ -4145,6 +4147,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     if (m.type === "limiter") {
       return <LimiterCard {...props} />;
+    }
+    if (m.type === "clipper") {
+      return <ClipperCard {...props} />;
     }
     return m.type === "de_esser" ? <DeEsserCard {...props} /> : <CompressorCard {...props} />;
   };

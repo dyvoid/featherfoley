@@ -73,3 +73,19 @@ export function clipThreshold(
   }
   return inputPeak * 10 ** (-Math.min(maxReductionDb, reductionDb) / 20);
 }
+
+/** Where the Clipper's knee starts (linear, under the threshold `t`): `dsp.knee_start`. Knee 0 is
+ * the threshold itself, 1 is 0.4 of it (about 8 dB under). */
+export function clipKneeStart(t: number, knee: number): number {
+  return t * (1 - 0.6 * Math.max(0, Math.min(1, knee)));
+}
+
+/** The Clipper's curve at an input level `x` >= 0 (linear): straight up to the knee `k`, then
+ * bending into the threshold `t`, never past it; `dsp.clip_curve`. */
+export function clipCurve(x: number, t: number, k: number): number {
+  if (x <= k) {
+    return x;
+  }
+  const span = t - k;
+  return span > 1e-12 ? k + span * Math.tanh((x - k) / span) : t;
+}

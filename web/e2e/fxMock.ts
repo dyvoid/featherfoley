@@ -15,6 +15,7 @@ import { DEFAULT_EQ_SPEC, eqStages, type EqSpec } from "../src/editor/audio/eq";
 import { compressorSettings, staticGainDb } from "../src/editor/chain/compressor";
 import { gateSettings, gateStaticGainDb } from "../src/editor/chain/gate";
 import { limiterSettings, limiterStaticGainDb } from "../src/editor/chain/limiter";
+import { clipCurve, clipKneeStart } from "../src/editor/liveParams";
 import type { ChainModule } from "../src/editor/chain/model";
 
 // The real registry, kept current by tests/test_fx.py (uv run python -m featherfoley.fx.snapshot).
@@ -261,7 +262,8 @@ function renderChain(
  * A stand-in for the backend's measured gain-reduction trace (backend/fx/traces.py, tested in
  * tests/test_fx_traces.py): the module's static curve at each ~1 ms hop's peak level, so the UI
  * tests see a reduction that moves with the knobs. The De-esser's is a flat
- * -max reduction * intensity wherever there is sound.
+ * -max reduction * intensity wherever there is sound. The Clipper's is its curve at each hop's
+ * loudest channel's peak, as the backend measures it (traces.peak_gain_per_hop).
  */
 function mockTrace(
   input: Float32Array[],
@@ -275,7 +277,19 @@ function mockTrace(
   const gainDb = new Float32Array(count);
   const mod = { ...m, enabled: true, params: m.params ?? {} } as unknown as ChainModule;
   const p = m.params ?? {};
+  const clipT = peakOf(input) * Math.pow(10, -Math.min(12, num(p, "reduction_db", 3)) / 20);
+  const clipK = clipKneeStart(clipT, num(p, "knee", 0.5));
   for (let h = 0; h < count; h++) {
+    if (m.type === "clipper") {
+      let peak = 0;
+      for (let i = h * hop; i < Math.min(n, (h + 1) * hop); i++) {
+        for (const ch of input) peak = Math.max(peak, Math.abs(ch[i]));
+      }
+      const clips = num(p, "reduction_db", 3) > 0.01 && peak > 1e-5;
+      levelDb[h] = peak > 1e-9 ? 20 * Math.log10(peak) : -180;
+      gainDb[h] = clips ? Math.min(0, 20 * Math.log10(clipCurve(peak, clipT, clipK) / peak)) : 0;
+      continue;
+    }
     let peak = 0;
     for (let i = h * hop; i < Math.min(n, (h + 1) * hop); i++) {
       let a = 0;
@@ -644,7 +658,7 @@ export class FxMock {
         return true;
       }
       const target = (body.chain.modules ?? []).find((m) => m.id === body.chain.stop_after);
-      if (!target || target.enabled === false || !["compressor", "gate", "de_esser", "limiter"].includes(target.type)) {
+      if (!target || target.enabled === false || !["compressor", "gate", "de_esser", "limiter", "clipper"].includes(target.type)) {
         await json({ detail: "no trace" }, 422);
         return true;
       }

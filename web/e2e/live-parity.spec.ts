@@ -10,7 +10,7 @@ import { deessFrequencyOption, type DeEsserTables } from "../src/editor/chain/de
 import { eqSpecFromParams } from "../src/editor/chain/eqParams";
 import { gateStaticGainDb } from "../src/editor/chain/gate";
 import { limiterStaticGainDb } from "../src/editor/chain/limiter";
-import { clipThreshold } from "../src/editor/liveParams";
+import { clipCurve, clipKneeStart, clipThreshold } from "../src/editor/liveParams";
 
 interface Fixture {
   compressor_static_gain: { level_db: number; threshold_db: number; ratio: number; knee_db: number; gain_db: number }[];
@@ -27,6 +27,7 @@ interface Fixture {
   deesser_tables: DeEsserTables;
   deesser_frequency: { frequency_hz: number; sample_rate: number; option: number; hz: number }[];
   clip_threshold: { peak: number; reduction_db: number; max_reduction_db: number; threshold: number | null }[];
+  clip_curve: { reduction_db: number; knee: number; x: number[]; y: number[] }[];
   eq_response: {
     params: Record<string, unknown>;
     sample_rate: number;
@@ -83,6 +84,14 @@ test("the Clipper's threshold matches the backend", () => {
     } else {
       near(got ?? NaN, c.threshold, 1e-12, JSON.stringify(c));
     }
+  }
+});
+
+test("the Clipper's curve matches the backend", () => {
+  for (const c of fx.clip_curve) {
+    const t = 10 ** (-c.reduction_db / 20);
+    const k = clipKneeStart(t, c.knee);
+    c.x.forEach((x, i) => near(clipCurve(x, t, k), c.y[i], 1e-12, `${JSON.stringify({ ...c, x, y: c.y[i] })}`));
   }
 });
 
