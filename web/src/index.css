@@ -4431,12 +4431,15 @@ button.ds-check:focus-visible {
   gap: var(--space-3);
 }
 
+/* A group inside a module card: the section-title style (ds-panel-title), one step quieter. */
 .sfx-card-section {
   align-self: flex-start;
   color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-weight: 500;
   font-size: var(--font-size-xs);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-wide);
 }
 
 .sfx-card-note {
