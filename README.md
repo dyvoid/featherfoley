@@ -245,7 +245,7 @@ npm run test:e2e
 ### Project structure
 
 ```
-.github/workflows/  GitHub Actions CI (Python lint/type/test, web build and e2e on main & PRs)
+.github/workflows/  GitHub Actions CI (Python lint/type/test, web build and e2e on main, develop & PRs)
 backend/            Python package `featherfoley`
   fx/               Studio effects chain: modules, chain executor, stage cache, /api/fx routes
   cli.py            Typer CLI: index, search, similar, detail, stats, eval, serve
@@ -271,7 +271,7 @@ backend/            Python package `featherfoley`
 web/                React + TypeScript + Vite + dyvoided.2 design system SPA
   src/components/   MiniWaveform, SpectrumMeter, DetailPanel, FolderTree, DsSelect/DsRange
   src/editor/       Studio: StudioView, EditorWaveform, SeamScope, the chain UI (chain/),
-                    the backend client (audio/fxClient), loop / split DSP
+                    the backend client (audio/fxClient)
   e2e/              Playwright tests against a mocked API (the Keyboard Contract)
 tests/              Unit and integration test suite
 docs/               Architecture, ADRs, roadmap, and git workflow

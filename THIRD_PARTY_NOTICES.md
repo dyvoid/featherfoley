@@ -57,6 +57,8 @@ audio-text model (Apache License 2.0), downloaded from Hugging Face on first run
 | [tinytag](https://github.com/tinytag/tinytag) | Reading audio metadata | MIT |
 | [FastAPI](https://fastapi.tiangolo.com), [Uvicorn](https://www.uvicorn.org) | HTTP server | MIT, BSD-3-Clause |
 | [Pydantic](https://docs.pydantic.dev) | Settings and API models | MIT |
+| [PyYAML](https://pyyaml.org) | Reading evaluation query files | MIT |
+| [python-multipart](https://github.com/Kludex/python-multipart) | File uploads to the HTTP server | Apache 2.0 |
 | [Typer](https://typer.tiangolo.com), [Rich](https://github.com/Textualize/rich) | Command line | MIT |
 | [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | MCP server | MIT |
 
