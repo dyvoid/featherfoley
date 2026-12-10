@@ -1426,6 +1426,23 @@ body.sfx-resizing-x {
   max-width: 320px;
 }
 
+/* Loop / Variations / Split header: the "From <file>, as edited" line takes the free width and
+   is set in the body font (it is words; the file name inside it is data, shown as-is). */
+.sfx-sheet-head-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.sfx-sheet-meta {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.sfx-editor-filespecs.sfx-sheet-subtitle {
+  font-family: var(--font-body);
+}
+
 .sfx-editor-filename {
   font-size: var(--font-size-md);
   font-weight: 600;

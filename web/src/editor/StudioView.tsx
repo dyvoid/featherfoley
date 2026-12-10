@@ -3576,7 +3576,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const sheetHeader = (
     <header className="sfx-editor-header">
       <div className="sfx-editor-toolbar">
-        <div className="sfx-editor-toolbar-group">
+        <div className="sfx-editor-toolbar-group sfx-sheet-head-left">
           <button
             type="button"
             onClick={() => goToPage("edit")}
@@ -3589,9 +3589,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
             <kbd className="sfx-kbd">Esc</kbd>
           </button>
           <div className="sfx-divider-v" />
-          <div className="sfx-editor-file-meta">
+          <div className="sfx-editor-file-meta sfx-sheet-meta">
             <span className="sfx-editor-filename">{pageTitle}</span>
-            <span className="sfx-editor-filespecs ds-tnum" title={sheetSubtitle}>
+            <span className="sfx-editor-filespecs sfx-sheet-subtitle ds-tnum" title={sheetSubtitle}>
               {sheetSubtitle}
             </span>
           </div>
