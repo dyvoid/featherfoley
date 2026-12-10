@@ -95,7 +95,7 @@ One neutral family plus four identity hues with assigned meaning; functional hue
 - **Intent Indigo** (`--primary`, oklch(48% 0.17 275)): Everything the *user* decides or activates — primary buttons, selection (rows, tabs, chips, take cards), focus rings, active states, playback progress.
 
 ### Secondary
-- **Signal Teal** (`--accent-2`, oklch(68% 0.10 190)): The live audio itself — waveform bodies (all channels, both in library and studio), spectrum-meter bars, the "is playing" row edge, pressed play button, live playhead cursor.
+- **Signal Teal** (`--accent-2`, oklch(68% 0.10 190)): The live audio itself — the Studio's waveform bodies (all channels), spectrum-meter bars, the "is playing" row edge, pressed play button, live playhead cursor. Waveforms in lists (library rows, the inspector, take cards) are graphite, with the played part in Intent Indigo: a page of teal rows would break the Rarity Rule.
 - **Proposal Magenta** (`--accent-3`, oklch(64% 0.17 345)): What the machine suggests — match regions and match scores in results, loop-candidate ranks/bands, loop-search progress fill, generated-variation context.
 
 ### Tertiary
