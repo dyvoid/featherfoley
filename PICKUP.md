@@ -9,12 +9,11 @@ What to do next and why.
 
 ## Next task
 
-Release v1.0.0: finish the open work below, then the release pass. v1 adds nothing beyond this
-list; every other [Roadmap](docs/ROADMAP.md) row waits until after it.
+Release v1.0.0. v1 is feature complete and adds nothing more; every other
+[Roadmap](docs/ROADMAP.md) row waits until after it.
 
-Once the list is feature complete, the release gates in
-[Git Strategy](docs/git-strategy.md#merging) come first: a UI audit, then a code review and
-tech-debt analysis, each with all its fixes.
+The release gates in [Git Strategy](docs/git-strategy.md#merging) come first: a UI audit, then a
+code review and tech-debt analysis, each with all its fixes. Then the release pass.
 
 Release pass: CI green on all four jobs; the full Python and e2e suites pass on the Windows
 machine; a real-machine run of install, indexing, search with a cold model, every Studio page,
@@ -24,9 +23,6 @@ README, overview, Third-Party Notices and CLI reference are true (Linux is "shou
 only); version 1.0.0 in `pyproject.toml` and `web/package.json`.
 
 ## Open work
-
-v1, in this order:
-- Clipper card live preview, like the other cards.
 
 After v1:
 - Effects chain transfer format: get LAN numbers from `web/scripts/fx-bench.js` to confirm float32
