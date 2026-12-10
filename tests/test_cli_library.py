@@ -13,7 +13,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from featherfoley import cli
-from featherfoley.commands import COMMANDS, CommandContext, CommandError, run_command
+from featherfoley.commands import (
+    COMMANDS,
+    CommandContext,
+    CommandError,
+    parse_params,
+    run_command,
+)
 from featherfoley.config import load_config
 from featherfoley.scan import compute_file_id
 from featherfoley.store import SfxStore, UserDataRecord
@@ -368,3 +374,11 @@ def test_export_to_a_folder_is_all_or_nothing(
     assert res.exit_code == 1
     assert "nothing was kept" in json.loads(res.stdout)["error"]["message"]
     assert list(dest.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["roots_add", "roots_remove"])
+def test_root_commands_refuse_a_blank_path(name: str) -> None:
+    """A blank path would normalize to the working folder and add or match that."""
+    with pytest.raises(CommandError) as exc:
+        parse_params(name, {"path": "   "})
+    assert exc.value.code == "invalid_argument"

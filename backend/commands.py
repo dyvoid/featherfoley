@@ -49,8 +49,10 @@ def _not_blank(v: str) -> str:
     return s
 
 
-#: A sound reference (a file_id or a path) with surrounding whitespace removed; blank is refused.
-SoundRef = Annotated[str, AfterValidator(_not_blank)]
+#: Text with surrounding whitespace removed; blank is refused.
+NonBlank = Annotated[str, AfterValidator(_not_blank)]
+#: A sound reference: a file_id or a path.
+SoundRef = NonBlank
 
 
 # --- Errors -------------------------------------------------------------------------------------
@@ -1319,7 +1321,7 @@ class RootsResult(BaseModel):
 
 
 class RootAddParams(BaseModel):
-    path: str = Field(min_length=1, description="An absolute folder path.")
+    path: NonBlank = Field(min_length=1, description="An absolute folder path.")
     index: bool = Field(
         True,
         description="Index it right away on the running server. Without a server nothing "
@@ -1338,7 +1340,7 @@ def roots_add(ctx: CommandContext, p: RootAddParams) -> RootsResult:
     """Add a folder to the library roots and start indexing it."""
     from .scan import normalize_path, to_os_path
 
-    norm = normalize_path(p.path.strip())
+    norm = normalize_path(p.path)
     if not _is_dir(to_os_path(norm)):
         raise CommandError("not_found", f"Folder not found: {norm}")
     current = [r for r in ctx.config.reload_library_roots() if str(r).strip()]
@@ -1358,7 +1360,7 @@ def roots_add(ctx: CommandContext, p: RootAddParams) -> RootsResult:
 
 
 class RootRemoveParams(BaseModel):
-    path: str = Field(min_length=1, description="A configured library root.")
+    path: NonBlank = Field(min_length=1, description="A configured library root.")
     keep_files: bool = Field(
         False, description="Keep its sounds in the index; by default they are dropped."
     )
@@ -1368,13 +1370,13 @@ class RootRemoveParams(BaseModel):
 def roots_remove(ctx: CommandContext, p: RootRemoveParams) -> RootsResult:
     """Remove a folder from the library roots and drop its sounds from the index."""
     current = [r for r in ctx.config.reload_library_roots() if str(r).strip()]
-    keep = [r for r in current if not _same_root(r, p.path.strip())]
+    keep = [r for r in current if not _same_root(r, p.path)]
     if len(keep) == len(current):
         raise CommandError("not_found", f"Not a library root: {p.path}")
     ctx.config.save_library_roots(keep)
     removed = 0
     if not p.keep_files:
-        removed = ctx.store.remove_root_files(p.path.strip(), keep_roots=keep)
+        removed = ctx.store.remove_root_files(p.path, keep_roots=keep)
     return RootsResult(
         roots=_roots(ctx), changed=True, removed_files=removed, indexing=_index_status(ctx)
     )
