@@ -989,7 +989,6 @@ def create_app(
         """Encode the uploaded WAV to `target`, index it and return its search hit."""
         target_norm = normalize_path(target)
         target_fid = compute_file_id(target_norm)
-        u_map = st.get_user_data_map([fid for fid in (source_fid, target_fid) if fid])
         target_existed = False
         carry_user_data = False
         os_target = to_os_path(target_norm)
@@ -1046,9 +1045,10 @@ def create_app(
                 status_code=500, detail=f"Saved file but indexing failed: {exc}"
             ) from exc
 
-        existing = st.get_user_data_map([f_rec.file_id]).get(
-            f_rec.file_id, UserDataRecord(file_id=f_rec.file_id)
-        )
+        # Read now, not before the upload: a favorite or tag set while the file was received,
+        # encoded and indexed must not be overwritten with the values from before.
+        u_map = st.get_user_data_map([fid for fid in (source_fid, target_fid) if fid])
+        existing = u_map.get(f_rec.file_id, UserDataRecord(file_id=f_rec.file_id))
         # A target that was not there before has no user data of its own: a record left under
         # its id by an earlier file is stale.
         base_u = existing if target_existed else UserDataRecord(file_id=f_rec.file_id)
