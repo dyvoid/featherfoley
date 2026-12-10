@@ -323,6 +323,15 @@ def run_indexer(
     live_roots = [r for r in target_roots if os.path.isdir(to_os_path(r))]
     offline_roots = [r for r in target_roots if r not in live_roots]
 
+    # The manifest is read before the walk: a file saved into the library while the walk runs
+    # (a Studio save, `index_files`) is then either seen by the walk or absent from both, never
+    # in the manifest alone, which would mark it missing.
+    if limit is not None:
+        existing_manifest = store.load_manifest(roots=None)
+    elif live_roots:
+        existing_manifest = store.load_manifest(roots=live_roots)
+    else:
+        existing_manifest = {}  # load_manifest treats an empty roots list as "all"
     walk_errors: list[str] = []
     scanned_files = walk_roots(
         roots=target_roots,
@@ -330,12 +339,6 @@ def run_indexer(
         limit=limit,
         errors=walk_errors,
     )
-    if limit is not None:
-        existing_manifest = store.load_manifest(roots=None)
-    elif live_roots:
-        existing_manifest = store.load_manifest(roots=live_roots)
-    else:
-        existing_manifest = {}  # load_manifest treats an empty roots list as "all"
 
     # A root that exists but looks unreadable or empty (unmounted mount point,
     # dropped network share) is treated as offline too.
