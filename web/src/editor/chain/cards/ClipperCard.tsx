@@ -47,12 +47,7 @@ const ClipCurve: React.FC<{
     >
       <rect className="sfx-graph-frame" x="0.5" y="0.5" width={W - 1} height={W - 1} />
       <line className="sfx-graph-identity" x1="0" y1={W} x2={W} y2="0" />
-      {clips && (
-        <>
-          <line className="sfx-graph-threshold" x1="0" y1={W - t * W} x2={W} y2={W - t * W} />
-          <line className="sfx-graph-knee" x1={k * W} y1={W} x2={k * W} y2={W - k * W} />
-        </>
-      )}
+      {clips && <line className="sfx-graph-knee" x1={k * W} y1={W} x2={k * W} y2={W - k * W} />}
       <polyline className="sfx-graph-curve" points={pts.join(" ")} />
       {level !== null && level > 0 && (
         <circle
