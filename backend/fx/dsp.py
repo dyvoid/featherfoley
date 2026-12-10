@@ -425,7 +425,10 @@ def _active_ranges(x: Audio, k: float) -> list[tuple[int, int]]:
 
 
 def _clip_stretch(src: npt.NDArray[np.float32], a: int, b: int, t: float, k: float) -> Audio:
-    """Oversample `src[a:b]` (with filter context), clip, and return the band-limited result."""
+    """Oversample `src[a:b]` (with filter context), clip, and return the input plus the
+    band-limited change the clip made. Only the change goes through the down-filter, so a
+    sample that no clip reaches comes back exactly as it went in (a silent delta, ADR 0034):
+    filtering the whole stretch would leave the filters' round-trip error in it."""
     h = _fir().astype(np.float64)
     u0 = a - _CONTEXT
     u1 = b + _CONTEXT
@@ -437,10 +440,11 @@ def _clip_stretch(src: npt.NDArray[np.float32], a: int, b: int, t: float, k: flo
         xs[s0 - lo : s1 - lo] = src[s0:s1]
     full = signal.upfirdn(h, xs, up=_OS)
     up = (full[2 * _HALF : 2 * _HALF + n * _OS] * _OS).astype(np.float32)
-    clipped = clip_curve(up.astype(np.float64), t, k).astype(np.float32).astype(np.float64)
-    down = signal.upfirdn(h, clipped, down=_OS)
+    up64 = up.astype(np.float64)
+    change = clip_curve(up64, t, k).astype(np.float32).astype(np.float64) - up64
+    down = signal.upfirdn(h, change, down=_OS)
     first = _CONTEXT + _HALF // _OS
-    return down[first : first + (b - a)].astype(np.float32)
+    return (src[a:b].astype(np.float64) + down[first : first + (b - a)]).astype(np.float32)
 
 
 def clip_peaks(

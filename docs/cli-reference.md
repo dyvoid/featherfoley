@@ -1019,7 +1019,7 @@ Scale so the highest peak lands on a target level.
 |---|---|---|---|---|---|
 | `peak_dbfs` | number | -24.0 to 0.0 | -1.0 | dBFS | Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room for MP3 and Ogg encoding, which can push peaks up a little. |
 
-### `clipper` (version 1, Dynamics): Clipper
+### `clipper` (version 2, Dynamics): Clipper
 
 Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).
 

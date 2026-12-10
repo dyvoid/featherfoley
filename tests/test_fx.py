@@ -125,7 +125,9 @@ def test_matches_client_chain(case: dict[str, Any]) -> None:
     chain = legacy_chain(case["shaper"], case["eq"], inp["frames"], inp["sampleRate"])
     got = _render(source, chain, inp["sampleRate"])
     assert got.shape == expected.shape
-    # About -120 dB; the port lands at -135 dB or better (float32 rounding order).
+    # About -120 dB; the port lands at -135 dB or better (float32 rounding order). The cases
+    # with a 4x oversampled clip were re-recorded from the backend when that clip stopped
+    # filtering the samples it leaves alone (ADR 0034); the rest are still the client's.
     assert float(np.max(np.abs(got - expected))) < 1e-6
 
 

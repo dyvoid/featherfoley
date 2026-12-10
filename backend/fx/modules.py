@@ -358,7 +358,7 @@ MODULES: dict[str, ModuleDef] = {
         ),
         ModuleDef(
             "clipper",
-            1,
+            2,
             "Clipper",
             "Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).",
             ClipperParams,
@@ -367,6 +367,9 @@ MODULES: dict[str, ModuleDef] = {
             delta=True,
             mix=True,
             trace=clipper_trace,
+            # 2: the oversampled clip leaves the samples it does not reach as they were
+            # (ADR 0034); the parameters are unchanged.
+            migrations={1: dict},
         ),
         ModuleDef(
             "fades",

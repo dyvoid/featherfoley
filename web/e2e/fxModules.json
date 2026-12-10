@@ -80,7 +80,7 @@
     },
     {
       "type": "clipper",
-      "version": 1,
+      "version": 2,
       "label": "Clipper",
       "description": "Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).",
       "category": "Dynamics",
