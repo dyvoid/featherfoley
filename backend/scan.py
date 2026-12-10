@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import ntpath
 import os
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,16 @@ def compute_file_id(path: str | Path) -> str:
     return hashlib.sha256(norm.encode("utf-8", errors="surrogatepass")).hexdigest()[:24]
 
 
+def is_storable_path(path: str) -> bool:
+    """False for a path the store cannot hold: one with an unpaired UTF-16 surrogate (legal on
+    NTFS) does not encode as UTF-8."""
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def walk_roots(
     roots: Iterable[str | Path],
     extensions: Iterable[str],
@@ -125,6 +138,11 @@ def walk_roots(
                     continue
 
                 norm_file = normalize_path(full_os_path)
+                if not is_storable_path(norm_file):
+                    # Logged only, not added to `errors`: that would protect the whole
+                    # directory from being marked missing.
+                    logger.warning("Skipping file whose name is not valid Unicode: %r", norm_file)
+                    continue
                 fid = compute_file_id(norm_file)
                 if fid in seen_ids:
                     continue
