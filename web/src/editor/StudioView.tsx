@@ -3714,8 +3714,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 {activePiece && (
                   <span className="sfx-hud-pill">
                     {splitStems[splitActive]}{" "}
-                    <b>{(activePiece.start / sampleRate).toFixed(2)}s</b> ·{" "}
-                    <b>{((activePiece.end - activePiece.start) / sampleRate).toFixed(2)}s</b>
+                    <b>{formatDuration(activePiece.start, sampleRate)}</b> ·{" "}
+                    <b>{((activePiece.end - activePiece.start) / sampleRate).toFixed(2)} s</b>
                   </span>
                 )}
               </div>
@@ -3910,10 +3910,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   onClick={() =>
                     playingSegIdx === splitActive ? stopSegment() : playSegment(splitActive)
                   }
-                  className="ds-btn ds-btn-ghost ds-btn-sm"
+                  className="ds-btn ds-btn-secondary ds-btn-sm"
+                  aria-label={playingSegIdx === splitActive ? "Stop piece" : "Play piece"}
                   title="Play the selected piece only (P)"
                 >
+                  {playingSegIdx === splitActive ? <Square size={13} /> : <Play size={13} />}
                   {playingSegIdx === splitActive ? "Stop piece" : "Play piece"}
+                  <kbd className="sfx-kbd">P</kbd>
                 </button>
               </>
             )}
