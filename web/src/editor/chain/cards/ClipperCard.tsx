@@ -8,7 +8,7 @@
  * peak, ADR 0010), so the level on it is the hop's peak over the loudest one.
  */
 
-import React from "react";
+import React, { useMemo } from "react";
 import { clipCurve, clipKneeStart } from "../../liveParams";
 import { markedReadout, ReductionReadout, useMarkedHop, type DynamicsLive } from "./DynamicsParts";
 import { ParamKnob, ParamSwitch, paramsWithDefaults, schemaOf, type CardProps } from "./params";
@@ -66,7 +66,19 @@ export const ClipperCard: React.FC<CardProps & { live: DynamicsLive | null }> = 
   const trace = p.live?.trace ?? null;
   const { levelDb, gainDb, now } = markedReadout(trace, useMarkedHop(trace, p.live));
   // The trace's loudest hop is the peak the threshold is set from.
-  const peakDb = trace && trace.levelDb.length > 0 ? Math.max(...trace.levelDb) : null;
+  // A plain loop: spreading a trace (one value per ~1 ms) overflows the call stack on long sounds.
+  const peakDb = useMemo(() => {
+    if (!trace || trace.levelDb.length === 0) {
+      return null;
+    }
+    let peak = -Infinity;
+    for (let i = 0; i < trace.levelDb.length; i++) {
+      if (trace.levelDb[i] > peak) {
+        peak = trace.levelDb[i];
+      }
+    }
+    return peak;
+  }, [trace]);
   const level = levelDb !== null && peakDb !== null ? 10 ** (Math.min(0, levelDb - peakDb) / 20) : null;
   const threshold = p.info?.threshold;
   return (
