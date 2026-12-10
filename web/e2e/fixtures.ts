@@ -272,7 +272,11 @@ export class MockApi {
     });
     const hostOnly =
       !this.opts.isLocal &&
-      (p === "/api/library/pick-folder" || p.startsWith("/api/commands/") || p.endsWith("/reveal"));
+      (p === "/api/library/pick-folder" ||
+        p === "/api/library/save" ||
+        p.startsWith("/api/commands/") ||
+        p.endsWith("/reveal") ||
+        p.endsWith("/save-edited"));
     if (hostOnly) return json({ detail: "Only on the host machine" }, 403);
     if (await this.fx.handle(route, p, url)) return;
 
@@ -401,7 +405,20 @@ export class MockApi {
       }
       const name = url.searchParams.get("name") ?? "saved";
       const ext = url.searchParams.get("format") ?? "wav";
-      return json({ hit: makeHit(999, { file_id: "f999", filename: `${name}.${ext}` }) });
+      // The shape of backend/api.py `_store_in_library`: a stored file is not a search match.
+      const hit = makeHit(999, {
+        file_id: "f999",
+        filename: `${name}.${ext}`,
+        best_offset_s: 0,
+        best_end_s: 2,
+        clap_score: null,
+        bm25_score: null,
+        rrf_score: 1,
+        has_match: false,
+        match_level: null,
+        close_match: null,
+      });
+      return json({ saved: true, hit });
     }
     if (p === "/api/output-formats") {
       if (this.formatsFailed < this.opts.formatsFailures) {

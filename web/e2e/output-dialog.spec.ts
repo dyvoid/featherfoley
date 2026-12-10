@@ -341,7 +341,7 @@ test("the value matching the source is one option, preselected and named as the 
 });
 
 test.describe("Download from the library", () => {
-  test("the inspector's Download opens the dialog over the library and downloads the sound", async ({
+  test("L25 the inspector's Download opens the dialog over the library and downloads the sound", async ({
     app,
     api,
   }) => {
@@ -368,7 +368,7 @@ test.describe("Download from the library", () => {
     expect(calls[0]).toContain("format=flac");
   });
 
-  test("Escape closes it and focus goes back to the Download button; Tab stays inside", async ({
+  test("L25 Escape closes it and focus goes back to the Download button; Tab stays inside", async ({
     app,
   }) => {
     const button = inspector(app).getByRole("button", { name: "Download", exact: true });
@@ -385,13 +385,13 @@ test.describe("Download from the library", () => {
     await expect(button).toBeFocused();
   });
 
-  test("library shortcuts are inert while the dialog is open", async ({ app, api }) => {
+  test("L25 library shortcuts are inert while the dialog is open", async ({ app, api }) => {
     await inspector(app).getByRole("button", { name: "Download", exact: true }).click();
     await expect(downloadDialog(app)).toBeVisible();
     await app.keyboard.press("e");
     await app.keyboard.press("f");
     await expect(downloadDialog(app)).toBeVisible();
     await expect(studioShell(app)).toHaveCount(0);
-    expect(api.callsTo("PUT /api/files/")).toHaveLength(0);
+    expect(api.callsTo("POST /api/commands/favorite")).toHaveLength(0);
   });
 });
