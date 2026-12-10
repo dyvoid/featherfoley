@@ -157,7 +157,6 @@ class Config(BaseModel):
             if low not in seen:
                 seen.add(low)
                 cleaned.append(norm)
-        self.library.roots = cleaned
         sf = self.settings_file
         sf.parent.mkdir(parents=True, exist_ok=True)
         with _settings_lock:
@@ -181,6 +180,9 @@ class Config(BaseModel):
                 except Exception:
                     pass
                 raise
+            # Only once the file is written: a failed write must not leave the process
+            # running on roots that were never saved.
+            self.library.roots = cleaned
 
     def reload_library_roots(self) -> list[str]:
         """The library roots, read again from `settings.json` (the one place they are saved) so a
