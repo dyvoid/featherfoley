@@ -32,8 +32,7 @@ After v1:
 ## Open questions
 
 - Owner calls from the v1 review: remove the unused `POST /api/files/{id}/save-edited` route (no
-  web caller); drop the unused `pydantic-settings` dependency; whether the tokenizer should keep
-  digits (needs a reindex).
+  web caller); whether the tokenizer should keep digits (needs a reindex).
 
 - Loop search ([ADR 0030](docs/adr/0030-loop-search-on-the-backend.md)) still gives one-shots
   with a long decaying tail (low-scoring) suggestions.
