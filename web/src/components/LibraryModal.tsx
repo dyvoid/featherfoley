@@ -214,7 +214,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
                       className="ds-spinner"
                       style={{ width: 12, height: 12 }}
                     />
-                    Scanning & embedding in background ({doneCount} /{" "}
+                    Scanning your folders ({doneCount} /{" "}
                     {totalCount || "?"} files)
                   </span>
                   <span className="ds-progress-pct ds-tnum">
