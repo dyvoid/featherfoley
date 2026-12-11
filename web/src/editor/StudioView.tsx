@@ -1717,6 +1717,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const from = onLoopPage ? loopStart : 0;
     cursorRef.current = from;
     cursorVisibleRef.current = true;
+    // From the start means the whole sound again, not the Split piece that was playing.
+    clearPiecePlayback();
     if (tp?.playing) {
       if (loopAudition) {
         tp.playLoop(0);
@@ -1724,7 +1726,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         tp.playFile(from);
       }
     }
-  }, [onLoopPage, loopStart, loopAudition]);
+  }, [onLoopPage, loopStart, loopAudition, clearPiecePlayback]);
 
   const auditionSeam = useCallback(() => {
     if (!processedChannels) {
@@ -1838,6 +1840,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     // A replaced session is held for Undo: it comes back without a dialog in front.
     setSaveDlg(null);
     stopVariationPlayback();
+    // A Split piece stops with the rest, so coming back plays nothing of it (T3, S18).
+    clearPiecePlayback();
     if (playLoopOnBake.current) {
       playLoopOnBake.current = null;
       setIsPlaying(false);
@@ -1854,7 +1858,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       }
       setIsPlaying(false);
     }
-  }, [active, stopVariationPlayback]);
+  }, [active, stopVariationPlayback, clearPiecePlayback]);
 
   // Auto-Loop Search via Web Worker
   const applyCandidate = useCallback(

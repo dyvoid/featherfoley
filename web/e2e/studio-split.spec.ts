@@ -6,12 +6,14 @@ import {
   openDialogRow,
   expect,
   keydownPrevented,
+  libraryTab,
   openFromCreate,
   openPage,
   openStudio,
   saveCalls,
   studioFront,
   studioShell,
+  studioTab,
   test,
 } from "./fixtures";
 
@@ -188,6 +190,25 @@ test.describe("split page", () => {
     await expect(stop).toBeVisible();
     // Piece 2 is 1.5 s of tone plus padding; it stops on its own well before the file ends.
     await expect(app.getByRole("button", { name: "Play piece 2" })).toBeVisible({ timeout: 5000 });
+    await expect(app.getByRole("button", { name: "Play or pause preview" })).not.toHaveClass(
+      /playing/
+    );
+  });
+
+  test("T3 S18 a piece playing when the tab is left is stopped on return; arrows only select", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    await app.keyboard.press("ArrowRight");
+    await app.keyboard.press("p");
+    await expect(app.getByRole("button", { name: "Stop piece 2" })).toBeVisible();
+    await libraryTab(app).click();
+    await studioTab(app).click();
+    await expect(app.getByRole("button", { name: "Play piece 2" })).toBeVisible();
+    await studioShell(app).focus();
+    await app.keyboard.press("ArrowRight");
+    await expect(app.getByRole("button", { name: /^Stop piece/ })).toHaveCount(0);
     await expect(app.getByRole("button", { name: "Play or pause preview" })).not.toHaveClass(
       /playing/
     );
