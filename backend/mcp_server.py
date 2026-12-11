@@ -18,7 +18,6 @@ import logging
 import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from importlib.metadata import version
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -32,6 +31,7 @@ from .config import Config, load_config
 from .dispatch import library_server, wait_for_index, with_indexed_outputs
 from .dispatch import run as dispatch_run
 from .embed_common import EmbedderProtocol
+from .version import package_version
 
 log = logging.getLogger(__name__)
 
@@ -186,7 +186,7 @@ def create_mcp_server(
         title="FeatherFoley",
         description="Search, organize and process a local sound-effects library.",
         instructions=INSTRUCTIONS,
-        version=version("featherfoley"),
+        version=package_version(),
         lifespan=lifespan,
     )
     lock = threading.Lock()

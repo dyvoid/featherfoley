@@ -17,7 +17,6 @@ import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from email.utils import formatdate, parsedate_to_datetime
-from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -59,6 +58,7 @@ from .search import SearchEngine
 from .server_client import LIBRARY_ONLY_HEADER
 from .store import FileRecord, ModelMismatchError, SfxStore, UserDataRecord
 from .transcode import EncodeSpec, TranscodeError, parse_spec, stored_as, transcode_file
+from .version import package_version
 
 logger = logging.getLogger(__name__)
 
@@ -570,7 +570,7 @@ def create_app(
         # The model process ends with the server.
         engine.model.close()
 
-    app = FastAPI(title="FeatherFoley API", version=version("featherfoley"), lifespan=lifespan)
+    app = FastAPI(title="FeatherFoley API", version=package_version(), lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[

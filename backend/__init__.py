@@ -1,8 +1,5 @@
 """FeatherFoley backend package."""
 
-from importlib.metadata import PackageNotFoundError, version
+from .version import package_version
 
-try:
-    __version__ = version("featherfoley")
-except PackageNotFoundError:  # running from a source tree that was never installed
-    __version__ = "0+unknown"
+__version__ = package_version()
