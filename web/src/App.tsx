@@ -695,7 +695,6 @@ export const App: React.FC = () => {
   const resultsRef = useRef<SearchHit[]>([]);
   const lastTimeRef = useRef<number>(-1);
   const filterTimerRef = useRef<number | null>(null);
-  const historyTimerRef = useRef<number | null>(null);
   // In the similarity view the search box is empty; searches triggered from
   // sort/filters/folders keep the query of the results the user came from.
   const baseQuery = isSimilarityView
@@ -1762,10 +1761,6 @@ export const App: React.FC = () => {
     return () => {
       document.body.classList.remove("sfx-resizing-x");
       searchAbortRef.current?.abort();
-      if (historyTimerRef.current !== null) {
-        window.clearTimeout(historyTimerRef.current);
-        historyTimerRef.current = null;
-      }
     };
   }, []);
 
@@ -2177,17 +2172,7 @@ export const App: React.FC = () => {
                       aria-label="Search sounds"
                       value={query}
                       onFocus={() => {
-                        if (historyTimerRef.current !== null) {
-                          window.clearTimeout(historyTimerRef.current);
-                          historyTimerRef.current = null;
-                        }
                         setShowHistory(true);
-                      }}
-                      onBlur={() => {
-                        historyTimerRef.current = window.setTimeout(() => {
-                          historyTimerRef.current = null;
-                          setShowHistory(false);
-                        }, 180);
                       }}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder={isSimilarityView && similarLabel ? "" : "Search sounds"}
@@ -2231,10 +2216,6 @@ export const App: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          if (historyTimerRef.current !== null) {
-                            window.clearTimeout(historyTimerRef.current);
-                            historyTimerRef.current = null;
-                          }
                           setShowHistory((prev) => !prev);
                         }}
                         ref={historyButtonRef}
@@ -2265,10 +2246,6 @@ export const App: React.FC = () => {
                           type="button"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
-                            if (historyTimerRef.current !== null) {
-                              window.clearTimeout(historyTimerRef.current);
-                              historyTimerRef.current = null;
-                            }
                             setQuery(hItem);
                             setShowHistory(false);
                             runSearch(hItem);
