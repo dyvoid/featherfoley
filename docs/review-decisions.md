@@ -36,7 +36,7 @@ Format: what, decision, why. Newest last within each section.
 
 ## Rejected or deferred findings
 
-- **Theoretical races in `save-edited`** (two concurrent saves picking the same free name).
+- **Theoretical races in `/api/library/save`** (two concurrent saves picking the same free name).
   Rejected: single-user local tool; the realistic trigger (double submit) is fixed client-side.
 - **Error messages include temp paths / ffmpeg stderr.** Rejected: local tool, no exposure.
 - **`name=foo.wav.` produces `foo.wav.wav`.** Rejected: cosmetic; the UI strips `.wav`.
