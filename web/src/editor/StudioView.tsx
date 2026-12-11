@@ -3033,7 +3033,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     source.kind === "derived" ||
     editedDoc !== EMPTY_CHAIN ||
     loopTouched ||
-    variations.length > 0;
+    variations.length > 0 ||
+    // Split work done by hand: joins, cuts, pieces left out and names.
+    joinedCuts.size > 0 ||
+    manualCuts.length > 0 ||
+    leftOutAt.size > 0 ||
+    pieceNames.size > 0;
   /** Save to Library only has something to write once the sound differs from its source; the split and loop pages always produce new output. */
   const saveHasEdits = dirty || page === "split" || page === "loop";
   const onStatusRef = useRef(onStatus);

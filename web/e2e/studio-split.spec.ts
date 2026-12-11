@@ -214,6 +214,23 @@ test.describe("split page", () => {
     );
   });
 
+  test("T4 Split work done by hand is unsaved work: replacing the file offers Undo", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    await app.keyboard.press("j");
+    await expect(pieces(app)).toHaveCount(3);
+    await app.keyboard.press("Alt+1");
+    await app.keyboard.press("ArrowDown");
+    await openStudio(app);
+    const toast = app.locator(".sfx-undo-toast");
+    await expect(toast).toContainText("Studio now holds snd1.wav.");
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(studioShell(app)).toHaveAttribute("data-page", "split");
+    await expect(pieces(app)).toHaveCount(3);
+  });
+
   test("P10 Download zips the pieces by default; unticked, each downloads on its own", async ({
     app,
   }) => {
