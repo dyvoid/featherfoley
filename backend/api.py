@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import ipaddress
 import json
+import logging
 import math
 import mimetypes
 import os
@@ -15,6 +16,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from email.utils import formatdate, parsedate_to_datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -57,6 +59,8 @@ from .search import SearchEngine
 from .server_client import LIBRARY_ONLY_HEADER
 from .store import FileRecord, ModelMismatchError, SfxStore, UserDataRecord
 from .transcode import EncodeSpec, TranscodeError, parse_spec, stored_as, transcode_file
+
+logger = logging.getLogger(__name__)
 
 NATIVE_BROWSER_EXTS: set[str] = {".mp3", ".ogg", ".opus", ".m4a", ".aac", ".flac"}
 
@@ -147,8 +151,10 @@ class BackgroundIndexManager:
                 with self._lock:
                     self._latest_stats = final_stats
             except Exception as exc:
+                logger.exception("Background indexing failed")
                 with self._lock:
-                    self._last_error = str(exc)
+                    # Some exceptions (KeyError(), a bare assert) stringify to nothing.
+                    self._last_error = str(exc) or f"{type(exc).__name__}: {exc}"
                     self._state = "error"
                 return
 
@@ -219,6 +225,14 @@ def _ensure_transcoded_wav(
     mtime_ns = int(file_row.get("mtime_ns") or 0)
     cached_path = transcode_dir / f"{fid}_{mtime_ns}.wav"
     if cached_path.is_file() and cached_path.stat().st_size > 44:
+        # mtime is last use, so the prune evicts what was played longest ago. Touched at most
+        # hourly: the mtime is also the file's ETag, which must hold across one playback's
+        # range requests and between plays.
+        try:
+            if time.time() - cached_path.stat().st_mtime > _TRANSCODE_TOUCH_S:
+                os.utime(cached_path)
+        except OSError:
+            pass
         return cached_path
 
     src_os = to_os_path(str(file_row["path"]))
@@ -259,33 +273,85 @@ def _ensure_transcoded_wav(
                 raise
     finally:
         tmp_path.unlink(missing_ok=True)
-    _prune_transcode_cache(transcode_dir)
+    _prune_transcode_cache(transcode_dir, keep=cached_path)
     return cached_path
 
 
-def _prune_transcode_cache(transcode_dir: Path, max_files: int = 256) -> None:
+#: A cache hit refreshes the file's last-use time only once it is this old (seconds).
+_TRANSCODE_TOUCH_S = 3600
+
+#: Byte budget of the transcode cache; the count limit and this one both apply.
+TRANSCODE_CACHE_MAX_BYTES = 2 * 1024**3
+
+
+def _prune_transcode_cache(
+    transcode_dir: Path, max_files: int = 256, keep: Path | None = None
+) -> None:
+    """Evict least-recently-used cache files until the count and byte limits hold.
+
+    `keep` (the file the current request serves) is never deleted. A file another request
+    removed meanwhile is skipped rather than aborting the prune.
+    """
     try:
         now = time.time()
-        wavs: list[Path] = []
+        wavs: list[tuple[float, int, Path]] = []
         for p in transcode_dir.iterdir():
+            try:
+                st = p.stat()
+            except OSError:
+                continue
             if p.suffix == ".tmp" or p.name.endswith(".tmp.wav"):
-                try:
-                    if now - p.stat().st_mtime > 600:
+                if now - st.st_mtime > 600:
+                    try:
                         p.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                    except OSError:
+                        pass
                 continue
             if p.suffix == ".wav":
-                wavs.append(p)
-        if len(wavs) > max_files:
-            wavs.sort(key=lambda p: p.stat().st_mtime)
-            for p in wavs[: len(wavs) - max_files]:
-                try:
-                    p.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                wavs.append((st.st_mtime, st.st_size, p))
     except OSError:
-        pass
+        return
+    wavs.sort(key=lambda t: t[0])
+    total_bytes = sum(size for _, size, _ in wavs)
+    count = len(wavs)
+    for _, size, p in wavs:
+        if count <= max_files and total_bytes <= TRANSCODE_CACHE_MAX_BYTES:
+            break
+        if keep is not None and p == keep:
+            continue
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            continue
+        count -= 1
+        total_bytes -= size
+
+
+def _etag(size: int, mtime_ns: int) -> str:
+    return f'"{size:x}-{mtime_ns:x}"'
+
+
+def _etag_matches(header: str, etag: str) -> bool:
+    for part in header.split(","):
+        tag = part.strip()
+        if tag == "*" or tag.removeprefix("W/") == etag:
+            return True
+    return False
+
+
+def _not_modified(request: Request, etag: str, mtime_s: float) -> bool:
+    """True when the request's validators say the client's copy is current."""
+    inm = request.headers.get("if-none-match")
+    if inm is not None:
+        return _etag_matches(inm, etag)
+    ims = request.headers.get("if-modified-since")
+    if ims:
+        try:
+            since = parsedate_to_datetime(ims).timestamp()
+        except (TypeError, ValueError):
+            return False
+        return int(mtime_s) <= since
+    return False
 
 
 def _iter_file_range(
@@ -311,12 +377,20 @@ def _serve_file_with_range(
     if not os.path.isfile(os_path):
         raise HTTPException(status_code=404, detail="Audio file missing on disk")
 
-    file_size = os.path.getsize(os_path)
+    stat = os.stat(os_path)
+    file_size = stat.st_size
+    etag = _etag(file_size, stat.st_mtime_ns)
     range_header = request.headers.get("range") or request.headers.get("Range")
+    # file_id is a hash of the path, so a file rewritten in place keeps its URL: always
+    # revalidate, and let the validators make that cheap.
     common_headers = {
         "Accept-Ranges": "bytes",
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": "no-cache",
+        "ETag": etag,
+        "Last-Modified": formatdate(stat.st_mtime, usegmt=True),
     }
+    if _not_modified(request, etag, stat.st_mtime):
+        return Response(status_code=304, headers=common_headers)
 
     if not range_header or not range_header.strip().lower().startswith("bytes="):
         headers = {**common_headers, "Content-Length": str(file_size)}
@@ -366,6 +440,18 @@ def _serve_file_with_range(
         media_type=media_type,
         headers=headers,
     )
+
+
+def _peaks_response(
+    request: Request, payload: dict[str, Any], f_row: dict[str, Any], bins: int
+) -> Response:
+    """Peaks with an ETag from the indexed mtime, so a rewritten source revalidates cheaply."""
+    etag = f'"{int(f_row.get("mtime_ns") or 0):x}-{bins}"'
+    headers = {"Cache-Control": "no-cache", "ETag": etag}
+    inm = request.headers.get("if-none-match")
+    if inm is not None and _etag_matches(inm, etag):
+        return Response(status_code=304, headers=headers)
+    return JSONResponse(content=payload, headers=headers)
 
 
 _MAX_UPLOAD_BYTES = 256 * 1024 * 1024
@@ -805,7 +891,9 @@ def create_app(
         )
 
     @app.get("/api/peaks/{file_id}")
-    def api_get_peaks(file_id: str, bins: int = Query(200, ge=32, le=2000)) -> JSONResponse:
+    def api_get_peaks(
+        request: Request, file_id: str, bins: int = Query(200, ge=32, le=2000)
+    ) -> Response:
         f_row = st.get_file_by_id_or_path(file_id)
         if f_row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
@@ -819,10 +907,7 @@ def create_app(
                 payload = json.loads(cache_file.read_text(encoding="utf-8"))
                 cached_mtime = payload.get("mtime_ns")
                 if cached_mtime is None or int(cached_mtime) == int(f_row.get("mtime_ns") or 0):
-                    return JSONResponse(
-                        content=payload,
-                        headers={"Cache-Control": "public, max-age=86400"},
-                    )
+                    return _peaks_response(request, payload, f_row, bins)
             except Exception:
                 pass
 
@@ -858,10 +943,7 @@ def create_app(
             pass
         finally:
             cache_tmp.unlink(missing_ok=True)
-        return JSONResponse(
-            content=payload,
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
+        return _peaks_response(request, payload, f_row, bins)
 
     @app.post("/api/files/{file_id}/reveal")
     def api_reveal_file(file_id: str, request: Request) -> dict[str, Any]:
