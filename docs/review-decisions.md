@@ -119,3 +119,50 @@ Format: what, decision, why. Newest last within each section.
   hit in the save endpoints. Deferred: merging them changes the MCP payload; cross-module.
 - **`docs/git-strategy.md` lists `eslint` for the web checks, but the repo has no ESLint.**
   Deferred to the owner: adding it is a dependency change.
+- **Raw `.aac` files index; their stored sample rate can be wrong.** Accepted: tinytag reads the
+  ADTS header, decoding is right and the duration is corrected on decode; only the displayed rate
+  can differ.
+- **Multipart uploads spool to the temp folder before the size and local-only checks run.**
+  Accepted: LAN clients are trusted ([ADR 0023](adr/0023-lan-clients-are-read-only.md)), and the
+  routes open to them spool the same way, so a check on the local-only routes adds nothing.
+- **An aborted scan leaves its committed batches out of the full-text index.** Rejected: Lance's
+  full-text search returns rows added after the index was built; the abort waits at most 15 s
+  for its decode thread.
+- **`ModelHost.close()` returns while a load is running.** Rejected: the load checks for close
+  when it finishes and closes the new model; an unload racing process exit leaves a child that
+  ends with its socket.
+- **Full-table reads size their limit from a row count.** Rejected: count and read share one
+  fresh handle. The chunk read's fixed cap only binds above the default chunks per file.
+- **Temp file names carry no thread id in the RIFF writer, transcode and peaks writes.**
+  Accepted: a collision needs two threads writing the same file at once, and the peaks write
+  already tolerates it.
+- **Similar search ignores phrase and exclusion filters.** Rejected: its only caller never sets
+  them.
+- **The peaks route caches every `bins` value it is asked for.** Accepted: bounded to a few
+  thousand small files per sound, and only if a client probes; the UI asks for one size.
+- **Zero-crossing snap misses the frame at the window's far edge.** Accepted: one frame.
+- **`join_pieces` divides by a zero sample rate.** Rejected: every caller passes the real rate.
+- **A lowercase `\\?\unc\` path is not recognized as UNC.** Accepted: Windows APIs write it
+  uppercase.
+- **The indexer treats an empty root list as "all roots".** Rejected: no caller passes one.
+- **The model worker's stdin is not closed on a write error.** Rejected: the error path kills
+  the child.
+- **`fx trace` reports the duration before the chain.** Rejected: every module keeps the length.
+- **`fx modules` and `fx formats` import the database layer.** Accepted: start-up time only.
+- **The de-esser's headroom overflows on a peak near 2^127.** Rejected: no real audio.
+- **A sound under four frames with trim-silence and no bounds is refused.** Accepted: consistent
+  with the minimum region.
+- **Loading more results is not aborted when a new search starts.** Accepted: its reply is
+  dropped by the request id; only the bandwidth is spent.
+- **A LAN client still sends restored favorites and tag filters.** Rejected: storage is per
+  origin, and the LAN origin never had those controls.
+- **`DsKnob` takes the log of zero.** Rejected: only the EQ frequency knobs use the log scale,
+  and their minimum is above zero.
+- **The spectrum meter's audio context is never closed.** Accepted: one context per audio
+  element, created after a play gesture and resumed when suspended; not a leak per play.
+- **The waveform's cleanup removes the wrong pointer-cancel listener.** Rejected: it only runs
+  on unmount, when the canvas goes away.
+- **The transport's fade reads the gain after cancelling its ramp.** Rejected: not reproduced;
+  browsers keep the last computed value and the ramp lasts milliseconds.
+- **The output meter's first frame can have a negative time step.** Rejected: about a
+  millisecond, once.
