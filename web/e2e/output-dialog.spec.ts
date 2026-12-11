@@ -5,6 +5,7 @@ import {
   downloadDialog,
   expect,
   inspector,
+  keydownPrevented,
   openDialogRow,
   openFromCreate,
   openStudioEdited,
@@ -393,5 +394,17 @@ test.describe("Download from the library", () => {
     await expect(downloadDialog(app)).toBeVisible();
     await expect(studioShell(app)).toHaveCount(0);
     expect(api.callsTo("POST /api/commands/favorite")).toHaveLength(0);
+  });
+
+  test("L25 D7 Ctrl/Cmd+S is blocked while the dialog is open", async ({ app, api }) => {
+    await inspector(app).getByRole("button", { name: "Download", exact: true }).click();
+    const dlg = downloadDialog(app);
+    await expect(dlg.getByLabel("Filename")).toBeFocused();
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+      expect(await keydownPrevented(app, { key: "s", code: "KeyS", ...mod })).toBe(true);
+    }
+    await app.keyboard.press("Control+s");
+    await expect(dlg).toHaveCount(1);
+    expect(api.callsTo("POST /api/transcode")).toHaveLength(0);
   });
 });

@@ -89,9 +89,14 @@ export const LibraryDownloadDialog: React.FC<LibraryDownloadDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
-  // The dialog owns the keyboard: Escape closes it, Tab stays inside it.
+  // The dialog owns the keyboard: Escape closes it, Tab stays inside it, and Ctrl/Cmd+S
+  // never reaches the browser's Save Page (D7).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         if (!busyRef.current) {
