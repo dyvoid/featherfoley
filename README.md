@@ -20,6 +20,23 @@ find and prepare sounds for you.
 It is free and runs on your own computer. It works offline, needs no account and sends nothing
 anywhere.
 
+<p align="center">
+  <img src="docs/images/studio-demo.gif" alt="Searching for 'water dripping in a cave', opening a result in the Studio and shaping it with an EQ and a limiter while it plays" width="800">
+</p>
+
+<table>
+  <tr>
+    <td><a href="docs/images/library-search.png"><img src="docs/images/library-search.png" alt="Library search with waveforms and the matching part of each sound highlighted"></a><br><sub>Search by description</sub></td>
+    <td><a href="docs/images/studio-eq.png"><img src="docs/images/studio-eq.png" alt="Studio EQ with a live spectrum and draggable bands"></a><br><sub>EQ with a live spectrum</sub></td>
+    <td><a href="docs/images/studio-clipper-limiter.png"><img src="docs/images/studio-clipper-limiter.png" alt="Studio clipper and limiter with the gain reduction drawn on the waveform"></a><br><sub>Clipper and limiter</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/studio-loop.png"><img src="docs/images/studio-loop.png" alt="Loop page with a long crossfade over the loop seam"></a><br><sub>Seamless loops</sub></td>
+    <td><a href="docs/images/studio-variations.png"><img src="docs/images/studio-variations.png" alt="Variations page with six round-robin takes"></a><br><sub>Round-robin variations</sub></td>
+    <td><a href="docs/images/studio-split.png"><img src="docs/images/studio-split.png" alt="Split page cutting a long recording into pieces at its pauses"></a><br><sub>Split at pauses</sub></td>
+  </tr>
+</table>
+
 ## What it does
 
 - **Search by description.** Describe a sound in words. File names, folders and the metadata in
