@@ -8,6 +8,7 @@ import {
   holdKey,
   keydownPrevented,
   makeWav,
+  openPage,
   openStudioEdited,
   saveCalls,
   saveDialog,
@@ -156,6 +157,34 @@ test.describe("slow save", () => {
     await flushApi(app);
     expect(saveCalls(api)).toHaveLength(1);
   });
+});
+
+test("D4 on the Loop page a save waiting for the loop to bake locks the dialog at once", async ({
+  app,
+  api,
+}) => {
+  await openStudioEdited(app);
+  await openPage(app, "loop");
+  // Every bake of the loop is slow from here on, so the save has to wait for one.
+  await app.route("**/api/fx/loop?*", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fallback();
+  });
+  await app.route("**/api/fx/loop", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fallback();
+  });
+  await app.keyboard.press("Control+s");
+  await expect(saveDialog(app)).toBeVisible();
+  await filename(app).focus();
+  await app.keyboard.press("Enter");
+  await app.keyboard.press("Enter");
+  // Escape is refused while it is busy: the save is not left running behind a closed dialog.
+  await app.keyboard.press("Escape");
+  await expect(saveDialog(app)).toBeVisible();
+  await expect(saveDialog(app)).toHaveCount(0, { timeout: 10_000 });
+  await flushApi(app);
+  expect(saveCalls(api)).toHaveLength(1);
 });
 
 test("D5 holding Enter on the Save to Library button opens the dialog without also saving", async ({

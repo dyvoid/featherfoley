@@ -660,8 +660,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** Library folder Save to Library writes into; starts at the source's own folder. */
   const [saveFolder, setSaveFolder] = useState<string>(() => origin?.folder ?? "");
   const [downloading, setDownloading] = useState<boolean>(false);
+  /** A confirm is preparing its output (the Loop page may bake the loop first). */
+  const [preparingOutput, setPreparingOutput] = useState<boolean>(false);
+  const confirmingRef = useRef(false);
   // Any save/download in flight: the dialog locks at once, the spinner waits.
-  const outputBusy = savingToLibrary || savingBatch || downloading;
+  const outputBusy = savingToLibrary || savingBatch || downloading || preparingOutput;
   const showBusySpinner = useBusySpinner(outputBusy);
   const saveDlgRef = useRef<HTMLDivElement | null>(null);
   const saveConfirmRef = useRef<HTMLButtonElement | null>(null);
@@ -2775,13 +2778,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
   }, [pendingDlg, formats, openOutputDialog]);
 
-  const confirmSave = useCallback(async () => {
-    const mode = saveDlg;
-    if (!mode || outputBusy || outputWaiting || !formats) {
+  const confirmOutput = useCallback(async (mode: "save" | "download") => {
+    if (!formats) {
       return;
     }
-    // Pressing Enter in the field: keep focus in the dialog once it locks.
-    saveConfirmRef.current?.focus();
     let ok = false;
     if (multiOutputs && !splitAsOneFile) {
       if (mode === "save") {
@@ -2812,9 +2812,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, [
     formats,
     outputSpec,
-    saveDlg,
-    outputBusy,
-    outputWaiting,
     multiOutputs,
     splitAsOneFile,
     zipMulti,
@@ -2827,6 +2824,25 @@ export const StudioView: React.FC<StudioViewProps> = ({
     saveOutputToLibrary,
     downloadOutput,
   ]);
+
+  const confirmSave = useCallback(async () => {
+    const mode = saveDlg;
+    if (!mode || outputBusy || outputWaiting || !formats || confirmingRef.current) {
+      return;
+    }
+    // Pressing Enter in the field: keep focus in the dialog once it locks.
+    saveConfirmRef.current?.focus();
+    // Locked from the first moment: preparing the output can take a while (a loop not yet
+    // baked), and a second Enter or an Escape must not act meanwhile (D4).
+    confirmingRef.current = true;
+    setPreparingOutput(true);
+    try {
+      await confirmOutput(mode);
+    } finally {
+      confirmingRef.current = false;
+      setPreparingOutput(false);
+    }
+  }, [saveDlg, outputBusy, outputWaiting, formats, confirmOutput]);
 
   // ----- Variations -----
   const playVariationOnce = useCallback(
