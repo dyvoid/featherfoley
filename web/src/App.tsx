@@ -786,10 +786,6 @@ export const App: React.FC = () => {
         const limit = preserveView
           ? Math.min(Math.max(PAGE_SIZE, resultsRef.current.length), MAX_REFRESH_ROWS)
           : PAGE_SIZE;
-        // The sound selected when the refresh was asked for: newly indexed files can move it.
-        const selectedId = preserveView
-          ? resultsRef.current[selectedIndexRef.current]?.file_id
-          : undefined;
         const page = await searchSounds(
           q,
           effectiveMode,
@@ -802,6 +798,11 @@ export const App: React.FC = () => {
         if (reqId !== searchReqRef.current) {
           return;
         }
+        // The sound selected now, not when the refresh was asked for (the user may have moved
+        // on meanwhile): newly indexed files can move it, so it is found again by id.
+        const selectedId = preserveView
+          ? resultsRef.current[selectedIndexRef.current]?.file_id
+          : undefined;
         setResults(page.results);
         setSearchFailed(false);
         setTotalResults(page.total);
