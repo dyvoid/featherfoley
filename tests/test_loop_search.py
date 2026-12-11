@@ -154,3 +154,10 @@ def test_silence_and_nan_audio_return_no_loop_candidates() -> None:
     res_nan = find_loop_candidates(nans, SR, min_length=SR)
     assert res_nan.candidates == []
     assert res_nan.reason is not None
+
+
+def test_a_sound_of_four_analysis_frames_is_searched_without_error() -> None:
+    # 2400 samples at 48 kHz with 20 ms windows: fewer frames than the smoothing kernel.
+    audio = _texture(0.05, seed=3)[None, :2400]
+    result = find_loop_candidates(audio, 48_000, min_length=2, window_ms=20.0)
+    assert result is not None

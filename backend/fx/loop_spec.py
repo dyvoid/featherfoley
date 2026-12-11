@@ -21,6 +21,7 @@ class LoopSpec(BaseModel):
     fade_ms: float = Field(
         default=350,
         ge=0,
+        le=600_000,
         description="Crossfade length (ms) across the loop's seam; at most the loop.",
     )
     curve: Literal["equal-power", "cosine", "linear"] = Field(

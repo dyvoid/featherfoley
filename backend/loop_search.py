@@ -179,8 +179,10 @@ def _scan(
     z = z / (z[f.active].std(axis=0) + 1e-6 if f.active.any() else z.std(axis=0) + 1e-6)
     # Repetition is judged on levels smoothed over a few frames, so the same audio a fraction of
     # a hop apart still correlates.
-    kernel = np.ones(REPEAT_SMOOTH) / REPEAT_SMOOTH
-    z = np.apply_along_axis(lambda col: np.convolve(col, kernel, mode="same"), 0, z)
+    # (Not on fewer frames than the kernel: "same" would then return the kernel's length.)
+    if n >= REPEAT_SMOOTH:
+        kernel = np.ones(REPEAT_SMOOTH) / REPEAT_SMOOTH
+        z = np.apply_along_axis(lambda col: np.convolve(col, kernel, mode="same"), 0, z)
     z = z / (np.linalg.norm(z, axis=1, keepdims=True) + 1e-9)
 
     lags = np.arange(min_lag, max_lag + 1, dtype=np.int64)
