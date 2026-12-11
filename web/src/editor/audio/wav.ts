@@ -50,11 +50,13 @@ export function encodeWav(
   let o = 44;
   for (let i = 0; i < frames; i++) {
     for (let c = 0; c < numCh; c++) {
-      const s = Math.max(-1, Math.min(1, channels[c][i]));
+      const raw = channels[c][i];
       if (format === "float32") {
-        v.setFloat32(o, s, true);
+        // Float keeps the headroom above 0 dBFS; only a non-number is replaced.
+        v.setFloat32(o, Number.isFinite(raw) ? raw : 0, true);
         o += 4;
       } else {
+        const s = Number.isFinite(raw) ? Math.max(-1, Math.min(1, raw)) : 0;
         const x = Math.round(s * 8388607);
         v.setUint8(o, x & 0xff);
         v.setUint8(o + 1, (x >> 8) & 0xff);
