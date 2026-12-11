@@ -119,3 +119,17 @@ Format: what, decision, why. Newest last within each section.
   hit in the save endpoints. Deferred: merging them changes the MCP payload; cross-module.
 - **`docs/git-strategy.md` lists `eslint` for the web checks, but the repo has no ESLint.**
   Deferred to the owner: adding it is a dependency change.
+- **A Studio render reaches another machine as scaled int16**, so a 24-bit or float download made
+  there carries 16-bit resolution (relative to the render's peak, undithered). Deferred: the
+  transfer format is the open LAN-bandwidth question in
+  [ADR 0011](adr/0011-backend-effects-chain.md); the fix is an f32 render for the download only.
+- **Each save from the Studio rebuilds the full-text index.** Deferred: a rebuild per save is
+  fast at personal-library sizes, and batching it needs a dirty flag the next search honours.
+- **A browser on the host itself that opens the LAN address is treated as a LAN client**
+  (read-only). Deferred to the owner: widening "local" to the machine's own addresses moves the
+  [ADR 0023](adr/0023-lan-clients-are-read-only.md) trust boundary.
+- **Transcode and waveform decodes are not single-flight**: two requests for the same uncached
+  file each run ffmpeg. Deferred: the transcode cache publishes atomically, so the cost is time,
+  not a wrong answer.
+- **A long playback stream holds the library file open on Windows**, so overwriting that file
+  while it streams fails with a clear error. Deferred: no data is lost; stop playback and retry.
