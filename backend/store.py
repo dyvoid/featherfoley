@@ -774,14 +774,16 @@ class SfxStore:
         elif sort == "lufs_desc":
             matched.sort(
                 key=lambda r: (
-                    float(r["lufs_integrated"]) if r.get("lufs_integrated") is not None else -999.0
+                    float(r["lufs_integrated"]) if r.get("lufs_integrated") is not None else -999.0,
+                    _filename_key(r),
                 ),
                 reverse=True,
             )
         elif sort == "lufs_asc":
             matched.sort(
                 key=lambda r: (
-                    float(r["lufs_integrated"]) if r.get("lufs_integrated") is not None else 999.0
+                    float(r["lufs_integrated"]) if r.get("lufs_integrated") is not None else 999.0,
+                    _filename_key(r),
                 )
             )
         else:

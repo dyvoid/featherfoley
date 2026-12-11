@@ -434,12 +434,18 @@ class SearchEngine:
                 hits.sort(key=lambda h: (h.duration_s, h.filename.lower()), reverse=True)
             elif sort == "lufs_desc":
                 hits.sort(
-                    key=lambda h: h.lufs_integrated if h.lufs_integrated is not None else -999.0,
+                    key=lambda h: (
+                        h.lufs_integrated if h.lufs_integrated is not None else -999.0,
+                        h.filename.lower(),
+                    ),
                     reverse=True,
                 )
             elif sort == "lufs_asc":
                 hits.sort(
-                    key=lambda h: h.lufs_integrated if h.lufs_integrated is not None else 999.0
+                    key=lambda h: (
+                        h.lufs_integrated if h.lufs_integrated is not None else 999.0,
+                        h.filename.lower(),
+                    )
                 )
             hits = hits[safe_offset : safe_offset + top_k]
 
