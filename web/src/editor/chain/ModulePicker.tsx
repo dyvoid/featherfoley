@@ -78,6 +78,9 @@ export const ModulePicker: React.FC<ModulePickerProps> = ({
       const target = e.target instanceof Element ? e.target : null;
       const ownedElsewhere =
         target?.closest("[role='dialog']") ||
+        // A modal above the Studio owns Escape even when focus fell to the page (a click on
+        // its scrim or chrome): D3.
+        document.querySelector(".sfx-tabpanel:not([hidden]) [aria-modal='true']") ||
         (target?.closest(FIELD_OR_TOGGLE) && !root.current?.contains(target));
       if (e.key !== "Escape" || ownedElsewhere || !root.current?.offsetParent) {
         return;

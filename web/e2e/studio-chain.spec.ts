@@ -266,6 +266,13 @@ test.describe("Studio chain", () => {
     await app.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(picker).toBeVisible();
+    // Also when focus fell to the page (a click on the dialog's chrome): D3.
+    await app.keyboard.press("Control+s");
+    await expect(dialog).toBeVisible();
+    await app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(picker).toBeVisible();
     // With the Library showing, Escape is the Library's (it blurs its search box).
     await libraryTab(app).click();
     const search = app.getByLabel("Search sounds");
