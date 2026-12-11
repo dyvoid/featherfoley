@@ -46,6 +46,9 @@ _CAMEL_RE = re.compile(
     r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[a-zA-Z])(?=[0-9])|(?<=[0-9])(?=[a-zA-Z])"
 )
 _SPLIT_RE = re.compile(r"[\W_]+")
+_VERSION_RE = re.compile(r"v[0-9]+")
+# A word of digits and letters, such as "9mm" or "ak47", kept whole next to its parts.
+_NUMBER_WORD_RE = re.compile(r"[0-9]+[^\W\d_]+|[^\W\d_]+[0-9]+")
 
 
 def _split_words(text: str) -> list[str]:
@@ -96,6 +99,12 @@ _IXML_INTEREST_TAGS: set[str] = {
 
 
 def tokenize_identifier(text: str) -> list[str]:
+    """Search words from a file or folder name.
+
+    Numbers are kept, as they name things ("808", "9mm", "take 2"): a number on its own ("02")
+    also gives its value ("2"), and a word mixing letters and digits ("9mm") stays whole next to
+    its parts, so the full-text search matches the query as typed. Version marks ("v2") are noise.
+    """
     if not text:
         return []
     raw_parts = _split_words(unicodedata.normalize("NFC", text))
@@ -103,10 +112,24 @@ def tokenize_identifier(text: str) -> list[str]:
     for part in raw_parts:
         if not part:
             continue
+        whole = part.lower()
+        version = _VERSION_RE.fullmatch(whole) is not None
+        if not version and _NUMBER_WORD_RE.fullmatch(whole):
+            tokens.append(whole)
         subparts = _CAMEL_RE.split(part)
         for sub in subparts:
             low = sub.lower().strip()
-            if not low or low.isdigit() or len(low) < 2 or low in NOISE_TOKENS:
+            if not low:
+                continue
+            if low.isdecimal():
+                if version:
+                    continue
+                tokens.append(low)
+                value = low.lstrip("0") or "0"
+                if value != low:
+                    tokens.append(value)
+                continue
+            if len(low) < 2 or low in NOISE_TOKENS:
                 continue
             tokens.append(low)
             folded = _fold_accents(low)

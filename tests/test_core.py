@@ -127,7 +127,8 @@ def test_metadata_tokenizer_and_bwf_ixml_extraction(tmp_path: Path) -> None:
     assert "trees" in tokens
     assert "final" not in tokens
     assert "v2" not in tokens
-    assert "01" not in tokens
+    assert "2" not in tokens
+    assert "01" in tokens and "1" in tokens
 
     wav_file = tmp_path / "Foley" / "Wood" / "FloorBoardCreak_Slow_03.wav"
     write_sine_wav(wav_file, freq_hz=220.0, duration_s=1.0)
@@ -433,7 +434,7 @@ def test_slice_audio_windows_deterministic_and_last_window_aligned() -> None:
 
 
 def test_tokenize_identifier_keeps_non_ascii_letters() -> None:
-    assert tokenize_identifier("Türknall_01") == ["türknall", "turknall"]
+    assert tokenize_identifier("Türknall_01") == ["türknall", "turknall", "01", "1"]
     assert tokenize_identifier("café_door") == ["café", "cafe", "door"]
     assert tokenize_identifier("雨音_heavy") == ["雨音", "heavy"]
 
@@ -635,7 +636,7 @@ def test_indexer_walk_error_protects_only_that_subtree(
 def test_tokenize_fold_only_latin_diacritics() -> None:
     assert tokenize_identifier("ガラス") == ["ガラス"]
     assert tokenize_identifier("ไม้") == ["ไม้"]
-    assert tokenize_identifier("Türknall_01") == ["türknall", "turknall"]
+    assert tokenize_identifier("Türknall_01") == ["türknall", "turknall", "01", "1"]
     assert tokenize_identifier("café") == ["café", "cafe"]
     assert "boom" in tokenize_identifier("ｂｏｏｍ")  # fullwidth folds (wav is noise)
     # folded form that is a noise token / digits is not emitted
@@ -894,3 +895,32 @@ def test_sorted_pages_are_cut_from_one_candidate_pool(tmp_path: Path) -> None:
     pages = [engine.search_page("rain", k=2, offset=o, sort="name_desc") for o in range(0, 20, 2)]
     assert [h.file_id for p, _ in pages for h in p] == [h.file_id for h in whole]
     assert {t for _, t in pages} == {total}
+
+
+def test_tokenize_identifier_keeps_numbers() -> None:
+    assert tokenize_identifier("Kick_808_Hard") == ["kick", "808", "hard"]
+    assert tokenize_identifier("Gunshot_9mm") == ["gunshot", "9mm", "9", "mm"]
+    assert tokenize_identifier("Door Slam 3") == ["door", "slam", "3"]
+    assert tokenize_identifier("Door_v12") == ["door"]
+
+
+def test_keyword_search_finds_numbers_in_names(tmp_path: Path) -> None:
+    lib_root = tmp_path / "sfx"
+    write_sine_wav(lib_root / "Kick_808_Hard.wav", freq_hz=200.0, duration_s=1.0)
+    write_sine_wav(lib_root / "Gunshot_9mm_Close.wav", freq_hz=300.0, duration_s=1.0)
+    write_sine_wav(lib_root / "Door Slam 3.wav", freq_hz=400.0, duration_s=1.0)
+    cfg = Config(
+        library=LibraryConfig(roots=[str(lib_root)]),
+        paths=PathsConfig(data_dir=str(tmp_path / "data")),
+    )
+    store = SfxStore(cfg.db_dir)
+    embedder = FakeEmbedder(embedding_dim=16)
+    run_indexer(config=cfg, store=store, embedder=embedder)
+    engine = SearchEngine(config=cfg, store=store, embedder=embedder)
+
+    def names(q: str) -> list[str]:
+        return [h.filename for h in engine.search(q, k=10, mode="keyword_only")]
+
+    assert names("808") == ["Kick_808_Hard.wav"]
+    assert names("9mm") == ["Gunshot_9mm_Close.wav"]
+    assert names("slam 3")[0] == "Door Slam 3.wav"
