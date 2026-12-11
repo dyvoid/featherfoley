@@ -316,7 +316,10 @@ class SearchEngine:
         if eligible_ids is not None and len(eligible_ids) == 0:
             return [], 0
 
-        needed_window = safe_offset + top_k
+        # A relevance page keeps its order as the pool grows with the offset (ranks only add at
+        # the end). Any other sort orders the whole pool, so its pool must not depend on the page:
+        # otherwise page 3 is cut from a different set than pages 1 and 2.
+        needed_window = safe_offset + top_k if sort == "relevance" else MAX_K
         vec_limit = max(self.config.search.vector_candidates, needed_window * 3)
         kw_limit = max(self.config.search.keyword_candidates, needed_window * 2)
 

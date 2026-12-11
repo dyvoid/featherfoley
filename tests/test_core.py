@@ -873,3 +873,24 @@ def test_features_guard_non_finite_and_invalid_sample_rate() -> None:
     assert math.isfinite(compute_peak_dbfs(inf_audio))
     lufs = compute_lufs_integrated(inf_audio, sample_rate=48000)
     assert lufs is None or math.isfinite(lufs)
+
+
+def test_sorted_pages_are_cut_from_one_candidate_pool(tmp_path: Path) -> None:
+    lib_root = tmp_path / "sfx"
+    for i in range(20):
+        write_sine_wav(lib_root / f"rain_{i:02d}.wav", freq_hz=200.0 + 50 * i, duration_s=1.0)
+    cfg = Config(
+        library=LibraryConfig(roots=[str(lib_root)]),
+        paths=PathsConfig(data_dir=str(tmp_path / "data")),
+        search=SearchConfig(vector_candidates=1, keyword_candidates=1),
+    )
+    store = SfxStore(cfg.db_dir)
+    embedder = FakeEmbedder(embedding_dim=16)
+    run_indexer(config=cfg, store=store, embedder=embedder)
+    engine = SearchEngine(config=cfg, store=store, embedder=embedder)
+
+    # Small pages ask for small pools; a sorted page must still come from the same set.
+    whole, total = engine.search_page("rain", k=20, sort="name_desc")
+    pages = [engine.search_page("rain", k=2, offset=o, sort="name_desc") for o in range(0, 20, 2)]
+    assert [h.file_id for p, _ in pages for h in p] == [h.file_id for h in whole]
+    assert {t for _, t in pages} == {total}
