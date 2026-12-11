@@ -658,11 +658,12 @@ class SfxStore:
             or allowed_user_ids is not None
             or (filters is not None and bool(filters.required_phrases or filters.excluded_terms))
         )
+        tbl = self.db.open_table("files")
         if not has_extra_filters:
             # Every `ok` file is eligible, and only `ok` files have chunks (an error row never
             # gets any; `mark_missing` and every delete drop them), so there is nothing to list.
-            return None
-        tbl = self.db.open_table("files")
+            # With no `ok` file at all, the empty set lets a search answer without the model.
+            return None if tbl.count_rows("status = 'ok'") > 0 else set()
         total = tbl.count_rows()
         if total == 0:
             return set()
@@ -682,9 +683,6 @@ class SfxStore:
             if text_ok is not None and not text_ok(r):
                 continue
             ids.add(fid)
-
-        if not has_extra_filters and len(ids) == total:
-            return None
         return ids
 
     def update_user_data(

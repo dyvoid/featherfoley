@@ -53,3 +53,18 @@ def test_unfiltered_search_lists_no_files_even_with_error_rows(tmp_path: Path) -
     # A filter still lists the files it lets through.
     eligible = store.get_eligible_file_ids(SearchFilters(formats=["wav"]))
     assert eligible is not None and len(eligible) == 1
+
+
+def test_a_library_of_only_error_rows_has_nothing_eligible(tmp_path: Path) -> None:
+    lib_root = tmp_path / "library"
+    lib_root.mkdir()
+    (lib_root / "broken.wav").write_bytes(b"not audio")
+    cfg = Config(
+        library=LibraryConfig(roots=[str(lib_root)]),
+        paths=PathsConfig(data_dir=str(tmp_path / "data")),
+        indexing=IndexingConfig(decode_workers=1),
+    )
+    store = SfxStore(cfg.db_dir)
+    run_indexer(config=cfg, store=store, embedder=FakeEmbedder(embedding_dim=16))
+    # An empty set, not "everything": a search then answers without loading the model.
+    assert store.get_eligible_file_ids(None) == set()
