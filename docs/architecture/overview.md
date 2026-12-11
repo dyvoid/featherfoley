@@ -64,15 +64,20 @@ featherfoley/
   backend/            Python package `featherfoley` (managed via uv, pyproject.toml)
     cli.py            Typer CLI: renders command results, output contract
     commands.py       Shared command layer (params, results, errors, registry)
+    commands_fx.py    The audio commands (fx, variations, split, loop), registered from commands.py
     server_client.py  CLI side of running a command on a local server
     dispatch.py       Where a command runs: the running server or this process
     skill.py          Agent skill install and its generated command reference
     agent_skill/      SKILL.md, the hand-written half of the agent skill
     search_types.py   Search vocabulary without heavy imports (modes, MAX_K)
-    config.py         Pydantic settings loaded from config.toml
+    config.py         Config models loaded from config.toml; the library roots live in settings.json
     scan.py           Recursive walker + manifest diffing
     ffmpeg.py         Bundled ffmpeg / override resolver
     decode.py         ffmpeg decoding, in-process probe
+    transcode.py      Output encoding for saves and downloads, with dither
+    riff.py           RIFF/RF64 chunk reader and writer
+    export_metadata.py Source metadata and loop points written into exports
+    filenames.py      Safe file names for names a user types
     metadata.py       Container tags, BWF bext, iXML, path tokenizer
     features.py       LUFS, peak dBFS, loop score
     embed_common.py   Embedder protocol, deterministic windowing, vector helpers (no torch)
@@ -81,6 +86,7 @@ featherfoley/
     model_worker.py   The model process and the app-side client for it
     store.py          LanceDB schema, batch upserts, FTS/vector queries
     search.py         Hybrid retrieval, RRF fusion, similarity search
+    loop_search.py    Loop suggestions for the Studio's Loop page
     api.py            FastAPI endpoints, Range streaming, transcode cache
     mcp_server.py     MCP adapter: the commands as MCP tools
     fx/               Studio effects chain: modules (numpy and ffmpeg-filter), chain render + stage cache, /api/fx routes

@@ -219,9 +219,7 @@ Every CLI command is a tool of the same name (`search`, `similar`, `browse`, `fa
 Searches and library changes go through a running `featherfoley serve` when there is one.
 `rescan` takes `wait` to answer only when indexing has ended. Clients that show them also get two
 resources (the effect modules, the library status) and prompts (find sounds, find a loop, process
-sounds). Clients set up for `serve --mcp` and the old tool names (`search_sounds`, `get_sound`,
-...) need updating: the command is now `featherfoley mcp`.
-
+sounds). 
 ### Verification and testing
 
 ```powershell
@@ -248,13 +246,22 @@ npm run test:e2e
 .github/workflows/  GitHub Actions CI (Python lint/type/test, web build and e2e on main, develop & PRs)
 backend/            Python package `featherfoley`
   fx/               Studio effects chain: modules, chain executor, stage cache, /api/fx routes
-  cli.py            Typer CLI: index, search, similar, detail, stats, eval, serve
+  cli.py            Typer CLI: renders the commands' results, plus serve and mcp
   commands.py       Shared command layer behind the CLI (and MCP): params, results, errors
-  server_client.py  Runs CLI commands on a running local server when there is one
-  config.py         Pydantic settings loaded from config.toml + persisted settings.json
+  commands_fx.py    The audio commands: fx, variations, split and loop
+  dispatch.py       Runs a command on the running server, or in this process
+  server_client.py  The CLI's side of running a command on a local server
+  skill.py          Agent skill install and its generated command reference
+  agent_skill/      SKILL.md, the hand-written half of the agent skill
+  search_types.py   Search vocabulary without heavy imports
+  config.py         Config models loaded from config.toml; the library roots live in settings.json
   scan.py           Library walker, Windows long/unicode paths, manifest diffing
   ffmpeg.py         Which ffmpeg runs (bundled, or a configured override)
   decode.py         ffmpeg decoding, in-process probe (ffprobe optional)
+  transcode.py      Output encoding for saves and downloads, with dither
+  riff.py           RIFF/RF64 chunk reader and writer
+  export_metadata.py  Source metadata and loop points written into exports
+  filenames.py      Safe file names for names a user types
   metadata.py       Container tags, BWF bext, iXML, and path/filename tokenizer
   features.py       Duration, integrated LUFS, peak dBFS, loop score, waveform peaks
   embed_common.py   Embedder protocol and deterministic 10s/5s windowing (no torch)
@@ -266,10 +273,11 @@ backend/            Python package `featherfoley`
   search.py         Hybrid retrieval, inline query parser, RRF fusion, sort modes, similarity
   loop_search.py    Loop suggestions for the Studio's Loop page (period and length from the source)
   api.py            FastAPI HTTP server, background index manager, HTTP Range streaming, transcode cache
+  version.py        The installed package's version
   mcp_server.py     MCP adapter: the commands as MCP tools (`featherfoley mcp`)
   eval/harness.py   Evaluation harness (Recall@10/50, MRR, nDCG@20, variant comparison)
 web/                React + TypeScript + Vite + dyvoided.2 design system SPA
-  src/components/   MiniWaveform, SpectrumMeter, DetailPanel, FolderTree, DsSelect/DsRange
+  src/components/   MiniWaveform, SpectrumMeter, DetailPanel, FolderTree, DsSelect, DsRange, DsKnob
   src/editor/       Studio: StudioView, EditorWaveform, SeamScope, the chain UI (chain/),
                     the backend client (audio/fxClient)
   e2e/              Playwright tests against a mocked API (the Keyboard Contract)

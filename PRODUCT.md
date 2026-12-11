@@ -20,7 +20,7 @@ A local, fully offline librarian-plus-workbench for personal SFX collections. Un
 
 ## Operating Context
 
-- Local Windows workstation, NVIDIA GPU (~8 GB VRAM), ffmpeg bundled with the Python environment; library lives on local drives
+- Local Windows workstation, NVIDIA GPU (~8 GB VRAM); library lives on local drives
 - Keyboard-first auditioning in the library; module-based effects chain in the studio
 - Results leave by Save to Library (indexed like any other file) or Download; browsers cannot drag a file out to the file system
 - Also reachable via CLI and MCP server for LLM clients
@@ -28,7 +28,7 @@ A local, fully offline librarian-plus-workbench for personal SFX collections. Un
 ## Capabilities and Constraints
 
 - Hybrid retrieval (CLAP embeddings + BM25, RRF), inline query syntax, similarity search, background indexing
-- Studio: trim plus a backend-rendered effects chain (Gain, Normalize, Clipper, Fades, Reverse, Utility, EQ), Seamless Loop (auto candidates, crossfade, seam scope), Variations round-robin takes, Split at pauses; bake/download and save-to-library
+- Studio: trim plus a backend-rendered effects chain (level, tone, dynamics and pitch modules), Seamless Loop (auto candidates, crossfade, seam scope), Variations round-robin takes, Split at pauses; bake/download and save-to-library
 - Dark-only UI, dyvoided.2 design system, compact density for power use
 - Confirmed durable constraint: **offline, personal, free** — local-first is a commitment, not just current architecture; no cloud services, accounts, telemetry, or paid features
 
