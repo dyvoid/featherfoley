@@ -182,13 +182,19 @@ def test_fastapi_endpoints_range_and_transcode(tmp_path: Path) -> None:
     assert r_rem.status_code == 200
     assert len(r_rem.json()["roots"]) == 1
 
-    # 10. Save edited/looped audio back to library with immediate indexing & metadata inheritance
+    # 10. Save a loop of a library sound next to it, indexed right away
     looped_wav_tmp = tmp_path / "looped_export.wav"
     write_sine_wav(looped_wav_tmp, freq_hz=660.0, duration_s=1.0)
+    save_params = {
+        "folder": str(lib_root / "SciFi"),
+        "name": "laser_zap_01.loop",
+        "source_file_id": wav1_id,
+        "loop": "true",
+    }
     with looped_wav_tmp.open("rb") as f_loop:
         r_save = client.post(
-            f"/api/files/{wav1_id}/save-edited",
-            params={"suffix": ".loop", "overwrite": "false", "copy_user_data": "true"},
+            "/api/library/save",
+            params=save_params,
             files={"file": ("laser_zap_01.loop.wav", f_loop, "audio/wav")},
         )
     assert r_save.status_code == 200
@@ -201,18 +207,18 @@ def test_fastapi_endpoints_range_and_transcode(tmp_path: Path) -> None:
     assert saved_hit["user_tags"] == ["loop"]
     assert (lib_root / "SciFi" / "laser_zap_01.loop.wav").is_file()
 
-    # Second save with same suffix auto-increments (_2) instead of colliding
+    # A second save under the same name is numbered (_2) instead of colliding
     with looped_wav_tmp.open("rb") as f_loop2:
         r_save2 = client.post(
-            f"/api/files/{wav1_id}/save-edited",
-            params={"suffix": ".loop", "overwrite": "false"},
+            "/api/library/save",
+            params=save_params,
             files={"file": ("laser_zap_01.loop.wav", f_loop2, "audio/wav")},
         )
     assert r_save2.status_code == 200
     assert r_save2.json()["hit"]["filename"] == "laser_zap_01.loop_2.wav"
 
 
-def _save_edited_client(tmp_path: Path) -> tuple[TestClient, Path, Path, str, str]:
+def _save_client(tmp_path: Path) -> tuple[TestClient, Path, Path, str, str]:
     lib_root = tmp_path / "sfx"
     wav = write_sine_wav(lib_root / "SciFi" / "zap.wav", freq_hz=660.0, duration_s=1.0)
     aiff = lib_root / "SciFi" / "door.aiff"
@@ -234,13 +240,13 @@ def _save_edited_client(tmp_path: Path) -> tuple[TestClient, Path, Path, str, st
     return client, wav, aiff, compute_file_id(wav), compute_file_id(aiff)
 
 
-def _post_edit(client: TestClient, fid: str, tmp_path: Path, **params: str) -> Any:
+def _post_save(client: TestClient, folder: Path, tmp_path: Path, **params: str) -> Any:
     payload = tmp_path / "payload.wav"
     write_sine_wav(payload, freq_hz=440.0, duration_s=0.5)
     with payload.open("rb") as f:
         return client.post(
-            f"/api/files/{fid}/save-edited",
-            params=params,
+            "/api/library/save",
+            params={"folder": str(folder), **params},
             files={"file": ("x.wav", f, "audio/wav")},
         )
 
@@ -284,38 +290,38 @@ def test_audio_range_header_edge_cases(tmp_path: Path) -> None:
     assert len(r_multi.content) == 10
 
 
-def test_save_edited_custom_name(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
+def test_library_save_custom_name(tmp_path: Path) -> None:
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
     d = wav.parent
 
-    r = _post_edit(client, wid, tmp_path, name="My Take.WAV")
+    r = _post_save(client, wav.parent, tmp_path, name="My Take.WAV")
     assert r.status_code == 200
     assert r.json()["hit"]["filename"] == "My Take.wav"
     # Collision without overwrite auto-increments, and never touches the source.
-    r = _post_edit(client, wid, tmp_path, name="My Take")
+    r = _post_save(client, wav.parent, tmp_path, name="My Take")
     assert r.json()["hit"]["filename"] == "My Take_2.wav"
     src_bytes = wav.read_bytes()
-    r = _post_edit(client, wid, tmp_path, name="zap")
+    r = _post_save(client, wav.parent, tmp_path, name="zap")
     assert r.json()["hit"]["filename"] == "zap_2.wav"
     assert wav.read_bytes() == src_bytes
     # Overwrite replaces the named file in place.
-    r = _post_edit(client, wid, tmp_path, name="My Take", overwrite="true")
+    r = _post_save(client, wav.parent, tmp_path, name="My Take", overwrite="true")
     assert r.json()["hit"]["filename"] == "My Take.wav"
     assert not (d / "My Take_3.wav").exists()
 
     # Traversal / junk is flattened into the source directory or rejected.
-    r = _post_edit(client, wid, tmp_path, name="../../evil")
+    r = _post_save(client, wav.parent, tmp_path, name="../../evil")
     assert r.status_code == 200
     assert Path(r.json()["hit"]["path"]).parent == d
     assert not (tmp_path / "evil.wav").exists()
-    assert _post_edit(client, wid, tmp_path, name="..  ").status_code == 400
-    assert _post_edit(client, wid, tmp_path, name="///").status_code == 400
+    assert _post_save(client, wav.parent, tmp_path, name="..  ").status_code == 400
+    assert _post_save(client, wav.parent, tmp_path, name="///").status_code == 400
 
 
 @pytest.mark.parametrize("bad", ["CON", "nul", "COM1", "lpt9", "con.take", "Aux ", "COM\u00b9"])
-def test_save_edited_windows_reserved_names(tmp_path: Path, bad: str) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
-    r = _post_edit(client, wid, tmp_path, name=bad)
+def test_library_save_windows_reserved_names(tmp_path: Path, bad: str) -> None:
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
+    r = _post_save(client, wav.parent, tmp_path, name=bad)
     assert r.status_code == 200
     stem = Path(r.json()["hit"]["filename"]).stem
     assert stem.split(".")[0].strip().upper() not in {
@@ -328,50 +334,57 @@ def test_save_edited_windows_reserved_names(tmp_path: Path, bad: str) -> None:
     }
 
 
-def test_save_edited_overwrite_never_writes_wav_into_non_wav_source(tmp_path: Path) -> None:
-    client, _wav, aiff, _wid, aid = _save_edited_client(tmp_path)
+def test_library_save_overwrite_never_writes_wav_into_non_wav_source(tmp_path: Path) -> None:
+    client, _wav, aiff, _wid, aid = _save_client(tmp_path)
     before = aiff.read_bytes()
-    r = _post_edit(client, aid, tmp_path, overwrite="true")
-    assert r.status_code == 400
-    assert aiff.read_bytes() == before
-    # A custom name is fine: writes a sibling .wav.
-    r = _post_edit(client, aid, tmp_path, overwrite="true", name="door_edit")
+    # Overwriting under the AIFF's name writes a sibling .wav, never into the AIFF.
+    r = _post_save(client, aiff.parent, tmp_path, overwrite="true", name="door", source_file_id=aid)
     assert r.status_code == 200
+    assert r.json()["hit"]["filename"] == "door.wav"
     assert aiff.read_bytes() == before
 
 
-def test_save_edited_rejects_non_wav_payload(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
+def test_library_save_rejects_non_wav_payload(tmp_path: Path) -> None:
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
     before = wav.read_bytes()
     junk = {"file": ("x.wav", b"garbage" * 50, "audio/wav")}
-    url = f"/api/files/{wid}/save-edited"
-    r = client.post(url, params={"overwrite": "true"}, files=junk)
+    url = "/api/library/save"
+    folder = str(wav.parent)
+    r = client.post(url, params={"folder": folder, "name": "zap", "overwrite": "true"}, files=junk)
     assert r.status_code == 400
     assert wav.read_bytes() == before
-    r = client.post(url, params={"name": "junk"}, files=junk)
+    r = client.post(url, params={"folder": folder, "name": "junk"}, files=junk)
     assert r.status_code == 400
     assert not (wav.parent / "junk.wav").exists()
     assert not list(wav.parent.glob("*.tmp"))
 
 
-def test_save_edited_overwrite_keeps_target_user_data(tmp_path: Path) -> None:
-    client, _wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
-    oid = _post_edit(client, wid, tmp_path, name="other").json()["hit"]["file_id"]
+def test_library_save_overwrite_keeps_target_user_data(tmp_path: Path) -> None:
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
+    oid = _post_save(client, wav.parent, tmp_path, name="other").json()["hit"]["file_id"]
     set_user_data(client, oid, True, ["keep"], "mine")
-    hit = _post_edit(client, wid, tmp_path, name="other", overwrite="true").json()["hit"]
+    hit = _post_save(
+        client,
+        wav.parent,
+        tmp_path,
+        name="other",
+        overwrite="true",
+        source_file_id=wid,
+        loop="true",
+    ).json()["hit"]
     assert hit["file_id"] == oid
     assert hit["favorite"] is True
     assert hit["note"] == "mine"
     assert hit["user_tags"] == ["keep", "loop"]
 
 
-def test_save_edited_rejects_riff_header_with_junk_body(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
+def test_library_save_rejects_riff_header_with_junk_body(tmp_path: Path) -> None:
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
     before = wav.read_bytes()
     junk = b"RIFF\x00\x00\x00\x00WAVE" + b"x" * 100
     r = client.post(
-        f"/api/files/{wid}/save-edited",
-        params={"overwrite": "true"},
+        "/api/library/save",
+        params={"folder": str(wav.parent), "name": "zap", "overwrite": "true"},
         files={"file": ("x.wav", junk, "audio/wav")},
     )
     assert r.status_code == 400
@@ -379,49 +392,36 @@ def test_save_edited_rejects_riff_header_with_junk_body(tmp_path: Path) -> None:
     assert not list(wav.parent.glob("*.tmp"))
 
 
-def test_save_edited_ignores_orphan_target_user_data(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
+def test_library_save_ignores_orphan_target_user_data(tmp_path: Path) -> None:
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
     set_user_data(client, wid, False, ["src"], "srcnote")
-    oid = _post_edit(client, wid, tmp_path, name="other").json()["hit"]["file_id"]
+    oid = _post_save(client, wav.parent, tmp_path, name="other").json()["hit"]["file_id"]
     set_user_data(client, oid, True, ["stale"], "stale")
     (wav.parent / "other.wav").unlink()
-    hit = _post_edit(client, wid, tmp_path, name="other").json()["hit"]
+    hit = _post_save(
+        client, wav.parent, tmp_path, name="other", source_file_id=wid, loop="true"
+    ).json()["hit"]
     assert hit["note"] == ""
     assert hit["favorite"] is False
     assert hit["user_tags"] == ["loop"]
 
 
-def test_save_edited_long_name_is_bounded(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
-    r = _post_edit(client, wid, tmp_path, name="a" * 600)
+def test_library_save_long_name_is_bounded(tmp_path: Path) -> None:
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
+    r = _post_save(client, wav.parent, tmp_path, name="a" * 600)
     assert r.status_code == 200
     assert len(Path(r.json()["hit"]["filename"]).name) <= 255
 
 
-def test_save_edited_into_chosen_folder(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
-    other = wav.parent.parent / "Other"
-    other.mkdir()
-    r = _post_edit(client, wid, tmp_path, name="moved", folder=str(other), loop="false")
-    assert r.status_code == 200
-    hit = r.json()["hit"]
-    assert Path(hit["path"]).parent == other
-    assert "loop" not in hit["user_tags"]
-    assert (other / "moved.wav").is_file()
-    # Outside every library root, or missing: refused, nothing written.
+def test_library_save_refuses_folders_outside_the_library(tmp_path: Path) -> None:
+    client, wav, _aiff, _wid, _aid = _save_client(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
-    assert _post_edit(client, wid, tmp_path, name="x", folder=str(outside)).status_code == 400
+    assert _post_save(client, outside, tmp_path, name="x").status_code == 400
     assert not (outside / "x.wav").exists()
-    missing = str(wav.parent / "nope")
-    assert _post_edit(client, wid, tmp_path, name="x", folder=missing).status_code == 404
-    escape = str(wav.parent / ".." / ".." / "outside")
-    assert _post_edit(client, wid, tmp_path, name="x", folder=escape).status_code == 400
-    # Overwriting the source in place cannot also target another folder.
-    before = wav.read_bytes()
-    r = _post_edit(client, wid, tmp_path, folder=str(other), overwrite="true")
-    assert r.status_code == 400
-    assert wav.read_bytes() == before
+    assert _post_save(client, wav.parent / "nope", tmp_path, name="x").status_code == 404
+    escape = wav.parent / ".." / ".." / "outside"
+    assert _post_save(client, escape, tmp_path, name="x").status_code == 400
 
 
 def _post_library_save(client: TestClient, tmp_path: Path, **params: str) -> Any:
@@ -436,7 +436,7 @@ def _post_library_save(client: TestClient, tmp_path: Path, **params: str) -> Any
 
 
 def test_library_save_without_library_source(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
     folder = str(wav.parent)
     r = _post_library_save(client, tmp_path, folder=folder, name="fresh.wav")
     assert r.status_code == 200
@@ -508,11 +508,11 @@ def test_real_clap_determinism_and_fp16_vs_fp32_agreement() -> None:
         ({"format": "wav", "bit_depth": "16"}, ".wav", "WAV"),
     ],
 )
-def test_save_edited_encodes_requested_format(
+def test_library_save_encodes_requested_format(
     tmp_path: Path, params: dict[str, str], ext: str, sf_format: str
 ) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
-    r = _post_edit(client, wid, tmp_path, name="take.wav", **params)
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
+    r = _post_save(client, wav.parent, tmp_path, name="take.wav", **params)
     assert r.status_code == 200, r.text
     hit = r.json()["hit"]
     assert hit["filename"] == f"take{ext}"
@@ -524,29 +524,24 @@ def test_save_edited_encodes_requested_format(
     assert not list(wav.parent.glob("*.tmp"))
 
 
-def test_save_edited_rejects_unknown_format_options(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
-    assert _post_edit(client, wid, tmp_path, name="x", format="aac").status_code == 400
+def test_library_save_rejects_unknown_format_options(tmp_path: Path) -> None:
+    client, wav, _aiff, wid, _aid = _save_client(tmp_path)
+    assert _post_save(client, wav.parent, tmp_path, name="x", format="aac").status_code == 400
     assert (
-        _post_edit(client, wid, tmp_path, name="x", format="flac", bit_depth="32").status_code
+        _post_save(
+            client, wav.parent, tmp_path, name="x", format="flac", bit_depth="32"
+        ).status_code
         == 400
     )
     assert (
-        _post_edit(client, wid, tmp_path, name="x", format="mp3", bitrate="999").status_code == 400
+        _post_save(client, wav.parent, tmp_path, name="x", format="mp3", bitrate="999").status_code
+        == 400
     )
     assert not (wav.parent / "x.wav").exists()
 
 
-def test_save_edited_overwrite_needs_matching_extension(tmp_path: Path) -> None:
-    client, wav, _aiff, wid, _aid = _save_edited_client(tmp_path)
-    before = wav.read_bytes()
-    r = _post_edit(client, wid, tmp_path, overwrite="true", format="flac")
-    assert r.status_code == 400
-    assert wav.read_bytes() == before
-
-
 def test_transcode_endpoint_returns_encoded_audio(tmp_path: Path) -> None:
-    client, _wav, _aiff, _wid, _aid = _save_edited_client(tmp_path)
+    client, _wav, _aiff, _wid, _aid = _save_client(tmp_path)
     payload = write_sine_wav(tmp_path / "p.wav", freq_hz=440.0, duration_s=0.5)
     with payload.open("rb") as f:
         r = client.post(
@@ -636,7 +631,6 @@ def test_host_only_endpoints_refuse_lan_clients(tmp_path: Path) -> None:
     # Writes to the library (saved audio, favorites, tags, notes) are host-only too.
     wav = {"file": ("x.wav", b"RIFF", "audio/wav")}
     assert lan.post("/api/library/save?folder=x&name=y", files=wav).status_code == 403
-    assert lan.post("/api/files/whatever/save-edited", files=wav).status_code == 403
     # Nothing was changed by the refused calls, and the host machine still can.
     assert len(local.get("/api/library").json()["roots"]) == 1
     assert local.post("/api/commands/roots_add", json={"path": str(extra)}).status_code == 200

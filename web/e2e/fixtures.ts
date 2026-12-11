@@ -128,10 +128,10 @@ export interface ApiOptions {
   failReveal: boolean;
   /** Never answer /api/audio/* or a library source for the Studio (keeps it decoding). */
   hangAudio: boolean;
-  /** Status returned by save-edited; non-2xx returns {detail: saveErrorDetail}. */
+  /** Status returned by library/save; non-2xx returns {detail: saveErrorDetail}. */
   saveStatus: number;
   saveErrorDetail: string;
-  /** Delay (ms) before save-edited and /api/transcode answer, to keep a save "in flight". */
+  /** Delay (ms) before library/save and /api/transcode answer, to keep a save "in flight". */
   saveDelayMs: number;
   /** How many of the first /api/output-formats requests fail (500). */
   formatsFailures: number;
@@ -275,8 +275,7 @@ export class MockApi {
       (p === "/api/library/pick-folder" ||
         p === "/api/library/save" ||
         p.startsWith("/api/commands/") ||
-        p.endsWith("/reveal") ||
-        p.endsWith("/save-edited"));
+        p.endsWith("/reveal"));
     if (hostOnly) return json({ detail: "Only on the host machine" }, 403);
     if (await this.fx.handle(route, p, url)) return;
 
@@ -396,7 +395,7 @@ export class MockApi {
         ? json({ detail: "Could not reveal file" }, 500)
         : json({ ok: true });
     }
-    if (p.endsWith("/save-edited") || p === "/api/library/save") {
+    if (p === "/api/library/save") {
       if (this.opts.saveDelayMs > 0) {
         await new Promise((r) => setTimeout(r, this.opts.saveDelayMs));
       }
@@ -718,11 +717,7 @@ export const foldersModal = (page: Page) => page.getByRole("dialog", { name: "Li
 
 /** Save requests recorded so far (all Save to Library posts). */
 export function saveCalls(api: MockApi): string[] {
-  return api.calls.filter(
-    (c) =>
-      c.startsWith("POST /api/library/save") ||
-      (c.startsWith("POST /api/files/") && c.includes("/save-edited"))
-  );
+  return api.calls.filter((c) => c.startsWith("POST /api/library/save"));
 }
 
 /**
