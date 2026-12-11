@@ -315,6 +315,39 @@ test.describe("Studio chain", () => {
     await expect(selectedCard(app)).toHaveCount(0);
   });
 
+  test("P12 dragging a row lands it at the end, from the last row's lower half, the space below and a gap", async ({
+    app,
+  }) => {
+    for (const l of ["Gain", "Fades", "Reverse"]) await addModule(app, l);
+    const grip = (label: string) => moduleRow(app, label);
+    const list = app.getByRole("list", { name: "Modules" });
+    const lastBox = async () => (await grip("Reverse").boundingBox())!;
+
+    // Lower half of the last row.
+    let b = await lastBox();
+    await grip("Gain").dragTo(grip("Reverse"), { targetPosition: { x: b.width / 2, y: b.height - 2 } });
+    expect(await names(app)).toEqual(["Fades", "Reverse", "Gain"]);
+
+    // The empty space below the rows, where the hint shows "after the last".
+    const l = (await list.boundingBox())!;
+    b = (await grip("Gain").boundingBox())!;
+    expect(l.y + l.height).toBeGreaterThan(b.y + b.height + 8); // there is room to drop into
+    await grip("Fades").dragTo(list, { targetPosition: { x: l.width / 2, y: l.height - 2 } });
+    expect(await names(app)).toEqual(["Reverse", "Gain", "Fades"]);
+
+    // The gap between two rows.
+    const top = (await grip("Reverse").boundingBox())!;
+    const mid = (await grip("Gain").boundingBox())!;
+    const gapY = (top.y + top.height + mid.y) / 2 - l.y;
+    await grip("Fades").dragTo(list, { targetPosition: { x: l.width / 2, y: gapY } });
+    expect(await names(app)).toEqual(["Reverse", "Fades", "Gain"]);
+
+    // The first position still works.
+    b = await lastBox();
+    await grip("Gain").dragTo(grip("Reverse"), { targetPosition: { x: b.width / 2, y: 2 } });
+    expect(await names(app)).toEqual(["Gain", "Reverse", "Fades"]);
+  });
+
   test("P12 a module's switch in the list and on its card is one setting", async ({ app }) => {
     await addModule(app, "Gain");
     const inList = moduleRow(app, "Gain").getByRole("switch", { name: "Gain on" });

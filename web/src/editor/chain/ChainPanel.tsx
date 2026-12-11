@@ -188,6 +188,26 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
         ?.focus()
     );
 
+  /** The slot (0..n) a pointer at `y` is nearest to, from the rows' midpoints. */
+  const slotAt = (y: number): number => {
+    const rows = listRef.current?.querySelectorAll<HTMLElement>("[data-module-row]") ?? [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) {
+        return i;
+      }
+    }
+    return rows.length;
+  };
+  /** Moves the dragged module so it lands before slot `slot` (0..n), then ends the drag. */
+  const dropDragged = (slot: number) => {
+    const from = doc.modules.findIndex((x) => x.id === dragId);
+    if (dragId && from >= 0) {
+      dispatch({ kind: "move", id: dragId, to: from < slot ? slot - 1 : slot });
+    }
+    setDragId(null);
+    setDropAt(null);
+  };
   const onRowKey = (e: React.KeyboardEvent, m: ChainModule, i: number) => {
     const ids = doc.modules.map((x) => x.id);
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -271,8 +291,23 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
           className="sfx-chain-rows"
           aria-label="Modules"
           onDragOver={(e) => {
+            // A row's own handler already set the slot and stopped the event; this is
+            // the empty space below the rows and the gaps between them.
             if (dragId) {
               e.preventDefault();
+              setDropAt(slotAt(e.clientY));
+            }
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDropAt(null);
+            }
+          }}
+          onDrop={(e) => {
+            if (dragId) {
+              e.preventDefault();
+              e.stopPropagation(); // not a file drop on the Studio
+              dropDragged(dropAt ?? slotAt(e.clientY));
             }
           }}
         >
@@ -300,6 +335,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                   return;
                 }
                 e.preventDefault();
+                e.stopPropagation();
                 const r = e.currentTarget.getBoundingClientRect();
                 setDropAt(e.clientY < r.top + r.height / 2 ? i : i + 1);
               }}
@@ -309,14 +345,7 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
                 }
                 e.preventDefault();
                 e.stopPropagation(); // not a file drop on the Studio
-                const from = doc.modules.findIndex((x) => x.id === dragId);
-                let to = dropAt ?? i;
-                if (from < to) {
-                  to -= 1;
-                }
-                dispatch({ kind: "move", id: dragId, to });
-                setDragId(null);
-                setDropAt(null);
+                dropDragged(dropAt ?? i);
               }}
             >
               <GripVertical size={14} className="sfx-chain-grip" aria-hidden="true" />
