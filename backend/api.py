@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from datetime import UTC
 from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
 from typing import Any
@@ -347,8 +348,13 @@ def _not_modified(request: Request, etag: str, mtime_s: float) -> bool:
     ims = request.headers.get("if-modified-since")
     if ims:
         try:
-            since = parsedate_to_datetime(ims).timestamp()
-        except (TypeError, ValueError):
+            parsed = parsedate_to_datetime(ims)
+            if parsed.tzinfo is None:
+                # HTTP dates are GMT; a naive one would read as local time (and raise on
+                # Windows before 1970).
+                parsed = parsed.replace(tzinfo=UTC)
+            since = parsed.timestamp()
+        except (TypeError, ValueError, OverflowError, OSError):
             return False
         return int(mtime_s) <= since
     return False

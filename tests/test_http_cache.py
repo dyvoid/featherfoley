@@ -80,3 +80,11 @@ def test_peaks_revalidate_after_reindex(tmp_path: Path) -> None:
     assert r2.status_code == 200
     assert r2.headers["etag"] != etag
     assert r2.json()["peaks"] != r.json()["peaks"]
+
+
+def test_old_or_odd_if_modified_since_dates_are_ignored(tmp_path: Path) -> None:
+    client, _cfg, _store, _emb, _wav, fid = _setup(tmp_path)
+    for date in ("Sun Nov  6 08:49:37 1900", "Sunday, 06-Nov-1900 08:49:37 GMT", "garbage"):
+        assert (
+            client.get(f"/api/audio/{fid}", headers={"If-Modified-Since": date}).status_code == 200
+        )
