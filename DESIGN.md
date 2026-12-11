@@ -225,8 +225,8 @@ error, each Studio module, each dialog).
 7. **Data keeps its shape.** Paths, filenames and user text are shown as-is: never uppercased,
    truncated mid-word without a tooltip, or restyled into micro-labels.
 8. **Context follows the mode.** Module-specific controls appear only in their module (Test
-9. **Indicators are instant, processing is deferred.** What a control draws about its own value (a threshold line, a curve, a readout) moves with the control on the same frame, whether dragged, nudged or typed. The work that follows from the value (a render) waits until the value holds still. Never tie an indicator to a processing result.
    Seam only in Seamless Loop); status-bar hints match the active screen.
+9. **Indicators are instant, processing is deferred.** What a control draws about its own value (a threshold line, a curve, a readout) moves with the control on the same frame, whether dragged, nudged or typed. The work that follows from the value (a render) waits until the value holds still. Never tie an indicator to a processing result.
 
 ## Do's and Don'ts
 
