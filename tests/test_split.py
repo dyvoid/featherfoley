@@ -490,3 +490,16 @@ def test_writing_with_every_piece_left_out_is_a_clear_error(tmp_path: Path) -> N
         },
     )
     assert r.status_code == 422 and "No pieces to write" in r.text
+
+
+def test_one_file_fades_a_cut_at_either_end_of_the_file() -> None:
+    from featherfoley.fx.split import JoinLayout
+
+    audio = np.ones((1, 1000), dtype=np.float32)
+    spec = SplitSpec(fade=True, fade_ms=10)  # 100 samples at 10 kHz
+    # The first piece left out: the output starts at a cut, 300 frames in.
+    first_out = JoinLayout(((300, 1000),), (0,), True, 700)
+    assert join_pieces(audio, first_out, spec, 10_000)[0, 0] < 0.1
+    # The last piece left out: the output ends at a cut, 600 frames in.
+    last_out = JoinLayout(((0, 600),), (0,), True, 600)
+    assert join_pieces(audio, last_out, spec, 10_000)[0, -1] < 0.1

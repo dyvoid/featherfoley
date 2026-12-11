@@ -393,8 +393,10 @@ def join_pieces(
             audio[:, a:b],
             sample_rate,
             spec,
-            at_start=i > 0 and spans[i - 1][1] != a,
-            at_end=i + 1 < len(spans) and spans[i + 1][0] != b,
+            # A cut edge: where the next kept span does not continue, or where the file
+            # itself goes on past a first or last span (a left-out piece at either end).
+            at_start=(spans[i - 1][1] != a) if i > 0 else a > 0,
+            at_end=(spans[i + 1][0] != b) if i + 1 < len(spans) else b < audio.shape[1],
         )
         for i, (a, b) in enumerate(spans)
     ]
