@@ -27,7 +27,10 @@ After v1:
 - Tech debt the v1 review left for later: browse and blank searches read and sort the whole
   `files` table per page; the split pipeline is built twice (`fx/split.py`, `commands_fx.py`);
   search sorting is built twice (`store.browse_file_ids`, `search.py`); the query chips in the
-  web repeat the backend's query parser; `mcp_server.py`'s write lists belong on `@command`.
+  web repeat the backend's query parser; `mcp_server.py`'s write lists belong on `@command`;
+  dead code (`store.has_index`, `decode.decode_audio_planar`, `fx` `changes_length`,
+  `FxStore.next_generation`); list waveforms can flash blank on a fast scroll (`MiniWaveform`'s
+  observer should use the list as its root).
 
 ## Open questions
 
