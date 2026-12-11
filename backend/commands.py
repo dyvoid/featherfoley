@@ -1412,10 +1412,15 @@ def roots_add(ctx: CommandContext, p: RootAddParams) -> RootsResult:
     norm = normalize_path(p.path)
     if not _is_dir(to_os_path(norm)):
         raise CommandError("not_found", f"Folder not found: {norm}")
-    current = [r for r in ctx.config.reload_library_roots() if str(r).strip()]
-    changed = not any(_same_root(r, norm) for r in current)
-    if changed:
-        ctx.config.save_library_roots([*current, norm])
+    added = False
+
+    def _add(current: list[str]) -> list[str]:
+        nonlocal added
+        added = not any(_same_root(r, norm) for r in current)
+        return [*current, norm] if added else current
+
+    ctx.config.update_library_roots(_add)
+    changed = added
     warnings: list[str] = []
     if p.index and ctx.indexer is not None:
         ctx.indexer.trigger_scan(reindex=False)
@@ -1438,11 +1443,15 @@ class RootRemoveParams(BaseModel):
 @command("roots_remove", RootRemoveParams, RootsResult, server=True, writes=True)
 def roots_remove(ctx: CommandContext, p: RootRemoveParams) -> RootsResult:
     """Remove a folder from the library roots and drop its sounds from the index."""
-    current = [r for r in ctx.config.reload_library_roots() if str(r).strip()]
-    keep = [r for r in current if not _same_root(r, p.path)]
-    if len(keep) == len(current):
-        raise CommandError("not_found", f"Not a library root: {p.path}")
-    ctx.config.save_library_roots(keep)
+    keep: list[str] = []
+
+    def _remove(current: list[str]) -> list[str]:
+        keep[:] = [r for r in current if not _same_root(r, p.path)]
+        if len(keep) == len(current):
+            raise CommandError("not_found", f"Not a library root: {p.path}")
+        return list(keep)
+
+    ctx.config.update_library_roots(_remove)
     removed = 0
     if not p.keep_files:
         removed = ctx.store.remove_root_files(p.path, keep_roots=keep)

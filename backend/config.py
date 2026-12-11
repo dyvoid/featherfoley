@@ -6,6 +6,7 @@ import json
 import os
 import threading
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -145,6 +146,11 @@ class Config(BaseModel):
         return Path(self.paths.data_dir) / "settings.json"
 
     def save_library_roots(self, roots: list[str]) -> None:
+        with _settings_lock:
+            self._save_library_roots_locked(roots)
+
+    def _save_library_roots_locked(self, roots: list[str]) -> None:
+        """Write the roots to `settings.json`; the caller holds `_settings_lock`."""
         from .scan import normalize_path
 
         cleaned: list[str] = []
@@ -159,45 +165,59 @@ class Config(BaseModel):
                 cleaned.append(norm)
         sf = self.settings_file
         sf.parent.mkdir(parents=True, exist_ok=True)
-        with _settings_lock:
-            payload: dict[str, Any] = {}
-            if sf.is_file():
-                try:
-                    loaded = json.loads(sf.read_text(encoding="utf-8"))
-                    if isinstance(loaded, dict):
-                        payload = loaded
-                except Exception:
-                    payload = {}
-            payload["roots"] = cleaned
-            tmp = sf.with_suffix(f".json.{os.getpid()}.{threading.get_ident()}.tmp")
+        payload: dict[str, Any] = {}
+        if sf.is_file():
             try:
-                tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-                tmp.replace(sf)
+                loaded = json.loads(sf.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    payload = loaded
             except Exception:
-                try:
-                    if tmp.is_file():
-                        tmp.unlink()
-                except Exception:
-                    pass
-                raise
-            # Only once the file is written: a failed write must not leave the process
-            # running on roots that were never saved.
-            self.library.roots = cleaned
+                payload = {}
+        payload["roots"] = cleaned
+        tmp = sf.with_suffix(f".json.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(sf)
+        except Exception:
+            try:
+                if tmp.is_file():
+                    tmp.unlink()
+            except Exception:
+                pass
+            raise
+        # Only once the file is written: a failed write must not leave the process
+        # running on roots that were never saved.
+        self.library.roots = cleaned
 
     def reload_library_roots(self) -> list[str]:
         """The library roots, read again from `settings.json` (the one place they are saved) so a
         long-running process sees roots another process added or removed. Without a readable
         file, the roots from `config.toml` stay."""
-        sf = self.settings_file
         with _settings_lock:
-            if sf.is_file():
-                try:
-                    data = json.loads(sf.read_text(encoding="utf-8"))
-                    if isinstance(data, dict) and isinstance(data.get("roots"), list):
-                        self.library.roots = [str(r) for r in data["roots"] if str(r).strip()]
-                except Exception:
-                    pass
+            return self._reload_library_roots_locked()
+
+    def _reload_library_roots_locked(self) -> list[str]:
+        sf = self.settings_file
+        if sf.is_file():
+            try:
+                data = json.loads(sf.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("roots"), list):
+                    self.library.roots = [str(r) for r in data["roots"] if str(r).strip()]
+            except Exception:
+                pass
         return list(self.library.roots)
+
+    def update_library_roots(self, change: Callable[[list[str]], list[str]]) -> list[str]:
+        """Read the saved roots, apply `change` and save, all under one hold of the settings lock
+        so overlapping updates (UI and CLI, a double click) cannot lose each other's change.
+        `change` gets the current roots and returns the new ones; it may raise to abort. Nothing
+        is written when it returns them unchanged. Returns the roots after the update."""
+        with _settings_lock:
+            current = [r for r in self._reload_library_roots_locked() if str(r).strip()]
+            new = change(list(current))
+            if new != current:
+                self._save_library_roots_locked(new)
+            return list(self.library.roots)
 
     def with_overrides(self, overrides: dict[str, Any]) -> Config:
         data = self.model_dump()
