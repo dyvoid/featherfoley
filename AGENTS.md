@@ -93,6 +93,12 @@ every handoff needs one.
   them reuse `web/e2e/fixtures.ts`. Stop after a round with no major issues, then do one bounded
   low-hanging-fruit pass. Rejected findings go into Review Decisions; new keyboard rules into the
   contract with a test.
+- A release candidate's review goes further: our own agents share blind spots, and reviewing only
+  past hotspots missed real bugs. Assign every file to a finding agent, CSS and docs included,
+  and have each list what it read. Ask the user for a review by a different model as well, and
+  verify its findings the same way. Stop only when that outside review finds no major issue, not
+  when our agents come up empty. A fresh agent reviews the fix commits once before the branch
+  lands.
 - Dev servers on distinct ports; stop the real `node .../vite` process, not the npm wrapper and not
   with `pkill -f` (it can match the caller's shell).
 
