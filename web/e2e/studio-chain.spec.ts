@@ -1229,6 +1229,20 @@ test.describe("Gate card", () => {
     await moduleRow(app, "Gate").getByRole("switch", { name: "Gate on" }).click();
     await expect(wave).not.toHaveAttribute("data-reduction", "true");
   });
+
+  test("P14 a viewed Gate draws its threshold on the waveform, following the knob at once", async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Gate");
+    const wave = studioShell(app).locator("canvas.sfx-editor-wave-canvas").first();
+    const level = async () => Number(await wave.getAttribute("data-clip-level"));
+    await expect.poll(level).toBeCloseTo(10 ** (-40 / 20), 5); // the default -40 dB
+    const release = await holdRenders(app);
+    await setKnob(app, "Gate", "Threshold", "-12");
+    await expect.poll(level).toBeCloseTo(10 ** (-12 / 20), 5);
+    release();
+    await moduleRow(app, "Gate").getByRole("switch", { name: "Gate on" }).click();
+    await expect(wave).not.toHaveAttribute("data-clip-level", /.+/);
+  });
 });
 
 test.describe("De-esser card", () => {

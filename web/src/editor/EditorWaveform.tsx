@@ -59,14 +59,15 @@ interface EditorWaveformProps {
   onCutMove?: (cut: SplitCut, sample: number, done: boolean) => void;
   /** A double-click on the Split waveform, off the cut lines: add a cut there. */
   onAddCut?: (sample: number) => void;
-  /** A hard limit the shown sound stays under (linear, at its scale): the Clipper's threshold or
-   * the Limiter's ceiling. Dashed lines at plus and minus it. */
+  /** A level the module acts at (linear, at the shown sound's scale): the Clipper's threshold, the
+   * Limiter's ceiling or the Gate's threshold. Dashed lines at plus and minus it, left out where
+   * they would sit on the centre line. */
   clipLevel?: number | null;
   /** The sound before the selected module, same length: drawn faintly behind the wave where
    * it reaches beyond the shown sound (the module view). */
   ghost?: Float32Array[] | null;
-  /** A dynamics module's gain reduction (dB, <= 0) every `hop` samples from `offset`: drawn
-   * as a line hanging from the top, 0 dB at the edge and `rangeDb` at mid-height. */
+  /** A dynamics module's gain reduction (dB, <= 0) every `hop` samples from `offset`: a line
+   * hanging from the top, or shading behind the wave (see ReductionTrace). */
   reduction?: ReductionTrace | null;
   /** The part of the file a search matched (samples, in the shown sound's frame): a band
    * behind the waveform. */
@@ -77,9 +78,17 @@ export interface ReductionTrace {
   db: Float32Array;
   hop: number;
   offset: number;
-  /** The line's scale: this many dB of reduction reach the middle of the waveform. */
+  /** "line": hanging from the top edge, `rangeDb` of reduction reaching the middle of the
+   * waveform. "shade": the columns behind the wave tinted, full at `rangeDb` (where a gate is
+   * closed, its attack and release included). */
+  style: "line" | "shade";
   rangeDb: number;
+  /** Its name and scale, on a pill at the top right. */
+  label: string;
 }
+
+/** Level lines closer than this to the centre line (px) are left out: they would read as it. */
+const LEVEL_LINE_MIN_PX = 3;
 
 const OVERVIEW_BUCKETS = 4096;
 const MIN_VIEW_SAMPLES = 256;
@@ -381,7 +390,9 @@ export const EditorWaveform = React.forwardRef<
   ) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const reductionCols = useRef<{
-      r: ReductionTrace;
+      db: Float32Array;
+      hop: number;
+      offset: number;
       start: number;
       end: number;
       w: number;
@@ -725,6 +736,52 @@ export const EditorWaveform = React.forwardRef<
           }
         }
 
+        // Gain reduction: the most per pixel column, kept while the trace and the view stay (the
+        // playhead redraws every frame during playback).
+        const r = st.reduction;
+        let cols: Float32Array | null = null;
+        if (r) {
+          const c = reductionCols.current;
+          cols =
+            c && c.db === r.db && c.hop === r.hop && c.offset === r.offset && c.start === st.viewStart && c.end === st.viewEnd && c.w === w
+              ? c.cols
+              : null;
+          if (!cols) {
+            cols = new Float32Array(Math.ceil(w)).fill(NaN);
+            for (let x = 0; x < cols.length; x++) {
+              const a = Math.floor((pxToSample(x) - r.offset) / r.hop);
+              const b = Math.max(a + 1, Math.ceil((pxToSample(x + 1) - r.offset) / r.hop));
+              if (b <= 0 || a >= r.db.length) {
+                continue;
+              }
+              let most = 0;
+              for (let i = Math.max(0, a); i < Math.min(r.db.length, b); i++) {
+                if (r.db[i] < most) {
+                  most = r.db[i];
+                }
+              }
+              cols[x] = most;
+            }
+            reductionCols.current = { db: r.db, hop: r.hop, offset: r.offset, start: st.viewStart, end: st.viewEnd, w, cols };
+          }
+        }
+
+        // Shaded reduction is processing (the fades' tint), behind the waveform so it stays
+        // readable: deeper where more is taken off.
+        if (r && cols && r.style === "shade") {
+          g.save();
+          g.fillStyle = COLORS.fade;
+          for (let x = 0; x < cols.length; x++) {
+            const most = cols[x];
+            if (Number.isNaN(most) || most >= 0) {
+              continue;
+            }
+            g.globalAlpha = Math.min(1, -most / r.rangeDb);
+            g.fillRect(x, 0, 1, wh);
+          }
+          g.restore();
+        }
+
         // Waveform — mono full height, stereo+ stacked in two halves
         const peaks = visiblePeaks();
         const nCh = peaks.mins.length;
@@ -808,7 +865,7 @@ export const EditorWaveform = React.forwardRef<
           }
           g.stroke();
 
-          if (st.clipLevel !== null && st.clipLevel < 1) {
+          if (st.clipLevel !== null && st.clipLevel < 1 && st.clipLevel * amp >= LEVEL_LINE_MIN_PX) {
             g.save();
             g.strokeStyle = COLORS.fadeLabel;
             g.globalAlpha = 0.8;
@@ -833,55 +890,34 @@ export const EditorWaveform = React.forwardRef<
           }
         }
 
-        if (st.reduction) {
-          // Gain reduction is processing: the fades' accent, hanging from the top edge.
-          const r = st.reduction;
-          const scale = wh / 2 / r.rangeDb;
-          // The most reduction per pixel column, kept while the trace and the view stay (the
-          // playhead redraws every frame during playback).
-          const c = reductionCols.current;
-          let cols = c?.r === r && c.start === st.viewStart && c.end === st.viewEnd && c.w === w ? c.cols : null;
-          if (!cols) {
-            cols = new Float32Array(Math.ceil(w)).fill(NaN);
+        if (r && cols) {
+          // Gain reduction is processing: the fades' accent, a line hanging from the top edge.
+          g.save();
+          if (r.style === "line") {
+            const scale = wh / 2 / r.rangeDb;
+            g.strokeStyle = COLORS.fadeLabel;
+            g.lineWidth = 1.5;
+            g.beginPath();
+            let started = false;
             for (let x = 0; x < cols.length; x++) {
-              const a = Math.floor((pxToSample(x) - r.offset) / r.hop);
-              const b = Math.max(a + 1, Math.ceil((pxToSample(x + 1) - r.offset) / r.hop));
-              if (b <= 0 || a >= r.db.length) {
+              const most = cols[x];
+              if (Number.isNaN(most)) {
+                started = false;
                 continue;
               }
-              let most = 0;
-              for (let i = Math.max(0, a); i < Math.min(r.db.length, b); i++) {
-                if (r.db[i] < most) {
-                  most = r.db[i];
-                }
+              const y = 1 + Math.min(r.rangeDb, -most) * scale;
+              if (started) {
+                g.lineTo(x + 0.5, y);
+              } else {
+                g.moveTo(x + 0.5, y);
+                started = true;
               }
-              cols[x] = most;
             }
-            reductionCols.current = { r, start: st.viewStart, end: st.viewEnd, w, cols };
+            g.stroke();
           }
-          g.save();
-          g.strokeStyle = COLORS.fadeLabel;
-          g.lineWidth = 1.5;
-          g.beginPath();
-          let started = false;
-          for (let x = 0; x < cols.length; x++) {
-            const most = cols[x];
-            if (Number.isNaN(most)) {
-              started = false;
-              continue;
-            }
-            const y = 1 + Math.min(r.rangeDb, -most) * scale;
-            if (started) {
-              g.lineTo(x + 0.5, y);
-            } else {
-              g.moveTo(x + 0.5, y);
-              started = true;
-            }
-          }
-          g.stroke();
           // Its name and scale, on a pill at the top right so the line can pass under it.
           g.font = '500 12px "Geist", ui-sans-serif, system-ui, sans-serif';
-          const label = `Gain reduction (top 0 dB, middle -${r.rangeDb} dB)`;
+          const label = r.label;
           const tw = g.measureText(label).width;
           const lx = w - tw - 48; // clear of an OUT marker at the end
           g.fillStyle = COLORS.pillBg;

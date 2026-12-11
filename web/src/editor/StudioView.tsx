@@ -113,7 +113,7 @@ import {
 import { coalescer } from "./audio/coalesce";
 import { encodeWav, WavFormat } from "./audio/wav";
 import { buildZip } from "./audio/zip";
-import { EditorWaveform, EditorWaveformHandle, type LoopMarkers } from "./EditorWaveform";
+import { EditorWaveform, EditorWaveformHandle, type LoopMarkers, type ReductionTrace } from "./EditorWaveform";
 import { OutputDialog } from "./OutputDialog";
 import {
   trapTab,
@@ -231,13 +231,14 @@ interface StudioViewProps {
   onStatus: (status: StudioStatus) => void;
 }
 
-/** The dynamics modules with cards of their own: how many dB of reduction reach the middle of
- * the waveform when their trace is drawn over it. */
-const DYNAMICS: Readonly<Record<string, { waveRangeDb: number }>> = {
-  compressor: { waveRangeDb: 24 },
-  gate: { waveRangeDb: 80 },
-  de_esser: { waveRangeDb: 48 },
-  limiter: { waveRangeDb: 24 },
+/** The dynamics modules with cards of their own, and how their trace is drawn over the waveform:
+ * a line with `waveRangeDb` of reduction reaching its middle, or (the Gate, where *where* it acts
+ * matters most) shading that is full at `waveRangeDb`. */
+const DYNAMICS: Readonly<Record<string, { wave: "line" | "shade"; waveRangeDb: number }>> = {
+  compressor: { wave: "line", waveRangeDb: 24 },
+  gate: { wave: "shade", waveRangeDb: 24 },
+  de_esser: { wave: "line", waveRangeDb: 48 },
+  limiter: { wave: "line", waveRangeDb: 24 },
 };
 const isDynamics = (type: string): boolean => Object.prototype.hasOwnProperty.call(DYNAMICS, type);
 
@@ -1209,8 +1210,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const limiterDefaultCeiling = Number(
     moduleDefs?.find((d) => d.type === "limiter")?.params.properties.ceiling_db?.default ?? -1
   );
+  // The Gate's threshold is a level its peak detector opens at: drawn straight from the knob.
+  const gateDefaultThreshold = Number(
+    moduleDefs?.find((d) => d.type === "gate")?.params.properties.threshold_db?.default ?? -40
+  );
+  const gateThresholdDb =
+    viewedModule?.type === "gate"
+      ? Number(viewedModule.params.threshold_db ?? gateDefaultThreshold)
+      : gateDefaultThreshold;
   const viewClipLevel =
-    moduleOutOnWave && viewedModule?.type === "limiter" && viewedModule.enabled
+    moduleOutOnWave && viewedModule?.type === "gate" && viewedModule.enabled
+      ? 10 ** (gateThresholdDb / 20)
+      : moduleOutOnWave && viewedModule?.type === "limiter" && viewedModule.enabled
       ? 10 ** (Number(viewedModule.params.ceiling_db ?? limiterDefaultCeiling) / 20)
       : moduleOutOnWave && viewedModule?.type === "clipper" && viewedModule.enabled
       ? paramsPending || rendering
@@ -1230,16 +1241,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const viewedKind = viewedDynamics ? DYNAMICS[viewedDynamics.type] : null;
   const viewDynTrace = viewedDynamics && moduleViewActive ? moduleView?.trace ?? null : null;
   const viewReduction = useMemo(
-    () =>
+    (): ReductionTrace | null =>
       viewDynTrace && moduleView && viewedKind
         ? {
             db: viewDynTrace.gainDb,
             hop: viewDynTrace.hop,
             offset: moduleView.region[0],
+            style: viewedKind.wave,
             rangeDb: viewedKind.waveRangeDb,
+            // The threshold follows its knob at once; the shading comes with the render.
+            label:
+              viewedKind.wave === "shade"
+                ? `Gate closed (full shade at -${viewedKind.waveRangeDb} dB), threshold ${gateThresholdDb.toFixed(1)} dB`
+                : `Gain reduction (top 0 dB, middle -${viewedKind.waveRangeDb} dB)`,
           }
         : null,
-    [viewDynTrace, moduleView, viewedKind]
+    [viewDynTrace, moduleView, viewedKind, gateThresholdDb]
   );
   // Latest marker positions for the keyboard handler. Synced every render and
   // advanced immediately on each nudge, so keys pressed faster than React
