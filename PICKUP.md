@@ -9,15 +9,7 @@ What to do next and why.
 
 ## Next task
 
-Release v1.0.0. v1 is feature complete and adds nothing more; every other
-[Roadmap](docs/ROADMAP.md) row waits until after it.
-
-The release pass: CI green on all four jobs; the full Python and e2e suites pass on the Windows
-machine; a real-machine run of install, indexing, search with a cold model, every Studio page,
-every export format (dither, bext/iXML, smpl loops in a sampler), CLI and MCP driven by an agent,
-and a LAN client; an index and `config.toml` from 0.2.0 open without loss or say what to do; the
-README, overview, Third-Party Notices and CLI reference are true (Linux is "should work": CI
-only); version 1.0.0 in `pyproject.toml` and `web/package.json`.
+Take the [Roadmap](docs/ROADMAP.md) row the user picks.
 
 ## Open work
 
