@@ -2597,17 +2597,33 @@ body.sfx-resizing-x {
 }
 
 /* Variations page: round-robin takes */
+/* The takes panel takes the page's spare height, and its rows grow into it. */
+.sfx-takes-panel {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
 .sfx-var-takes-grid {
-  /* Three wide columns: the takes are the point of the page. Fixed row
-     height; the page scrolls when there are more than fit. */
+  /* Three wide columns: the takes are the point of the page. Rows share the
+     panel's spare height, at least --sfx-take-h each; a card stops growing at
+     --sfx-take-max-h. Past what fits, the page scrolls. */
   --sfx-take-h: 128px;
+  --sfx-take-max-h: 280px;
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: repeat(
     auto-fill,
     minmax(max(260px, calc((100% - 2 * var(--space-3)) / 3)), 1fr)
   );
-  grid-auto-rows: var(--sfx-take-h);
+  grid-auto-rows: minmax(var(--sfx-take-h), 1fr);
   gap: var(--space-3);
+}
+
+.sfx-var-takes-grid > .sfx-var-take-card {
+  align-self: start;
+  height: 100%;
+  max-height: var(--sfx-take-max-h);
 }
 
 .sfx-var-take-card {
@@ -2707,11 +2723,16 @@ body.sfx-resizing-x {
 .sfx-var-wave-wrap {
   position: relative;
   width: 100%;
+  flex: 1;
+  min-height: 72px;
 }
 
+/* Absolute, so the canvas's backing-store size never props the card open. */
 .sfx-var-wave-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 72px;
+  height: 100%;
   display: block;
   border-radius: var(--radius-xs);
 }
