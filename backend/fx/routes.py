@@ -409,9 +409,6 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
                     "tilt_db": t.tilt_db,
                     "attack_db": t.attack_db,
                     "timing_ms": t.timing_ms,
-                    "pitch_curve": t.pitch_curve,
-                    "volume_curve": t.volume_curve,
-                    "peaks": t.peaks,
                 }
             )
         head = json.dumps(

@@ -207,7 +207,8 @@ function fmtTick(t: number, step: number): string {
   return `${Math.round(s)}s`;
 }
 
-function peaksFor(
+/** The min and max of `ch` over `buckets` equal parts of [from, to). */
+export function peaksFor(
   ch: Float32Array,
   from: number,
   to: number,

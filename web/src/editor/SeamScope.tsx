@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef } from "react";
+import { peaksFor } from "./EditorWaveform";
 
 interface SeamScopeProps {
   /** Channel 0 on both sides of the baked loop's wrap, as the backend sends it
@@ -172,17 +173,23 @@ export const SeamScope: React.FC<SeamScopeProps> = ({ seam, hasCrossfade }) => {
 };
 
 interface VariationWaveCardCanvasProps {
-  peaks: ArrayLike<number>;
-  pitchCurve: ArrayLike<number>;
-  volumeCurve: ArrayLike<number>;
+  /** The take's audio: drawn as the source card draws its waveform, one lane per channel. */
+  channels: readonly Float32Array[];
   isActive: boolean;
   playheadRatio?: number | null;
 }
 
-export const VariationWaveCardCanvas: React.FC<
-  VariationWaveCardCanvasProps
-> = ({ peaks, pitchCurve, volumeCurve, isActive, playheadRatio = null }) => {
+type Columns = { width: number; mins: Float32Array[]; maxs: Float32Array[] };
+
+export const VariationWaveCardCanvas: React.FC<VariationWaveCardCanvasProps> = ({
+  channels,
+  isActive,
+  playheadRatio = null,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // The min/max per pixel column, kept while the width and audio stay, so a moving playhead
+  // does not scan the take again every frame.
+  const columnsRef = useRef<{ key: readonly Float32Array[]; cols: Columns } | null>(null);
 
   const draw = useCallback(() => {
     const cv = canvasRef.current;
@@ -204,72 +211,58 @@ export const VariationWaveCardCanvas: React.FC<
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
+    if (channels.length === 0 || w < 1) {
+      return;
+    }
+
+    const buckets = Math.max(1, Math.floor(w));
+    let cached = columnsRef.current;
+    if (!cached || cached.key !== channels || cached.cols.width !== buckets) {
+      const mins: Float32Array[] = [];
+      const maxs: Float32Array[] = [];
+      for (const ch of channels) {
+        const p = peaksFor(ch, 0, ch.length, buckets);
+        mins.push(p.min);
+        maxs.push(p.max);
+      }
+      cached = { key: channels, cols: { width: buckets, mins, maxs } };
+      columnsRef.current = cached;
+    }
+    const { mins, maxs } = cached.cols;
 
     const waveColor = readTokenColor(
       isActive ? "--primary-400" : "--gray-500",
       isActive ? "#7a86f5" : "#6c7385"
     );
-    const pitchColor = readTokenColor("--accent-1-400", "#e6b85c");
-    const volColor = readTokenColor("--accent-2-400", "#58b5c9");
-    const playheadColor = readTokenColor(
-      "--text-primary",
-      "rgba(255, 255, 255, 0.95)"
-    );
+    const gridColor = readTokenColor("--border-subtle", "rgba(255, 255, 255, 0.10)");
+    const playheadColor = readTokenColor("--text-primary", "rgba(255, 255, 255, 0.95)");
 
-    const midY = h / 2;
-    const bins = peaks.length;
-    if (bins === 0) {
-      return;
-    }
-
-    // Draw mirrored waveform bars
-    const step = w / bins;
-    const barW = Math.max(1.2, step - 1);
-    g.fillStyle = waveColor;
-    for (let i = 0; i < bins; i++) {
-      const amp = Math.max(0.05, peaks[i]);
-      const bh = amp * (h - 6);
-      g.fillRect(i * step, midY - bh / 2, barW, bh);
-    }
-
-    // Draw Volume modulation spline
-    if (volumeCurve.length > 1) {
-      g.strokeStyle = volColor;
-      g.lineWidth = 1.1;
-      g.globalAlpha = 0.65;
+    const rowH = h / channels.length;
+    g.lineWidth = 1;
+    for (let ci = 0; ci < channels.length; ci++) {
+      const midY = rowH * ci + rowH / 2;
+      const amp = rowH / 2 - 2;
+      g.strokeStyle = gridColor;
       g.beginPath();
-      for (let i = 0; i < volumeCurve.length; i++) {
-        const x = (i / (volumeCurve.length - 1)) * w;
-        const y = midY - volumeCurve[i] * (h * 0.38);
-        if (i === 0) {
-          g.moveTo(x, y);
-        } else {
-          g.lineTo(x, y);
-        }
+      g.moveTo(0, midY);
+      g.lineTo(w, midY);
+      if (ci > 0) {
+        g.moveTo(0, rowH * ci);
+        g.lineTo(w, rowH * ci);
+      }
+      g.stroke();
+
+      g.strokeStyle = waveColor;
+      g.beginPath();
+      for (let x = 0; x < buckets; x++) {
+        const y0 = midY - Math.min(1, maxs[ci][x]) * amp;
+        const y1 = midY - Math.max(-1, mins[ci][x]) * amp;
+        g.moveTo(x + 0.5, y0);
+        g.lineTo(x + 0.5, Math.max(y0 + 0.5, y1));
       }
       g.stroke();
     }
 
-    // Draw Pitch modulation spline
-    if (pitchCurve.length > 1) {
-      g.strokeStyle = pitchColor;
-      g.lineWidth = 1.4;
-      g.globalAlpha = 0.9;
-      g.beginPath();
-      for (let i = 0; i < pitchCurve.length; i++) {
-        const x = (i / (pitchCurve.length - 1)) * w;
-        const y = midY - pitchCurve[i] * (h * 0.4);
-        if (i === 0) {
-          g.moveTo(x, y);
-        } else {
-          g.lineTo(x, y);
-        }
-      }
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-
-    // Non-interactive mini playhead
     if (playheadRatio !== null && playheadRatio >= 0 && playheadRatio <= 1) {
       const px = Math.max(0.75, Math.min(w - 0.75, playheadRatio * w));
       g.strokeStyle = playheadColor;
@@ -280,7 +273,7 @@ export const VariationWaveCardCanvas: React.FC<
       g.stroke();
       g.lineWidth = 1;
     }
-  }, [peaks, pitchCurve, volumeCurve, isActive, playheadRatio]);
+  }, [channels, isActive, playheadRatio]);
 
   const drawRef = useRef(draw);
   drawRef.current = draw;
@@ -299,11 +292,5 @@ export const VariationWaveCardCanvas: React.FC<
     return () => ro.disconnect();
   }, []);
 
-  return (
-    <canvas
-      ref={canvasRef}
-      className="sfx-var-wave-canvas"
-      aria-label="Variation waveform and modulation spline preview"
-    />
-  );
+  return <canvas ref={canvasRef} className="sfx-var-wave-canvas" aria-label="Take waveform" />;
 };
