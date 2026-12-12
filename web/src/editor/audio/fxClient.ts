@@ -79,6 +79,9 @@ export interface FxTake {
   durationS: number;
   /** Overall pitch shift in semitones. */
   semitones: number;
+  /** Pitch and level over the take in [-1, 1] of the spec's ranges. */
+  pitchCurve: number[];
+  volumeCurve: number[];
 }
 
 export interface FxVariations {
@@ -94,6 +97,8 @@ interface TakeJson {
   frames: number;
   scale: number;
   semitones: number;
+  pitch_curve: number[];
+  volume_curve: number[];
 }
 
 export type FxSourceRef =
@@ -439,6 +444,8 @@ export function decodeVariations(buf: ArrayBuffer): FxVariations {
       sampleRate: head.sample_rate,
       durationS: t.frames / Math.max(1, head.sample_rate),
       semitones: t.semitones,
+      pitchCurve: t.pitch_curve,
+      volumeCurve: t.volume_curve,
     };
   });
   return { seed: head.seed, takes };

@@ -15,6 +15,7 @@ import pytest
 from featherfoley.fx.variation_spec import VariationSpec
 from featherfoley.fx.variations import (
     CEILING_DBFS,
+    CURVE_BINS,
     DIMS,
     HIT_MS,
     find_hit,
@@ -176,6 +177,7 @@ def test_takes_never_pass_the_ceiling_and_keep_their_channels() -> None:
         assert t.audio.shape[0] == 2
         assert np.isfinite(t.audio).all()
         assert float(np.max(np.abs(t.audio))) <= 10 ** (CEILING_DBFS / 20) + 1e-6
+        assert len(t.pitch_curve) == len(t.volume_curve) == CURVE_BINS
 
 
 def test_the_hit_is_found_after_a_silent_lead_in() -> None:

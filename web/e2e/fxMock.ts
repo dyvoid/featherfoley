@@ -736,6 +736,8 @@ export class FxMock {
             tilt_db: 0,
             attack_db: 0,
             timing_ms: 0,
+            pitch_curve: Array(64).fill(0),
+            volume_curve: Array(64).fill(0),
           },
         };
       });

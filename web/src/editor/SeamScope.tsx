@@ -175,6 +175,9 @@ export const SeamScope: React.FC<SeamScopeProps> = ({ seam, hasCrossfade }) => {
 interface VariationWaveCardCanvasProps {
   /** The take's audio: drawn as the source card draws its waveform, one lane per channel. */
   channels: readonly Float32Array[];
+  /** Pitch (amber) and level (teal) over the take in [-1, 1], drawn over the waveform. */
+  pitchCurve: ArrayLike<number>;
+  volumeCurve: ArrayLike<number>;
   isActive: boolean;
   playheadRatio?: number | null;
 }
@@ -183,6 +186,8 @@ type Columns = { width: number; mins: Float32Array[]; maxs: Float32Array[] };
 
 export const VariationWaveCardCanvas: React.FC<VariationWaveCardCanvasProps> = ({
   channels,
+  pitchCurve,
+  volumeCurve,
   isActive,
   playheadRatio = null,
 }) => {
@@ -263,6 +268,30 @@ export const VariationWaveCardCanvas: React.FC<VariationWaveCardCanvasProps> = (
       g.stroke();
     }
 
+    const curve = (pts: ArrayLike<number>, color: string, width: number, alpha: number, reach: number) => {
+      if (pts.length < 2) {
+        return;
+      }
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      g.globalAlpha = alpha;
+      g.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const x = (i / (pts.length - 1)) * w;
+        const y = h / 2 - pts[i] * (h * reach);
+        if (i === 0) {
+          g.moveTo(x, y);
+        } else {
+          g.lineTo(x, y);
+        }
+      }
+      g.stroke();
+      g.globalAlpha = 1;
+      g.lineWidth = 1;
+    };
+    curve(volumeCurve, readTokenColor("--accent-2-400", "#58b5c9"), 1.1, 0.65, 0.38);
+    curve(pitchCurve, readTokenColor("--accent-1-400", "#e6b85c"), 1.4, 0.9, 0.4);
+
     if (playheadRatio !== null && playheadRatio >= 0 && playheadRatio <= 1) {
       const px = Math.max(0.75, Math.min(w - 0.75, playheadRatio * w));
       g.strokeStyle = playheadColor;
@@ -273,7 +302,7 @@ export const VariationWaveCardCanvas: React.FC<VariationWaveCardCanvasProps> = (
       g.stroke();
       g.lineWidth = 1;
     }
-  }, [channels, isActive, playheadRatio]);
+  }, [channels, pitchCurve, volumeCurve, isActive, playheadRatio]);
 
   const drawRef = useRef(draw);
   drawRef.current = draw;
@@ -292,5 +321,5 @@ export const VariationWaveCardCanvas: React.FC<VariationWaveCardCanvasProps> = (
     return () => ro.disconnect();
   }, []);
 
-  return <canvas ref={canvasRef} className="sfx-var-wave-canvas" aria-label="Take waveform" />;
+  return <canvas ref={canvasRef} className="sfx-var-wave-canvas" aria-label="Take waveform with its pitch and level curves" />;
 };

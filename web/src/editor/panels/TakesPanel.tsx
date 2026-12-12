@@ -184,6 +184,8 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
                 <div className="sfx-var-wave-wrap">
                   <VariationWaveCardCanvas
                     channels={v.channels}
+                    pitchCurve={v.pitchCurve}
+                    volumeCurve={v.volumeCurve}
                     isActive={isAct}
                     playheadRatio={isTakePlaying ? p.varPlayRatio : null}
                   />

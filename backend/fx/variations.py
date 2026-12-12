@@ -49,8 +49,9 @@ SLOT_JITTER = 0.5
 #: Share of the tilt that follows the take's level (a harder hit is brighter).
 TONE_FOLLOWS_LEVEL = 0.6
 
-#: Points on the movement curve along the source.
+#: Points on the movement curve along the source; the take cards draw CURVE_BINS of them.
 CURVE_STEPS = 256
+CURVE_BINS = 64
 #: Peak ceiling of every take (dBFS).
 CEILING_DBFS = -0.2
 #: The onset is the first sample reaching this share of the sound's peak.
@@ -94,6 +95,10 @@ class Take:
     tilt_db: float
     attack_db: float
     timing_ms: float
+    #: Pitch and level over the take in [-1, 1] of the spec's ranges, CURVE_BINS points each,
+    #: drawn over the take's waveform.
+    pitch_curve: list[float]
+    volume_curve: list[float]
 
 
 @dataclass(frozen=True)
@@ -315,6 +320,8 @@ def make_take(audio: dsp.Audio, sr: int, spec: VariationSpec, plan: Plan) -> Tak
             0.0,
             0.0,
             0.0,
+            [0.0] * CURVE_BINS,
+            [0.0] * CURVE_BINS,
         )
 
     # 1. The hit.
@@ -390,6 +397,14 @@ def make_take(audio: dsp.Audio, sr: int, spec: VariationSpec, plan: Plan) -> Tak
     if peak > ceiling:
         y = dsp.scale(y, ceiling / peak)
 
+    # Display curves, in [-1, 1] of the spec's ranges, over the take.
+    pick = np.linspace(0, CURVE_STEPS - 1, CURVE_BINS).round().astype(int)
+    pitch_span = max(1.0, spec.pitch_cents + spec.movement_cents)
+    pitch_curve = np.clip((cents + drift[pick]) / pitch_span, -1, 1)
+    level_span = max(0.1, spec.level_db + spec.attack_db)
+    at = np.linspace(0, m - 1, CURVE_BINS).round().astype(int)
+    volume_curve = np.clip(gain_db[at] / level_span, -1, 1)
+
     return Take(
         index=plan.index,
         seed=plan.seed,
@@ -400,4 +415,6 @@ def make_take(audio: dsp.Audio, sr: int, spec: VariationSpec, plan: Plan) -> Tak
         tilt_db=round(float(tilt_db), 2),
         attack_db=round(float(attack_db), 2),
         timing_ms=round(float(timing_ms), 2),
+        pitch_curve=pitch_curve.tolist(),
+        volume_curve=volume_curve.tolist(),
     )
