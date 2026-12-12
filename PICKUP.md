@@ -19,6 +19,11 @@ After v1:
 
 ## Open questions
 
+- Variations ([ADR 0035](docs/adr/0035-variations-hit-and-tail-generator.md)): the defaults in
+  `backend/fx/variation_spec.py` come from published thresholds and practice, not listening.
+  Try them on impacts, footsteps and a ringing sound; Timing and Tail are the likeliest to need
+  smaller defaults.
+
 - Loop search ([ADR 0030](docs/adr/0030-loop-search-on-the-backend.md)) still gives one-shots
   with a long decaying tail (low-scoring) suggestions.
 

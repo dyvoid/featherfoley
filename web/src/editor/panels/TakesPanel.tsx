@@ -32,10 +32,10 @@ interface TakesPanelProps {
   gridRef: React.RefObject<HTMLDivElement>;
 }
 
-const signedSt = (st: number): string => {
-  const text = Math.abs(st).toFixed(1);
-  // Rounds to zero: no sign, so it never reads "-0.0".
-  return text === "0.0" ? text : `${st > 0 ? "+" : "-"}${text}`;
+const signedCents = (st: number): string => {
+  const cents = Math.round(st * 100);
+  // Rounds to zero: no sign, so it never reads "-0".
+  return cents === 0 ? "0" : `${cents > 0 ? "+" : "-"}${Math.abs(cents)}`;
 };
 
 /** Variations page, full width: the generated round-robin takes. */
@@ -137,7 +137,7 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
                     <span className="sfx-var-take-title">Take {idx + 1}</span>
                   </label>
                   <span className="sfx-var-take-meta ds-tnum">
-                    {v.durationS.toFixed(2)} s · {signedSt(v.semitones)} st
+                    {v.durationS.toFixed(2)} s · {signedCents(v.semitones)} cents
                   </span>
                   <div className="sfx-var-take-actions">
                     <button

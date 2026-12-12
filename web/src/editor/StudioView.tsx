@@ -2923,9 +2923,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
     (v: GeneratedVariation, idx: number) => {
       playVariationOnce(v, idx);
       setStatusMsg(
-        `Auditioning ${v.name} (${
-          v.semitones >= 0 ? `+${v.semitones.toFixed(1)}` : v.semitones.toFixed(1)
-        } st · ${v.durationS.toFixed(2)}s)`
+        `Auditioning ${v.name} (${v.semitones >= 0 ? "+" : ""}${Math.round(
+          v.semitones * 100
+        )} cents · ${v.durationS.toFixed(2)}s)`
       );
     },
     [playVariationOnce]
@@ -2956,7 +2956,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             takesGridRef.current?.scrollIntoView({ block: "nearest" })
           );
         }
-        setStatusMsg(`Generated ${batch.length} ${varSpec.mode} round-robin variations`);
+        setStatusMsg(`Generated ${batch.length} round-robin variations`);
       })
       .catch((err: unknown) => {
         if (!signal.aborted) {
@@ -4540,6 +4540,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                       {varSpec && varDefaults && (
                         <VariationControls
                           varSpec={varSpec}
+                          defaults={varDefaults}
                           onChange={(patch) => setVarSpec((s) => (s ? { ...s, ...patch } : s))}
                           onReset={() =>
                             setVarSpec((s) => ({ ...varDefaults, count: s?.count ?? varDefaults.count }))

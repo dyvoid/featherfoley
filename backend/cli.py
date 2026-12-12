@@ -1300,51 +1300,31 @@ def cmd_variations_generate(
     count: Annotated[
         int | None, typer.Option("--count", "-n", help=_spec_help("count"), show_default=False)
     ] = None,
-    mode: Annotated[
-        str | None, typer.Option("--mode", help=_spec_help("mode"), show_default=False)
+    style: Annotated[
+        str | None, typer.Option("--style", help=_spec_help("pitch_style"), show_default=False)
     ] = None,
     pitch: Annotated[
-        float | None, typer.Option("--pitch", help=_spec_help("pitch_shift"), show_default=False)
+        float | None, typer.Option("--pitch", help=_spec_help("pitch_cents"), show_default=False)
     ] = None,
-    drift: Annotated[
+    movement: Annotated[
         float | None,
-        typer.Option("--drift", help=_spec_help("drift_amount"), show_default=False),
+        typer.Option("--movement", help=_spec_help("movement_cents"), show_default=False),
     ] = None,
-    volume: Annotated[
-        float | None,
-        typer.Option("--volume", help=_spec_help("volume_amount"), show_default=False),
+    level: Annotated[
+        float | None, typer.Option("--level", help=_spec_help("level_db"), show_default=False)
     ] = None,
-    points: Annotated[
-        int | None,
-        typer.Option("--points", help=_spec_help("control_points"), show_default=False),
-    ] = None,
-    unlink: Annotated[
-        bool,
-        typer.Option("--unlink", help="The volume moves on its own, not with the pitch drift."),
-    ] = False,
     tone: Annotated[
-        float | None, typer.Option("--tone", help=_spec_help("tone_spread"), show_default=False)
+        float | None, typer.Option("--tone", help=_spec_help("tone_db"), show_default=False)
     ] = None,
     attack: Annotated[
-        float | None,
-        typer.Option("--attack", help=_spec_help("attack_snap"), show_default=False),
+        float | None, typer.Option("--attack", help=_spec_help("attack_db"), show_default=False)
     ] = None,
-    length: Annotated[
-        float | None,
-        typer.Option("--length", help=_spec_help("length_spread_pct"), show_default=False),
+    timing: Annotated[
+        float | None, typer.Option("--timing", help=_spec_help("timing_ms"), show_default=False)
     ] = None,
-    protect_start: Annotated[
-        float | None,
-        typer.Option("--protect-start", help=_spec_help("protect_start_pct"), show_default=False),
+    tail: Annotated[
+        float | None, typer.Option("--tail", help=_spec_help("tail_pct"), show_default=False)
     ] = None,
-    protect_end: Annotated[
-        float | None,
-        typer.Option("--protect-end", help=_spec_help("protect_end_pct"), show_default=False),
-    ] = None,
-    no_formants: Annotated[
-        bool,
-        typer.Option("--no-formants", help="Leave the tone shift that comes with a pitch shift."),
-    ] = False,
     seed: Annotated[
         int | None,
         typer.Option(
@@ -1371,18 +1351,14 @@ def cmd_variations_generate(
     out keep their defaults; existing files are kept (a new name gets " (2)")."""
     given: dict[str, Any] = {
         "count": count,
-        "mode": mode,
-        "pitch_shift": pitch,
-        "drift_amount": drift,
-        "volume_amount": volume,
-        "control_points": points,
-        "link_pitch_and_volume": False if unlink else None,
-        "tone_spread": tone,
-        "attack_snap": attack,
-        "length_spread_pct": length,
-        "protect_start_pct": protect_start,
-        "protect_end_pct": protect_end,
-        "preserve_formants": False if no_formants else None,
+        "pitch_style": style,
+        "pitch_cents": pitch,
+        "movement_cents": movement,
+        "level_db": level,
+        "tone_db": tone,
+        "attack_db": attack,
+        "timing_ms": timing,
+        "tail_pct": tail,
     }
 
     def render(res: VariationsResult) -> None:
@@ -1393,7 +1369,7 @@ def cmd_variations_generate(
         for f in res.files:
             console.print(
                 f"  {escape(Path(f.target or '').name)}  {f.duration_s:.2f} s  "
-                f"{f.semitones:+.2f} st"
+                f"{f.semitones * 100:+.0f} cents  {f.level_db:+.1f} dB"
             )
 
     _execute(

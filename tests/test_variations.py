@@ -1,4 +1,4 @@
-"""Variations (ADR 0029): the generator, its Studio route and its command."""
+"""Variations (ADR 0035): the generator, its Studio route and its command."""
 
 # ruff: noqa: F811  (test arguments named after the imported fixtures)
 
@@ -16,8 +16,10 @@ from featherfoley.fx.variation_spec import VariationSpec
 from featherfoley.fx.variations import (
     CEILING_DBFS,
     CURVE_BINS,
-    MELODIC_STEPS,
+    DIMS,
+    HIT_MS,
     PEAK_BINS,
+    find_hit,
     generate,
     plan_batch,
 )
@@ -49,24 +51,18 @@ def _pitch_st(y: F32, ref_hz: float) -> float:
     return 12 * math.log2(int(np.argmax(mag)) * SR / (8 * n) / ref_hz)
 
 
-# Recorded from this generator (not the former browser one, which used another random source).
-GOLDEN = [
-    # index, seed, semitones, frames, rms
-    (0, 2267083713, 0.5258, 50400, 0.11118),
-    (1, 218938924, -0.9036, 51396, 0.11744),
-    (2, 2465761431, 1.1062, 48828, 0.12292),
-    (3, 417616642, -0.3617, 48553, 0.11878),
-]
-
-
-def test_a_fixed_seed_gives_the_recorded_takes() -> None:
-    takes = generate(_hit(), SR, VariationSpec(count=4), 20261206)
-    got = [(t.index, t.seed, t.semitones, t.audio.shape[1], _rms(t.audio)) for t in takes]
-    for (i, seed, st, frames, rms), g in zip(GOLDEN, got, strict=True):
-        assert g[:2] == (i, seed)
-        assert g[2] == pytest.approx(st, abs=1e-4)
-        assert g[3] == frames
-        assert g[4] == pytest.approx(rms, rel=1e-3)
+def _all_off(**kw: Any) -> VariationSpec:
+    """A spec that varies only what `kw` turns on."""
+    base: dict[str, Any] = {
+        "pitch_cents": 0,
+        "movement_cents": 0,
+        "level_db": 0,
+        "tone_db": 0,
+        "attack_db": 0,
+        "timing_ms": 0,
+        "tail_pct": 0,
+    }
+    return VariationSpec(**{**base, **kw})
 
 
 def test_a_take_is_its_seed_and_index() -> None:
@@ -79,64 +75,118 @@ def test_a_take_is_its_seed_and_index() -> None:
     assert not np.array_equal(other.audio, batch[3].audio)
 
 
-def test_a_batch_spreads_its_takes_over_the_pitch_range() -> None:
-    plans = plan_batch(6, 1)
-    assert sorted(p.slot for p in plans) == pytest.approx([-5 / 6, -0.5, -1 / 6, 1 / 6, 0.5, 5 / 6])
-    assert len({p.seed for p in plans}) == 6
-    takes = generate(_hit(), SR, VariationSpec(count=6, pitch_shift=100), 1)
-    semis = sorted(t.semitones for t in takes)
-    # Evenly spaced slots with a little jitter: no two takes share a pitch.
-    assert min(np.diff(semis)) > 0.2
+@pytest.mark.parametrize("count", [2, 6, 12])
+def test_a_batch_fills_every_setting_evenly_and_stays_in_range(count: int) -> None:
+    plans = plan_batch(count, 1)
+    assert len({p.seed for p in plans}) == count
+    for d in range(len(DIMS)):
+        values = sorted(p.slots[d] for p in plans)
+        assert all(-1 <= v <= 1 for v in values)
+        # One take per stratum: each setting is spread over its whole range, none clumps.
+        strata = [int((v + 1) / 2 * count - 1e-9) for v in values]
+        assert strata == list(range(count))
 
 
-@pytest.mark.parametrize("seed", range(4))
-def test_the_pitch_moves_by_the_reported_semitones_and_the_length_stays(seed: int) -> None:
-    spec = VariationSpec(
-        count=1,
-        pitch_shift=100,
-        drift_amount=0,
-        volume_amount=0,
-        tone_spread=0,
-        attack_snap=0,
-        length_spread_pct=0,
-        preserve_formants=False,
-    )
+def test_the_batch_design_keeps_takes_apart() -> None:
+    plans = plan_batch(6, 3)
+    pts = np.array([p.slots for p in plans])
+    gaps = [np.linalg.norm(a - b) for i, a in enumerate(pts) for b in pts[i + 1 :]]
+    assert min(gaps) > 0.5
+
+
+def test_settings_stay_inside_their_ranges() -> None:
+    spec = VariationSpec(count=12, pitch_cents=300, level_db=3, tone_db=4, attack_db=5, timing_ms=6)
+    for t in generate(_hit(), SR, spec, 4):
+        assert abs(t.semitones) <= 3 + 1e-9
+        assert abs(t.level_db) <= 3 and abs(t.tilt_db) <= 4
+        assert abs(t.attack_db) <= 5 and abs(t.timing_ms) <= 6
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_natural_pitch_moves_pitch_and_length_together(seed: int) -> None:
+    take = generate(_hit()[:1], SR, _all_off(count=1, pitch_cents=600), seed)[0]
+    assert _pitch_st(take.audio[0], 440) == pytest.approx(take.semitones, abs=0.03)
+    assert take.length_ratio == pytest.approx(2 ** (-take.semitones / 12), abs=0.002)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_fixed_length_moves_the_pitch_and_keeps_the_length(seed: int) -> None:
+    spec = _all_off(count=1, pitch_cents=600, pitch_style="fixed_length")
     take = generate(_hit()[:1], SR, spec, seed)[0]
     assert take.audio.shape == (1, SR)
-    assert _pitch_st(take.audio[0], 440) == pytest.approx(take.semitones, abs=0.02)
+    assert _pitch_st(take.audio[0], 440) == pytest.approx(take.semitones, abs=0.03)
 
 
-def test_length_spread_changes_the_length_but_not_the_pitch() -> None:
-    spec = VariationSpec(
-        count=8,
-        pitch_shift=0,
-        drift_amount=0,
-        tone_spread=0,
-        length_spread_pct=25,
-        preserve_formants=False,
-    )
-    takes = generate(_hit()[:1], SR, spec, 5)
-    ratios = [t.length_ratio for t in takes]
-    assert all(0.75 <= r <= 1.25 for r in ratios)
-    assert max(ratios) - min(ratios) > 0.05
-    for t in takes:
-        assert _pitch_st(t.audio[0], 440) == pytest.approx(0, abs=0.05)
+def test_fixed_length_leaves_the_hit_unstretched() -> None:
+    """The hit is resampled only: its first cycles match a plain resample of the source."""
+    spec = _all_off(count=1, pitch_cents=600, pitch_style="fixed_length")
+    natural = generate(_hit()[:1], SR, _all_off(count=1, pitch_cents=600), 5)[0]
+    fixed = generate(_hit()[:1], SR, spec, 5)[0]
+    # The join to the stretched body starts 5 ms before the hit's end (30 ms, shorter when
+    # pitched up).
+    head = round(0.015 * SR)
+    assert np.allclose(fixed.audio[0, :head], natural.audio[0, :head], atol=1e-5)
+
+
+def test_with_everything_off_a_take_is_the_source() -> None:
+    x = _hit()
+    take = generate(x, SR, _all_off(count=1), 8)[0]
+    assert np.allclose(take.audio, x, atol=1e-6)
+
+
+def _noise_hit() -> F32:
+    t = np.arange(SR) / SR
+    rng = np.random.default_rng(0)
+    return (rng.standard_normal((2, SR)) * 0.3 * np.exp(-t * 3)).astype(np.float32)
+
+
+def test_tails_differ_and_hits_do_not() -> None:
+    x = _noise_hit()
+    a, b = generate(x, SR, _all_off(count=2, tail_pct=100), 9)
+    head = round(0.025 * SR)
+    assert np.allclose(a.audio[:, :head], b.audio[:, :head], atol=1e-6)
+    late = slice(round(0.3 * SR), round(0.6 * SR))
+    # Overlapping tails no longer match sample for sample...
+    assert abs(np.corrcoef(a.audio[0, late], b.audio[0, late])[0, 1]) < 0.5
+    # ...and keep their level.
+    assert _rms(a.audio[:, late]) == pytest.approx(_rms(x[:, late]), rel=0.15)
+
+
+def test_the_tail_keeps_a_ringing_tone_at_its_level() -> None:
+    x = _hit()
+    take = generate(x, SR, _all_off(count=1, tail_pct=100), 4)[0]
+    late = slice(round(0.3 * SR), round(0.6 * SR))
+    assert _rms(take.audio[:, late]) == pytest.approx(_rms(x[:, late]), rel=0.06)
+
+
+def test_level_and_attack_change_the_level_they_report() -> None:
+    spec = _all_off(count=4, level_db=3, attack_db=4)
+    x = _hit()
+    for t in generate(x, SR, spec, 6):
+        late = slice(round(0.2 * SR), round(0.5 * SR))
+        got = 20 * math.log10(_rms(t.audio[:, late]) / _rms(x[:, late]))
+        assert got == pytest.approx(t.level_db, abs=0.05)
+        hit = slice(0, round(0.01 * SR))
+        got_hit = 20 * math.log10(_rms(t.audio[:, hit]) / _rms(x[:, hit]))
+        assert got_hit == pytest.approx(t.level_db + t.attack_db, abs=0.1)
 
 
 def test_takes_never_pass_the_ceiling_and_keep_their_channels() -> None:
     loud = _hit() * 1.9
-    for t in generate(loud, SR, VariationSpec(count=6, volume_amount=100, tone_spread=100), 2):
+    spec = VariationSpec(count=6, level_db=6, tone_db=9, attack_db=9, movement_cents=200)
+    for t in generate(loud, SR, spec, 2):
         assert t.audio.shape[0] == 2
+        assert np.isfinite(t.audio).all()
         assert float(np.max(np.abs(t.audio))) <= 10 ** (CEILING_DBFS / 20) + 1e-6
         assert len(t.pitch_curve) == len(t.volume_curve) == CURVE_BINS
         assert len(t.peaks) == PEAK_BINS and max(t.peaks) == pytest.approx(1.0)
 
 
-def test_melodic_mode_detunes_at_low_settings_and_snaps_to_scale_steps_above() -> None:
-    low = generate(_hit(), SR, VariationSpec(mode="melodic", count=6, pitch_shift=40), 3)
-    assert all(abs(t.semitones) < 0.35 for t in low)
-    high = generate(_hit(), SR, VariationSpec(mode="melodic", count=6, pitch_shift=100), 3)
-    assert all(t.semitones in MELODIC_STEPS for t in high)
+def test_the_hit_is_found_after_a_silent_lead_in() -> None:
+    x = np.concatenate([np.zeros((2, SR // 10), dtype=np.float32), _hit()], axis=1)
+    onset, end = find_hit(x, SR)
+    assert SR // 10 <= onset < SR // 10 + SR // 1000
+    assert end == onset + round(HIT_MS * SR / 1000)
 
 
 def test_a_sound_too_short_to_vary_comes_back_unchanged() -> None:
@@ -260,6 +310,6 @@ def test_the_command_refuses_a_bad_setting(
     run: Any, library: dict[str, Any], tmp_path: Path
 ) -> None:
     res = run(
-        "variations", "generate", str(library["wind"]), "--to", str(tmp_path), "--pitch", "150"
+        "variations", "generate", str(library["wind"]), "--to", str(tmp_path), "--pitch", "1500"
     )
     assert res.exit_code == 2

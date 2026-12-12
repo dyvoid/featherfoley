@@ -123,9 +123,10 @@ they were, and `indexed` holds what indexing did. An empty chain converts the fo
 ## Round-robin takes
 
 `featherfoley variations generate <file_id or file> --to <folder> -n 6 --json` writes takes of one
-sound that differ a little in pitch, movement, loudness, tone and length (`<name>_var_01` and on),
-for sounds that play many times. `--length 0` keeps every take as long as the source; `--mode
-melodic` keeps tonal sounds in key; `--chain chain.json` processes the sound first. The result's
+sound spread evenly in pitch (`--pitch`, ± cents), level (`--level`, ± dB), tone, attack and
+timing, each with its own tail (`<name>_var_01` and on), for sounds that play many times.
+`--style fixed_length` keeps every take as long as the source; a tonal sound that must stay in
+tune takes `--pitch 10` or less; `--chain chain.json` processes the sound first. The result's
 `seed` with the same sound and settings makes the same takes again; another seed makes new ones.
 Output formats and indexing work as for `fx render`.
 

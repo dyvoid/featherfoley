@@ -687,6 +687,10 @@ class VariationFile(RenderedFile):
     take: int = Field(description="The take's number in the batch, from 1.")
     semitones: float = Field(description="The take's overall pitch shift.")
     length_ratio: float = Field(description="Take length / source length.")
+    level_db: float = Field(description="The take's level change.")
+    tilt_db: float = Field(description="The take's bright (+) or dark (-) tilt.")
+    attack_db: float = Field(description="The hit's level change against the body.")
+    timing_ms: float = Field(description="How far the body moved against the hit.")
 
 
 class VariationsResult(BaseModel):
@@ -704,8 +708,8 @@ class VariationsResult(BaseModel):
 
 @command("variations_generate", VariationsParams, VariationsResult)
 def variations_generate(ctx: CommandContext, p: VariationsParams) -> VariationsResult:
-    """Make round-robin takes of one sound: copies that differ a little in pitch, movement,
-    loudness, tone and length, one file each, named <name>_var_01 and on."""
+    """Make round-robin takes of one sound: copies spread evenly in pitch, level, tone, attack
+    and timing, each with its own tail, one file each, named <name>_var_01 and on."""
     from .commands import _unique_name
     from .export_metadata import SourceLink
     from .fx.variations import generate, new_seed, take_name
@@ -747,6 +751,10 @@ def variations_generate(ctx: CommandContext, p: VariationsParams) -> VariationsR
                 take=t.index + 1,
                 semitones=round(t.semitones, 3),
                 length_ratio=round(t.length_ratio, 4),
+                level_db=t.level_db,
+                tilt_db=t.tilt_db,
+                attack_db=t.attack_db,
+                timing_ms=t.timing_ms,
             )
         )
         ctx.log(f"[{t.index + 1}/{len(takes)}] {name}")

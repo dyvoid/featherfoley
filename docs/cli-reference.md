@@ -384,18 +384,14 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `SOUND` (required) | A file_id, an indexed path or any audio file. |
 | `--to` PATH (required) | The folder to write the takes into. |
 | `--count` / `-n` INT | Takes in a batch. Default 6. |
-| `--mode` STR | foley: free pitch and movement. melodic: stays in key (detunes at low pitch settings, snaps to scale steps at high ones). Default foley. |
-| `--pitch` FLOAT | Spread of each take's overall pitch (%). Default 35. |
-| `--drift` FLOAT | Pitch bending over time within a take (%). Default 25. |
-| `--volume` FLOAT | Loudness contour and hit strength spread (%). Default 20. |
-| `--points` INT | Bends in the drift and volume curves. Default 5. |
-| `--unlink` | The volume moves on its own, not with the pitch drift. |
-| `--tone` FLOAT | Tone (brightness, body, resonance) spread (%). Default 35. |
-| `--attack` FLOAT | Spread of the first ~30 ms's snap (%). Default 35. |
-| `--length` FLOAT | Length spread, pitch unchanged (%); 0 keeps it. Default 8. |
-| `--protect-start` FLOAT | Share of the start kept free of drift and swell (%). Default 15. |
-| `--protect-end` FLOAT | Share of the end kept free of drift and swell (%). Default 10. |
-| `--no-formants` | Leave the tone shift that comes with a pitch shift. |
+| `--style` STR | natural: pitch and length move together, as with a lighter or heavier object. fixed_length: every take keeps the source's length; only the body is stretched. Default natural. |
+| `--pitch` FLOAT | Pitch spread, ± cents (100 is a semitone). Default 100. |
+| `--movement` FLOAT | Slow pitch drift over the body, ± cents. Default 0. |
+| `--level` FLOAT | Level spread, ± dB. Default 1.5. |
+| `--tone` FLOAT | Bright/dark tilt spread, ± dB; leans with the level. Default 2. |
+| `--attack` FLOAT | Level of the hit against the body, ± dB. Default 2. |
+| `--timing` FLOAT | The body moved against the hit, ± ms. Default 2. |
+| `--tail` FLOAT | How far each take's tail gets its own fine structure, so overlapping tails do not comb against each other (%). Default 50. |
 | `--seed` INT | Batch seed: the same sound, settings and seed give the same takes. |
 | `--chain` PATH | A chain JSON file run over the sound first. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
@@ -971,6 +967,10 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `take` (integer): The take's number in the batch, from 1.
 - `semitones` (number): The take's overall pitch shift.
 - `length_ratio` (number): Take length / source length.
+- `level_db` (number): The take's level change.
+- `tilt_db` (number): The take's bright (+) or dark (-) tilt.
+- `attack_db` (number): The hit's level change against the body.
+- `timing_ms` (number): How far the body moved against the hit.
 
 `VariationsResult`
 

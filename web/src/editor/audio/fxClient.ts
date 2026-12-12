@@ -45,19 +45,15 @@ export interface FxRender {
 
 /** How the takes of a Variations batch differ (backend/fx/variation_spec.py). */
 export interface VariationSpec {
-  mode: "foley" | "melodic";
   count: number;
-  pitch_shift: number;
-  drift_amount: number;
-  volume_amount: number;
-  control_points: number;
-  link_pitch_and_volume: boolean;
-  tone_spread: number;
-  protect_start_pct: number;
-  protect_end_pct: number;
-  length_spread_pct: number;
-  preserve_formants: boolean;
-  attack_snap: number;
+  pitch_style: "natural" | "fixed_length";
+  pitch_cents: number;
+  movement_cents: number;
+  level_db: number;
+  tone_db: number;
+  attack_db: number;
+  timing_ms: number;
+  tail_pct: number;
 }
 
 export interface VariationsRequest {
