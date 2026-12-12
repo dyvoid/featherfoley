@@ -50,6 +50,18 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
             {selectedCount} of {p.variations.length} selected
           </span>
         )}
+        {p.variations.length > 0 && (
+          <span className="sfx-var-legend" aria-label="On each take: the pitch line and the level line">
+            <span className="sfx-var-legend-item">
+              <span className="sfx-var-legend-swatch pitch" aria-hidden="true" />
+              Pitch
+            </span>
+            <span className="sfx-var-legend-item">
+              <span className="sfx-var-legend-swatch level" aria-hidden="true" />
+              Level
+            </span>
+          </span>
+        )}
         <div className="sfx-rack-card-actions">
           <span className="sfx-rack-hint">Takes</span>
           <input

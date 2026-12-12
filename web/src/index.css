@@ -3395,6 +3395,35 @@ button.ds-check:focus-visible {
   min-width: 11ch;
 }
 
+/* What the two lines over each take mean, in the colours the take canvas draws them in. */
+.sfx-var-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.sfx-var-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sfx-var-legend-swatch {
+  width: 14px;
+  height: 2px;
+  border-radius: var(--radius-full);
+}
+
+.sfx-var-legend-swatch.pitch {
+  background: var(--accent-1-400);
+}
+
+.sfx-var-legend-swatch.level {
+  background: var(--accent-2-400);
+}
+
 /* A switch row reads like the slider rows' labels around it. */
 .sfx-var-card .ds-check-label {
   font-size: var(--font-size-sm);
