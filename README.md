@@ -13,16 +13,16 @@ house") and it lists the sounds that match, even when the files have no useful n
 then trim a sound, run it through a fully featured effects chain, make it loop, or make several
 variations of it, and save the result back into your library.
 
+<p align="center">
+  <img src="docs/images/studio-demo.gif" alt="Searching for 'water dripping in a cave', opening a result in the Studio and shaping it with an EQ and a limiter while it plays" width="800">
+</p>
+
 You can use it yourself in the browser, and so can your AI agent: coding agents and AI assistants
 get the same search and the same effects through a command-line tool and an MCP server, so they can
 find and prepare sounds for you.
 
 It is free and runs on your own computer. It works offline, needs no account and sends nothing
 anywhere.
-
-<p align="center">
-  <img src="docs/images/studio-demo.gif" alt="Searching for 'water dripping in a cave', opening a result in the Studio and shaping it with an EQ and a limiter while it plays" width="800">
-</p>
 
 <table>
   <tr>
