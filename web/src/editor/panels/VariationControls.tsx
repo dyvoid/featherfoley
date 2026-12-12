@@ -1,6 +1,7 @@
 import React from "react";
-import { DsKnob } from "../../components/DsKnob";
+import { DsRange } from "../../components/DsRange";
 import { VariationSpec } from "../audio/fxClient";
+import { LabelWithTip } from "./LabelWithTip";
 
 interface VariationControlsProps {
   varSpec: VariationSpec;
@@ -13,7 +14,7 @@ type NumKey = {
   [K in keyof VariationSpec]: VariationSpec[K] extends number ? K : never;
 }[keyof VariationSpec];
 
-interface KnobDef {
+interface SliderDef {
   key: NumKey;
   label: string;
   tip: string;
@@ -23,10 +24,13 @@ interface KnobDef {
   format: (v: number) => string;
 }
 
+/** Travel of the slider positions on a "quad" row. */
+const SLIDER_STEPS = 1000;
+
 const spread = (unit: string, digits: number) => (v: number) =>
   v === 0 ? "Off" : `±${v.toFixed(digits)} ${unit}`;
 
-const SPREAD: KnobDef[] = [
+const SPREAD: SliderDef[] = [
   {
     key: "pitch_cents",
     label: "Pitch",
@@ -34,7 +38,7 @@ const SPREAD: KnobDef[] = [
     max: 1200,
     step: 5,
     scale: "quad",
-    format: spread("ct", 0),
+    format: spread("cents", 0),
   },
   {
     key: "movement_cents",
@@ -43,7 +47,7 @@ const SPREAD: KnobDef[] = [
     max: 300,
     step: 5,
     scale: "quad",
-    format: spread("ct", 0),
+    format: spread("cents", 0),
   },
   {
     key: "level_db",
@@ -63,7 +67,7 @@ const SPREAD: KnobDef[] = [
   },
 ];
 
-const HIT_AND_TAIL: KnobDef[] = [
+const HIT_AND_TAIL: SliderDef[] = [
   {
     key: "attack_db",
     label: "Attack",
@@ -110,25 +114,36 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
   onChange,
   onReset,
 }) => {
-  const knob = (d: KnobDef) => (
-    <div key={d.key} className="sfx-module-cell">
-      <DsKnob
-        label={d.label}
-        tip={d.tip}
-        value={varSpec[d.key]}
-        min={0}
-        max={d.max}
-        step={d.step}
-        scale={d.scale}
-        defaultValue={defaults[d.key]}
-        format={d.format}
-        onChange={(v) => onChange({ [d.key]: v } as Partial<VariationSpec>)}
-      />
-    </div>
-  );
+  const row = (d: SliderDef) => {
+    // "quad" sliders spend more of their travel near zero, where the useful spreads are.
+    const quad = d.scale === "quad";
+    const pos = quad ? Math.sqrt(varSpec[d.key] / d.max) * SLIDER_STEPS : varSpec[d.key];
+    const toValue = (p: number): number => {
+      const v = quad ? d.max * (p / SLIDER_STEPS) ** 2 : p;
+      return Math.round(v / d.step) * d.step;
+    };
+    return (
+      <div key={d.key} className="sfx-rack-row">
+        <LabelWithTip label={d.label} tip={d.tip} />
+        <div className="sfx-rack-control-inline">
+          <DsRange
+            aria-label={d.label}
+            aria-valuetext={d.format(varSpec[d.key])}
+            min={0}
+            max={quad ? SLIDER_STEPS : d.max}
+            step={quad ? 1 : d.step}
+            value={pos}
+            onChange={(e) => onChange({ [d.key]: toValue(Number(e.target.value)) } as Partial<VariationSpec>)}
+            onReset={() => onChange({ [d.key]: defaults[d.key] } as Partial<VariationSpec>)}
+          />
+          <span className="sfx-val-readout ds-tnum">{d.format(varSpec[d.key])}</span>
+        </div>
+      </div>
+    );
+  };
   return (
     <>
-      <section className="sfx-rack-card">
+      <section className="sfx-rack-card sfx-var-card">
         <div className="sfx-rack-card-head">
           <span className="ds-panel-title">Spread</span>
           <div className="ds-segmented" role="group" aria-label="Pitch style">
@@ -146,10 +161,10 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
             ))}
           </div>
         </div>
-        <div className="sfx-module-knob-grid sfx-var-knob-grid">{SPREAD.map(knob)}</div>
+        <div className="sfx-rack-fields">{SPREAD.map(row)}</div>
       </section>
 
-      <section className="sfx-rack-card">
+      <section className="sfx-rack-card sfx-var-card">
         <div className="sfx-rack-card-head">
           <span className="ds-panel-title">Hit &amp; tail</span>
           <button
@@ -161,7 +176,7 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
             Reset
           </button>
         </div>
-        <div className="sfx-module-knob-grid sfx-var-knob-grid">{HIT_AND_TAIL.map(knob)}</div>
+        <div className="sfx-rack-fields">{HIT_AND_TAIL.map(row)}</div>
       </section>
     </>
   );

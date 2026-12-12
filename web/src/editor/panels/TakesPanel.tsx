@@ -137,7 +137,7 @@ export const TakesPanel: React.FC<TakesPanelProps> = (p) => {
                     <span className="sfx-var-take-title">Take {idx + 1}</span>
                   </label>
                   <span className="sfx-var-take-meta ds-tnum">
-                    {v.durationS.toFixed(2)} s · {signedCents(v.semitones)} cents
+                    {v.durationS.toFixed(2)} s · {signedCents(v.semitones)} ct
                   </span>
                   <div className="sfx-var-take-actions">
                     <button

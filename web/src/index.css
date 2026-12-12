@@ -3390,10 +3390,9 @@ button.ds-check:focus-visible {
   }
 }
 
-/* The Variations cards' knobs: two rows, so the four spread knobs sit two by two. */
-.sfx-module-knob-grid.sfx-var-knob-grid {
-  grid-template-rows: repeat(2, auto);
-  justify-content: start;
+/* Readouts as wide as the longest ("±1200 cents"), so every slider in a card lines up. */
+.sfx-var-card .sfx-val-readout {
+  min-width: 11ch;
 }
 
 .sfx-var-source-wave {
