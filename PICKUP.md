@@ -9,7 +9,11 @@ What to do next and why.
 
 ## Next task
 
-Take the [Roadmap](docs/ROADMAP.md) row the user picks.
+Release v1.1.0, the redesigned Variations ([ADR
+0035](docs/adr/0035-variations-hit-and-tail-generator.md)). Before `main` moves, the two release
+gates in [Git Strategy](docs/git-strategy.md#core-approach-develop-branch-releases-on-main) run
+on it: a full UI audit, then a full code review. After the release, take the
+[Roadmap](docs/ROADMAP.md) row the user picks.
 
 ## Open work
 
