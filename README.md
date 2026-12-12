@@ -7,11 +7,11 @@
 ![LanceDB](https://img.shields.io/badge/LanceDB-Hybrid%20RRF-6E56CF)
 ![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-000000)
 
-FeatherFoley is a search engine and sound editor for your own sound files. Point it at your
+FeatherFoley is a search engine and sound editor for large audio collections. Point it at your
 folders, type what you're looking for in plain words ("slow wooden floor creak in a big empty
 house") and it lists the sounds that match, even when the files have no useful names or tags. You can
-then trim a sound, run it through effects, make it loop, or make several variations of it, and save
-the result back into your library.
+then trim a sound, run it through a fully featured effects chain, make it loop, or make several
+variations of it, and save the result back into your library.
 
 You can use it yourself in the browser, and so can your AI agent: coding agents and AI assistants
 get the same search and the same effects through a command-line tool and an MCP server, so they can
@@ -236,7 +236,8 @@ Every CLI command is a tool of the same name (`search`, `similar`, `browse`, `fa
 Searches and library changes go through a running `featherfoley serve` when there is one.
 `rescan` takes `wait` to answer only when indexing has ended. Clients that show them also get two
 resources (the effect modules, the library status) and prompts (find sounds, find a loop, process
-sounds). 
+sounds).
+
 ### Verification and testing
 
 ```powershell
