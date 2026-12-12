@@ -298,11 +298,28 @@ def _decorrelator(rng: np.random.Generator, sr: int, strength: float) -> F64:
     return np.asarray(h * taper, dtype=np.float64)
 
 
+def _take_cents(slot: float, spec: VariationSpec) -> float:
+    """The take's pitch offset from its slot. Snapped to notes, the batch's takes take distinct
+    whole semitones, evenly spread over the range, while there are enough of them; past that,
+    each rounds to the nearest."""
+    if not spec.snap_to_notes:
+        return slot * spec.pitch_cents
+    reach = int(spec.pitch_cents // 100)
+    n = spec.count
+    if reach == 0:
+        return 0.0
+    if 1 < n <= 2 * reach + 1:
+        # The slot's stratum is the take's rank in the batch (see plan_batch).
+        rank = min(n - 1, int((slot + 1) / 2 * n))
+        return 100.0 * round(-reach + 2 * reach * rank / (n - 1))
+    return 100.0 * round(slot * reach)
+
+
 def make_take(audio: dsp.Audio, sr: int, spec: VariationSpec, plan: Plan) -> Take:
     rng = np.random.default_rng(plan.seed)
     n = audio.shape[1]
 
-    cents = plan.slot("pitch") * spec.pitch_cents
+    cents = _take_cents(plan.slot("pitch"), spec)
     level_db = plan.slot("level") * spec.level_db
     lean = TONE_FOLLOWS_LEVEL * plan.slot("level") + (1 - TONE_FOLLOWS_LEVEL) * plan.slot("tone")
     tilt_db = lean * spec.tone_db

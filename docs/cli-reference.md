@@ -386,6 +386,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--count` / `-n` INT | Takes in a batch. Default 6. |
 | `--style` STR | natural: pitch and length move together, as with a lighter or heavier object. fixed_length: every take keeps the source's length; only the body is stretched. Default natural. |
 | `--pitch` FLOAT | Pitch spread, ± cents (100 is a semitone). Default 100. |
+| `--snap-to-notes` | Every take lands on a whole semitone from the source, so a tonal sound stays on notes; the pitch spread is then rounded down to whole semitones. Default False. |
 | `--movement` FLOAT | Slow pitch drift over the body, ± cents. Default 0. |
 | `--level` FLOAT | Level spread, ± dB. Default 1.5. |
 | `--tone` FLOAT | Bright/dark tilt spread, ± dB; leans with the level. Default 2. |

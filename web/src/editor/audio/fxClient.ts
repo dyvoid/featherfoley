@@ -48,6 +48,7 @@ export interface VariationSpec {
   count: number;
   pitch_style: "natural" | "fixed_length";
   pitch_cents: number;
+  snap_to_notes: boolean;
   movement_cents: number;
   level_db: number;
   tone_db: number;

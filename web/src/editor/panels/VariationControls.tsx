@@ -107,6 +107,47 @@ const STYLES = [
   ],
 ] as const;
 
+/** Pitch while snapped to notes: whole semitones, stored as cents. */
+const SNAPPED_PITCH: SliderDef = {
+  ...SPREAD[0],
+  tip: "How many semitones the takes spread over. Each take lands on a whole semitone from the source.",
+  max: 1200,
+  step: 100,
+  scale: "linear",
+  format: (v) => (v < 100 ? "Off" : `±${Math.floor(v / 100)} st`),
+};
+
+interface CheckProps {
+  checked: boolean;
+  label: string;
+  title: string;
+  onToggle: () => void;
+}
+
+const Check: React.FC<CheckProps> = ({ checked, label, title, onToggle }) => (
+  <label
+    role="checkbox"
+    aria-checked={checked}
+    tabIndex={0}
+    className="ds-check"
+    title={title}
+    onKeyDown={(e) => {
+      if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        if (!e.repeat) {
+          e.currentTarget.click();
+        }
+      }
+    }}
+    onClick={onToggle}
+  >
+    <div className={`ds-checkbox ${checked ? "on" : ""}`}>
+      {checked && <div className="ds-checkbox-inner" />}
+    </div>
+    <span className="ds-check-label">{label}</span>
+  </label>
+);
+
 /** Variations page: the two cards that set how far the takes spread. */
 export const VariationControls: React.FC<VariationControlsProps> = ({
   varSpec,
@@ -114,10 +155,14 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
   onChange,
   onReset,
 }) => {
-  const row = (d: SliderDef) => {
+  const row = (base: SliderDef) => {
+    // Snapped to notes, Pitch moves in whole semitones.
+    const d = base.key === "pitch_cents" && varSpec.snap_to_notes ? SNAPPED_PITCH : base;
     // "quad" sliders spend more of their travel near zero, where the useful spreads are.
     const quad = d.scale === "quad";
-    const pos = quad ? Math.sqrt(varSpec[d.key] / d.max) * SLIDER_STEPS : varSpec[d.key];
+    const pos = quad
+      ? Math.sqrt(varSpec[d.key] / d.max) * SLIDER_STEPS
+      : Math.floor(varSpec[d.key] / d.step + 1e-9) * d.step;
     const toValue = (p: number): number => {
       const v = quad ? d.max * (p / SLIDER_STEPS) ** 2 : p;
       return Math.round(v / d.step) * d.step;
@@ -161,7 +206,18 @@ export const VariationControls: React.FC<VariationControlsProps> = ({
             ))}
           </div>
         </div>
-        <div className="sfx-rack-fields">{SPREAD.map(row)}</div>
+        <div className="sfx-rack-fields">
+          {row(SPREAD[0])}
+          <div className="sfx-rack-row">
+            <Check
+              checked={varSpec.snap_to_notes}
+              label="Snap to notes"
+              title="Every take lands on a whole semitone from the source, so a tonal sound stays on notes. With fewer notes in range than takes, some takes share a note."
+              onToggle={() => onChange({ snap_to_notes: !varSpec.snap_to_notes })}
+            />
+          </div>
+          {SPREAD.slice(1).map(row)}
+        </div>
       </section>
 
       <section className="sfx-rack-card sfx-var-card">

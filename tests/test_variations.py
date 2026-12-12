@@ -127,6 +127,21 @@ def test_fixed_length_leaves_the_hit_unstretched() -> None:
     assert np.allclose(fixed.audio[0, :head], natural.audio[0, :head], atol=1e-5)
 
 
+@pytest.mark.parametrize("seed", range(3))
+def test_snapped_takes_land_on_distinct_notes(seed: int) -> None:
+    spec = _all_off(count=5, pitch_cents=250, snap_to_notes=True)
+    takes = generate(_hit()[:1], SR, spec, seed)
+    assert sorted(t.semitones for t in takes) == [-2, -1, 0, 1, 2]
+    for t in takes:
+        assert _pitch_st(t.audio[0], 440) == pytest.approx(t.semitones, abs=0.03)
+
+
+def test_snapped_takes_share_notes_when_there_are_too_few() -> None:
+    spec = _all_off(count=6, pitch_cents=100, snap_to_notes=True)
+    takes = generate(_hit(), SR, spec, 1)
+    assert {t.semitones for t in takes} <= {-1.0, 0.0, 1.0}
+
+
 def test_with_everything_off_a_take_is_the_source() -> None:
     x = _hit()
     take = generate(x, SR, _all_off(count=1), 8)[0]

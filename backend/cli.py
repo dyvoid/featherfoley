@@ -1306,6 +1306,10 @@ def cmd_variations_generate(
     pitch: Annotated[
         float | None, typer.Option("--pitch", help=_spec_help("pitch_cents"), show_default=False)
     ] = None,
+    snap: Annotated[
+        bool,
+        typer.Option("--snap-to-notes", help=_spec_help("snap_to_notes")),
+    ] = False,
     movement: Annotated[
         float | None,
         typer.Option("--movement", help=_spec_help("movement_cents"), show_default=False),
@@ -1353,6 +1357,7 @@ def cmd_variations_generate(
         "count": count,
         "pitch_style": style,
         "pitch_cents": pitch,
+        "snap_to_notes": True if snap else None,
         "movement_cents": movement,
         "level_db": level,
         "tone_db": tone,

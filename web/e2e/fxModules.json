@@ -1278,6 +1278,7 @@
     "count": 6,
     "pitch_style": "natural",
     "pitch_cents": 100,
+    "snap_to_notes": false,
     "movement_cents": 0,
     "level_db": 1.5,
     "tone_db": 2,

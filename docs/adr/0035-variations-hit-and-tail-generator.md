@@ -51,9 +51,13 @@ What we used, from published sources and practice:
    inside the ranges and none clumps with another.
 5. **Determinism is unchanged:** the sound, spec, batch seed and take index give the same take,
    and a re-roll is the same index under a new batch seed.
-6. **Not carried over:** the Foley and Melodic modes, control points, the pitch/volume link,
-   protect start/end, formant compensation and length spread. A tonal sound that must stay in
-   tune uses a pitch spread of a few cents.
+6. **Snap to notes** keeps a tonal sound on notes: every take's pitch is a whole semitone from
+   the source, and the batch's takes take distinct semitones, evenly spread, while the range has
+   enough of them (more takes than notes share notes). It works from the source's own pitch, so
+   an out-of-tune source stays out of tune by the same amount.
+7. **Not carried over:** the Foley and Melodic modes (scale steps jump further than a round robin
+   wants), control points, the pitch/volume link, protect start/end, formant compensation and
+   length spread.
 
 ## Consequences
 

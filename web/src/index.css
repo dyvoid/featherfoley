@@ -3395,6 +3395,12 @@ button.ds-check:focus-visible {
   min-width: 11ch;
 }
 
+/* A switch row reads like the slider rows' labels around it. */
+.sfx-var-card .ds-check-label {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
 .sfx-var-source-wave {
   position: relative;
   height: 120px;

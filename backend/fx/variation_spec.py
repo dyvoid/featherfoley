@@ -25,6 +25,11 @@ class VariationSpec(BaseModel):
     pitch_cents: float = Field(
         default=100, ge=0, le=1200, description="Pitch spread, ± cents (100 is a semitone)."
     )
+    snap_to_notes: bool = Field(
+        default=False,
+        description="Every take lands on a whole semitone from the source, so a tonal sound "
+        "stays on notes; the pitch spread is then rounded down to whole semitones.",
+    )
     movement_cents: float = Field(
         default=0, ge=0, le=300, description="Slow pitch drift over the body, ± cents."
     )
