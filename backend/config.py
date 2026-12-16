@@ -7,7 +7,7 @@ import os
 import threading
 import tomllib
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -262,6 +262,16 @@ def find_config() -> Path | None:
     return installed if installed.is_file() else None
 
 
+def _relative_to_config(value: str, path_type: type[PurePath] = Path) -> bool:
+    """True for an executable path to complete against the config's folder: one with a folder
+    part and neither a drive nor a root. Bare names stay PATH lookups; absolute paths stay as
+    they are. Half-anchored Windows paths, `D:tools\\ffmpeg.exe` (the working folder on D:) and
+    `\\tools\\ffmpeg.exe` (that folder on some drive), are left as they are too: not absolute,
+    so `find_executable` refuses them and the bundled ffmpeg runs (ADR 0036)."""
+    path = path_type(value)
+    return len(path.parts) > 1 and not path.drive and not path.root
+
+
 def load_config(config_path: str | Path | None = None, *, required: bool = False) -> Config:
     """The config at `config_path`, or the one `find_config` finds. Without one: defaults, or
     with `required`, `ConfigNotFoundError` (what front ends that open the user's library use)."""
@@ -284,14 +294,8 @@ def load_config(config_path: str | Path | None = None, *, required: bool = False
         # name stays a PATH lookup (ADR 0036).
         for key in ("ffmpeg", "ffprobe"):
             value = getattr(cfg.paths, key)
-            path = Path(value)
-            if os.path.basename(value) == value or path.is_absolute():
-                continue
-            if path.drive and not path.root:
-                # `D:tools\ffmpeg.exe` means the working folder on D:. Left as is, it is not
-                # absolute, so `find_executable` refuses it and the bundled ffmpeg runs.
-                continue
-            setattr(cfg.paths, key, str((resolved.parent / value).resolve()))
+            if _relative_to_config(value):
+                setattr(cfg.paths, key, str((resolved.parent / value).resolve()))
     else:
         cfg = Config()
         cfg.paths.data_dir = str(Path(cfg.paths.data_dir).resolve())

@@ -107,3 +107,15 @@ def test_rooted_paths_without_a_drive_are_not_absolute(monkeypatch: pytest.Monke
     assert not ffmpeg._is_absolute("\\Windows\\System32\\notepad.exe")
     assert not ffmpeg._is_absolute("D:tools\\ffmpeg.exe")
     assert ffmpeg._is_absolute("C:\\tools\\ffmpeg.exe")
+
+
+def test_only_plainly_relative_executable_paths_complete_against_the_config() -> None:
+    from pathlib import PurePosixPath, PureWindowsPath
+
+    win = PureWindowsPath
+    assert config._relative_to_config("tools\\ffmpeg.exe", win)
+    for half in ("\\tools\\ffmpeg.exe", "D:tools\\ffmpeg.exe", "C:\\tools\\ffmpeg.exe"):
+        assert not config._relative_to_config(half, win), half
+    assert not config._relative_to_config("ffmpeg", win)
+    assert config._relative_to_config("./tools/ffmpeg", PurePosixPath)
+    assert not config._relative_to_config("/usr/bin/ffmpeg", PurePosixPath)
