@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   Clock,
   Filter,
+  FilterX,
   FolderOpen,
   Heart,
   History,
@@ -1248,7 +1249,10 @@ export const App: React.FC = () => {
   const reportStudioStatus = useCallback((id: number, status: StudioStatus) => {
     setStudioStatus((prev) => {
       const old = prev[id];
-      if (old && old.name === status.name && old.dirty === status.dirty) {
+      if (old &&
+        old.name === status.name &&
+        old.dirty === status.dirty &&
+        old.playing === status.playing) {
         return prev;
       }
       return { ...prev, [id]: status };
@@ -1884,6 +1888,8 @@ export const App: React.FC = () => {
       : 0;
   const selectedHit = results[selectedIndex] || null;
   const currentStatus = studio.current ? studioStatus[studio.current.id] : undefined;
+  // One stream plays at a time: the library's player or the Studio session in front.
+  const soundPlaying = isPlaying || Boolean(currentStatus?.playing);
   const playingHit = results.find((r) => r.file_id === playingFileId) || null;
   const activeFilterCount = [
     filters.minDuration,
@@ -1987,7 +1993,8 @@ export const App: React.FC = () => {
 
       <nav className="sfx-appbar" aria-label="Sections">
         <div className="sfx-brand">
-          <div className="sfx-brand-mark">
+          {/* Lights in the live-signal colour while any sound plays, like a signal LED. */}
+          <div className={`sfx-brand-mark${soundPlaying ? " is-live" : ""}`}>
             <Volume2 size={15} />
           </div>
           <span className="sfx-brand-title">FeatherFoley</span>
@@ -2799,11 +2806,40 @@ export const App: React.FC = () => {
               )
             ) : results.length === 0 && !loading ? (
               searchFailed ? null : (
-              <div className="ds-empty" style={{ marginTop: "var(--space-10)" }}>
-                <div className="ds-empty-title">No matching sounds</div>
-                <div className="ds-empty-desc">
-                  Adjust your query or clear active filters.
+              <div className="ds-empty sfx-no-results" role="status">
+                <div className="ds-empty-title">
+                  {committedQuery && !isSimilarityView ? (
+                    <>
+                      Nothing in the library matches{" "}
+                      <span className="sfx-no-results-query" title={committedQuery}>
+                        “{committedQuery}”
+                      </span>
+                    </>
+                  ) : (
+                    "No matching sounds"
+                  )}
                 </div>
+                <div className="ds-empty-desc">
+                  {activeFilterCount > 0
+                    ? `${activeFilterCount} filter${
+                        activeFilterCount === 1 ? " is" : "s are"
+                      } narrowing the search.`
+                    : committedQuery && !isSimilarityView
+                      ? "Try fewer words, or describe what you hear."
+                      : "Adjust your query or clear active filters."}
+                </div>
+                {activeFilterCount > 0 && (
+                  <div className="sfx-empty-actions">
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-secondary"
+                      onClick={() => changeFilters({ ...DEFAULT_FILTERS })}
+                    >
+                      <FilterX size={14} />
+                      Clear filters
+                    </button>
+                  </div>
+                )}
               </div>
               )
             ) : (

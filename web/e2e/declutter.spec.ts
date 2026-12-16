@@ -453,4 +453,27 @@ test.describe("search with nothing to show", () => {
     await expect(hints).toHaveCount(1);
     await expect(hints).toHaveText("/Search");
   });
+
+  test("no results names the query as typed", async ({ app }) => {
+    await app.route("**/api/search", (route) =>
+      route.fulfill({ json: { results: [], count: 0, total: 0, offset: 0 } })
+    );
+    await searchBox(app).fill("door creak");
+    await searchBox(app).press("Enter");
+    await expect(app.locator(".sfx-no-results")).toContainText(
+      "Nothing in the library matches “door creak”"
+    );
+  });
+
+  test("no results with filters on offers Clear filters, which brings the sounds back", async ({
+    app,
+  }) => {
+    await app.getByRole("button", { name: /Filters/ }).click();
+    await app.getByText("Favorites only").click();
+    const empty = app.locator(".sfx-no-results");
+    await expect(empty).toContainText("1 filter is narrowing the search.");
+    await empty.getByRole("button", { name: "Clear filters" }).focus();
+    await app.keyboard.press("Enter");
+    await expect(row(app, 0)).toBeVisible();
+  });
 });

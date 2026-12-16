@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import {
   ArrowLeft,
+  Check,
   Dices,
   Download,
   FolderOpen,
@@ -208,6 +209,8 @@ function mixOf(chain: FxChainSpec, id: string): number {
 }
 /** After the loop points stop moving this long (ms), the baked loop is fetched to play. */
 const LOOP_SETTLE_MS = 120;
+/** How long the Save button says "Saved to Library" after a save lands. */
+const SAVED_CONFIRM_MS = 2000;
 
 const CURVE_NAMES: Record<FadeCurve, string> = {
   "equal-power": "equal-power",
@@ -646,6 +649,27 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [formats, splitAsOneFile, outputSpec, splitWavSpec, setOutputSpec]
   );
   const [savingToLibrary, setSavingToLibrary] = useState<boolean>(false);
+  /** A save just landed: the Save button says so for SAVED_CONFIRM_MS, then goes back. */
+  const [justSaved, setJustSaved] = useState<boolean>(false);
+  const savedTimerRef = useRef<number | null>(null);
+  const confirmSaved = useCallback(() => {
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    setJustSaved(true);
+    savedTimerRef.current = window.setTimeout(() => {
+      savedTimerRef.current = null;
+      setJustSaved(false);
+    }, SAVED_CONFIRM_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    },
+    []
+  );
   const [statusMsg, setStatusMsg] = useState<string>("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
   // Errors show as a toast (ErrorToast), not in the status line too.
@@ -2598,6 +2622,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           }
         );
         onSavedToLibrary(savedHit);
+        confirmSaved();
         setStatusMsg(
           `Saved & indexed in library: ${savedHit.filename} (${savedHit.duration_s.toFixed(
             2
@@ -2622,6 +2647,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       resolvedExport,
       onSavedToLibrary,
       reportError,
+      confirmSaved,
     ]
   );
 
@@ -2664,6 +2690,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         savedTakeIdsRef.current.add(v.id);
         savedCount++;
       }
+      confirmSaved();
       setStatusMsg(
         `Saved & indexed ${savedCount} file${savedCount === 1 ? "" : "s"} in the library`
       );
@@ -2687,6 +2714,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     outputSource,
     onSavedToLibrary,
     reportError,
+    confirmSaved,
   ]);
 
   /** Download every file, one by one or (zipName given) as one zip. */
@@ -3062,9 +3090,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
   onStatusRef.current = onStatus;
   // A layout effect: the app knows about the edit before the next key or click is handled,
   // so an immediate Edit in Studio still treats it as work to keep (T4).
+  const soundPlaying = isPlaying || playingVarIdx !== null || playingSegIdx !== null;
   useLayoutEffect(() => {
-    onStatusRef.current({ name: sourceName, dirty });
-  }, [sourceName, dirty]);
+    onStatusRef.current({ name: sourceName, dirty, playing: soundPlaying });
+  }, [sourceName, dirty, soundPlaying]);
 
   // Keyboard shortcuts inside StudioView. Attached in a layout effect: a key pressed right
   // after a render (e.g. as soon as the audio is in) meets the handler of that render.
@@ -3531,15 +3560,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
             type="button"
             disabled={!ready || outputBusy || !saveHasEdits}
             onClick={() => openOutputDialog("save")}
-            className="ds-btn ds-btn-secondary"
+            className={`ds-btn ds-btn-secondary${live && justSaved ? " sfx-just-saved" : ""}`}
             title={
               saveHasEdits
                 ? "Save into a library folder and index it immediately (Ctrl+S)"
                 : "Nothing to save yet: edit the sound first (Download still works)"
             }
           >
-            <Save size={14} />
-            {live && (savingToLibrary || savingBatch) ? "Saving…" : "Save to Library"}
+            {live && justSaved && !(savingToLibrary || savingBatch) ? (
+              <>
+                <Check size={14} />
+                Saved to Library
+              </>
+            ) : (
+              <>
+                <Save size={14} />
+                {live && (savingToLibrary || savingBatch) ? "Saving…" : "Save to Library"}
+              </>
+            )}
           </button>
         )}
         <button

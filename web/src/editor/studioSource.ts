@@ -27,6 +27,8 @@ export interface StudioStatus {
   name: string;
   /** Holds work that replacing or closing would lose (edits, loop, takes, or an unsaved derived file). */
   dirty: boolean;
+  /** Sound is coming out of this session now (the transport, a take or a Split piece). */
+  playing: boolean;
 }
 
 export function sourceFilename(source: StudioSource): string {

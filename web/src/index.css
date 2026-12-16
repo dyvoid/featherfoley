@@ -132,6 +132,43 @@ body,
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition:
+    background var(--duration-slow) var(--ease-out),
+    color var(--duration-slow) var(--ease-out);
+}
+
+/* The mark is the app's signal light: while any sound plays it takes the live-signal colour
+   and its two waves breathe outward, inner then outer, like a level coming off a speaker.
+   Tunables: --sfx-live-period (one breath), the keyframes' low opacity. */
+.sfx-brand-mark.is-live {
+  --sfx-live-period: 1.2s;
+  background: var(--accent-2-muted-bg);
+  color: var(--accent-2-400);
+}
+
+.sfx-brand-mark.is-live svg path:nth-child(2),
+.sfx-brand-mark.is-live svg path:nth-child(3) {
+  animation: sfx-live-wave var(--sfx-live-period) var(--ease-standard) infinite;
+}
+
+.sfx-brand-mark.is-live svg path:nth-child(3) {
+  animation-delay: calc(var(--sfx-live-period) / 6);
+}
+
+@keyframes sfx-live-wave {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sfx-brand-mark.is-live svg path {
+    animation: none;
+  }
 }
 
 .sfx-brand-title {
@@ -3160,6 +3197,24 @@ button.ds-check:focus-visible {
   background: var(--primary-muted-bg);
 }
 
+/* A file held over the Studio: the arrow rises to meet it. */
+.sfx-empty-frame.drop .sfx-empty-icon {
+  transition:
+    transform var(--duration-slow) var(--ease-out),
+    color var(--duration-slow) var(--ease-out);
+}
+
+.sfx-empty-frame.drop.over .sfx-empty-icon {
+  color: var(--primary-400);
+  transform: translateY(-6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sfx-empty-frame.drop.over .sfx-empty-icon {
+    transform: none;
+  }
+}
+
 .sfx-empty-body {
   width: 100%;
   max-width: 520px;
@@ -3190,6 +3245,49 @@ button.ds-check:focus-visible {
   gap: var(--space-2);
   justify-content: center;
   margin-top: var(--space-4);
+}
+
+/* Save to Library just landed: the button confirms in the status colour, its check drawn in. */
+.ds-btn.sfx-just-saved {
+  color: var(--success-500);
+  border-color: var(--success-500);
+}
+
+.ds-btn.sfx-just-saved svg {
+  animation: sfx-saved-check var(--duration-slow) var(--ease-out);
+}
+
+@keyframes sfx-saved-check {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-btn.sfx-just-saved svg {
+    animation: none;
+  }
+}
+
+.sfx-no-results {
+  margin-top: var(--space-10);
+}
+
+/* The query as typed (UX rule 7), cut with an ellipsis only when it is too long for the row;
+   the title attribute holds the whole of it. */
+.sfx-no-results-query {
+  display: inline-block;
+  max-width: min(56ch, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--text-primary);
 }
 
 .sfx-empty-hint {

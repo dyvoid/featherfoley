@@ -10,3 +10,19 @@ test("studio opens and decodes the selected file", async ({ app }) => {
   await openStudio(app);
   await expect(studioShell(app)).toBeVisible();
 });
+
+test("the brand mark lights while a sound plays, in the Library and the Studio", async ({ app }) => {
+  const live = app.locator(".sfx-brand-mark.is-live");
+  await expect(live).toHaveCount(0);
+  await app.keyboard.press("Space");
+  await expect(row(app, 0)).toHaveClass(/is-playing/);
+  await expect(live).toHaveCount(1);
+  await app.keyboard.press("Space");
+  await expect(live).toHaveCount(0);
+
+  await openStudio(app);
+  await app.keyboard.press("Space");
+  await expect(live).toHaveCount(1);
+  await app.keyboard.press("Space");
+  await expect(live).toHaveCount(0);
+});

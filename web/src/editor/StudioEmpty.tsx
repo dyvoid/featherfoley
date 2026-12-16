@@ -16,7 +16,7 @@ export const StudioEmpty: React.FC<StudioEmptyProps> = ({ onOpenFile, onPickFrom
       variant="drop"
       className={`sfx-studio-empty ${over ? "over" : ""}`}
       icon={<Upload size={28} />}
-      title="Open a file to start editing"
+      title={over ? "Drop to open it in the Studio" : "Open a file to start editing"}
       frameProps={{
         onDragOver: (e) => {
           e.preventDefault();
