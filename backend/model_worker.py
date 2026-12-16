@@ -7,7 +7,9 @@ a long-lived process keeps that context until the process exits.
 
 Why a fresh interpreter and not `multiprocessing`'s spawn: spawn re-imports the parent's main
 module, which for a console script on Windows is the launcher; a plain `-m` start depends on
-nothing but the installed package. The connection is `multiprocessing.connection`, so arrays
+nothing but the installed package. It starts with `-P`, so the working folder is not on the
+child's import path: a `numpy.py` or `torch.py` in whatever folder the CLI or MCP server runs from
+must never be imported in its place. The connection is `multiprocessing.connection`, so arrays
 travel as pickles, and the auth key is handed over on the child's stdin (never on its command
 line, which other local users can read).
 
@@ -69,7 +71,8 @@ class ProcessEmbedder:
         listener = Listener(("127.0.0.1", 0), authkey=authkey)
         host, port = listener.address
         self._proc = subprocess.Popen(
-            [sys.executable, "-m", "featherfoley.model_worker", str(host), str(port)],
+            # -P: never import from the working folder (see the module docstring).
+            [sys.executable, "-P", "-m", "featherfoley.model_worker", str(host), str(port)],
             stdin=subprocess.PIPE,
             # The model's output goes to stderr, the server's console: never stdout, which is the
             # protocol stream of an MCP server on stdio.

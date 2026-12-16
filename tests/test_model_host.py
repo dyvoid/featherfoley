@@ -358,10 +358,14 @@ def test_a_failed_model_load_is_a_503_with_the_reason(tmp_path: Path) -> None:
 FAKE = "tests.conftest:FakeEmbedder"
 
 
+REPO = Path(__file__).resolve().parents[1]
+
+
 @pytest.fixture()
 def in_repo(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The model process imports the fake from `tests`, relative to the repository root.
-    monkeypatch.chdir(Path(__file__).resolve().parents[1])
+    # The model process imports the fake from `tests`. It never imports from its working folder,
+    # so the repository root reaches it through PYTHONPATH.
+    monkeypatch.setenv("PYTHONPATH", str(REPO))
 
 
 @pytest.mark.usefixtures("in_repo")
@@ -393,6 +397,24 @@ def test_a_killed_model_process_is_reported_not_hung() -> None:
     with pytest.raises(ModelProcessDied):
         proc_emb.embed_text("rain")
     proc_emb.close()
+
+
+@pytest.mark.usefixtures("in_repo")
+def test_the_model_process_never_imports_from_the_working_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A folder the CLI runs from can hold anything; a planted module must not shadow numpy.
+    marker = tmp_path / "planted-ran"
+    (tmp_path / "numpy.py").write_text(
+        f"open({str(marker)!r}, 'w').close()\nraise SystemExit(7)\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    proc_emb = ProcessEmbedder({"embedding_dim": 16}, factory=FAKE)
+    try:
+        assert proc_emb.embedding_dim == 16
+    finally:
+        proc_emb.close()
+    assert not marker.exists()
 
 
 @pytest.mark.usefixtures("in_repo")
