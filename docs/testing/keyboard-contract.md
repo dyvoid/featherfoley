@@ -29,11 +29,11 @@ Global principles:
 | L2 | results shown | Space | Play/pause the selected row at its best-chunk offset. Starting another row stops the first. |
 | L3 | results shown | Enter | Toggle the inspector panel. |
 | L4 | results shown | F | Toggle favorite on the selected row. |
-| L5 | results shown | R | Reveal the selected file. On failure an error toast says so. |
+| L5 | results shown | R | Show the selected file in Explorer. On failure an error toast says so. |
 | L6 | anywhere outside a text field | `/` | Focus the search box. |
 | L7 | search box focused | Escape | Blur the search box; library shortcuts work again. |
 | L8 | results shown | E | Load the selected row into the Studio and switch to the Studio tab; library audio stops. See T4/T5 for what happens to work already in the Studio. |
-| L9 | a row button (Play/Edit/Reveal/Similar/Favorite) was mouse-clicked | Space / Enter / arrows | Act on the library selection (focus was released by the click). |
+| L9 | a row button (Play/Edit/Show in Explorer/Similar/Favorite) was mouse-clicked | Space / Enter / arrows | Act on the library selection (focus was released by the click). |
 | L10 | a row button is focused by Tab | Tab; Space / Enter | Only the selected row's buttons are Tab stops; the other rows' are skipped, so Tab leaves the list after the selected row. Space / Enter activate the focused button only. |
 | L11 | dropdown option picked by mouse, then a row's waveform clicked | Space | Play/pause; the dropdown does not reopen. |
 | L12 | a dropdown (DsSelect) is open | ArrowUp/Down, Home, End | Move between options; the results selection does not move. |
@@ -43,9 +43,9 @@ Global principles:
 | L16 | Library modal open | Escape | Close the modal; focus returns to the button that opened it. Library shortcuts are inert while open. |
 | L17 | Remove root / Rebuild all | click | First click arms ("Confirm …") for ~3 s; only a second click acts. Remove is disabled while a scan runs. |
 | L18 | Play from best match switch, Favorites only checkbox | Tab, then Space / Enter | Reachable by Tab and toggled by keyboard; exposes role and checked state. |
-| L19 | an error in the Library or the Studio (e.g. reveal failed, render failed) | click × | Errors show as the kit's toast (danger dot, what failed, why), the same in both tabs, above the status bar; one stays until its × dismisses it or a newer error replaces it, and is not repeated in the status line. Status messages (e.g. "Finding sounds similar to …") stay in the status line and clear after ~5 s. The "Similar to …" chip in the search bar is not transient and has an "Exit similarity view" button. |
+| L19 | an error in the Library or the Studio (e.g. Show in Explorer failed, render failed) | click × | Errors show as the kit's toast (danger dot, what failed, why), the same in both tabs, above the status bar; one stays until its × dismisses it or a newer error replaces it, and is not repeated in the status line. Status messages (e.g. "Finding sounds similar to …") stay in the status line and clear after ~5 s. The "Similar to …" chip in the search bar is not transient and has an "Exit similarity view" button. |
 | L20 | Library modal / first-run screen | click / Enter | "Add folder…" opens the native picker and adds the pick. "or enter a path" reveals an empty, focused path field (no placeholder); Enter adds and hides it; Cancel hides it and returns focus to "or enter a path". |
-| L21 | UI opened from another machine on the LAN (`/api/library` reports `is_local: false`) | R | Does nothing (no reveal request). Reveal, Copy path, every folder control (Folders button, Manage folders, Add, Remove, Scan, Rebuild), Save to Library, favorites, tags and notes are not rendered, and F does nothing; Ctrl+S in the Studio opens Download. Search, playback, similar search, Studio editing and Download work as usual. |
+| L21 | UI opened from another machine on the LAN (`/api/library` reports `is_local: false`) | R | Does nothing (no reveal request). Show in Explorer, Copy path, every folder control (Folders button, Manage folders, Add, Remove, Scan, Rebuild), Save to Library, favorites, tags and notes are not rendered, and F does nothing; Ctrl+S in the Studio opens Download. Search, playback, similar search, Studio editing and Download work as usual. |
 | L22 | a search or similarity request still waiting after ~0.3 s | — | The app asks the server whether the search model is loading; if so, a status bar under the search row says "Loading the search model" (role=status) and the earlier results stay, dimmed, until the request answers. A quick search asks nothing and shows nothing. |
 | L23 | Recent searches menu open | Escape; a click or focus outside the search box | Close only the menu (the inspector stays open). Escape on a menu item returns focus to the Recent searches button. |
 | L24 | search box has text | Tab from the box; Enter / Space / click on the clear button | A "Clear search" button follows the box (only while it has text). Activating it empties the box and focus returns to the box; the results stay until the next search. The button is gone when the box is empty. |
