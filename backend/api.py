@@ -199,7 +199,8 @@ def _pick_folder_native() -> str | None:
     )
     try:
         proc = subprocess.run(
-            [sys.executable, "-c", script],
+            # -P: never import from the working folder (ADR 0036).
+            [sys.executable, "-P", "-c", script],
             capture_output=True,
             text=True,
             timeout=120.0,
@@ -642,7 +643,11 @@ def create_app(
             server = request.scope.get("server")
             port = server[1] if server else None
             if origin and not _origin_allowed(origin, request.headers.get("host") or "", port):
-                return JSONResponse(status_code=403, content={"detail": "Forbidden origin"})
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Forbidden origin"},
+                    headers=_SECURITY_HEADERS,
+                )
         response: Response = await call_next(request)
         response.headers.update(_SECURITY_HEADERS)
         return response
@@ -650,7 +655,7 @@ def create_app(
     # Outermost: a DNS-rebound request is refused before anything else sees it (ADR 0037).
     # The machine's names are looked up now, not on the event loop at the first request.
     machine_names()
-    app.add_middleware(HostGuard)
+    app.add_middleware(HostGuard, headers=_SECURITY_HEADERS)
 
     app.state.config = cfg
     app.state.store = st

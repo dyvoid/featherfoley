@@ -828,3 +828,12 @@ def test_only_the_ui_peaks_size_is_cached(tmp_path: Path) -> None:
         r = lan.get(f"/api/peaks/{fid}?bins={bins}")
         assert r.status_code == 200 and len(r.json()["peaks"]) == bins
     assert [p.name for p in peaks_dir.glob("*.json")] == [f"{fid}.json"]
+
+
+def test_refusals_carry_the_security_headers_too(tmp_path: Path) -> None:
+    local, _ = _remote_app_clients(tmp_path)
+    rebound = local.get("/api/library", headers={"Host": "evil.example:8765"})
+    cross = local.post("/api/commands/stats", json={}, headers={"Origin": "https://evil.example"})
+    for r in (rebound, cross):
+        assert r.status_code in (403, 421)
+        assert r.headers["x-frame-options"] == "DENY"

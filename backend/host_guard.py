@@ -72,22 +72,26 @@ class HostGuard:
     request that carries any `Origin` (sent only by browsers) is refused too: for endpoints no web
     page has a reason to call, such as MCP."""
 
-    def __init__(self, app: ASGIApp, refuse_origin: bool = False) -> None:
+    def __init__(
+        self, app: ASGIApp, refuse_origin: bool = False, headers: dict[str, str] | None = None
+    ) -> None:
         self.app = app
         self.refuse_origin = refuse_origin
+        #: Sent with every refusal too (e.g. the app's anti-framing headers).
+        self.headers = headers or {}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             headers = Headers(scope=scope)
             host = headers.get("host")
             if host is not None and not host_allowed(host):
-                await PlainTextResponse("Invalid Host header", status_code=421)(
-                    scope, receive, send
-                )
+                await PlainTextResponse(
+                    "Invalid Host header", status_code=421, headers=self.headers
+                )(scope, receive, send)
                 return
             if self.refuse_origin and headers.get("origin"):
-                await PlainTextResponse("Browser requests are not accepted", status_code=403)(
-                    scope, receive, send
-                )
+                await PlainTextResponse(
+                    "Browser requests are not accepted", status_code=403, headers=self.headers
+                )(scope, receive, send)
                 return
         await self.app(scope, receive, send)

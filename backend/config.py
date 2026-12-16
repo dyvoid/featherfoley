@@ -284,8 +284,14 @@ def load_config(config_path: str | Path | None = None, *, required: bool = False
         # name stays a PATH lookup (ADR 0036).
         for key in ("ffmpeg", "ffprobe"):
             value = getattr(cfg.paths, key)
-            if os.path.basename(value) != value and not os.path.isabs(value):
-                setattr(cfg.paths, key, str((resolved.parent / value).resolve()))
+            path = Path(value)
+            if os.path.basename(value) == value or path.is_absolute():
+                continue
+            if path.drive and not path.root:
+                # `D:tools\ffmpeg.exe` means the working folder on D:. Left as is, it is not
+                # absolute, so `find_executable` refuses it and the bundled ffmpeg runs.
+                continue
+            setattr(cfg.paths, key, str((resolved.parent / value).resolve()))
     else:
         cfg = Config()
         cfg.paths.data_dir = str(Path(cfg.paths.data_dir).resolve())

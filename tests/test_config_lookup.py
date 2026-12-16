@@ -97,3 +97,13 @@ def test_a_missing_environment_config_is_an_error(
     res = CliRunner().invoke(cli.app, ["stats", "--json"])
     assert res.exit_code == 3
     assert "gone.toml" in json.loads(res.stdout)["error"]["message"]
+
+
+def test_rooted_paths_without_a_drive_are_not_absolute(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On Windows `\\tools\\ffmpeg.exe` means the working folder's drive: never accepted."""
+    from pathlib import PureWindowsPath
+
+    monkeypatch.setattr(ffmpeg, "Path", PureWindowsPath)
+    assert not ffmpeg._is_absolute("\\Windows\\System32\\notepad.exe")
+    assert not ffmpeg._is_absolute("D:tools\\ffmpeg.exe")
+    assert ffmpeg._is_absolute("C:\\tools\\ffmpeg.exe")
