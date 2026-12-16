@@ -6,6 +6,7 @@ import hashlib
 import logging
 import ntpath
 import os
+import stat
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -51,6 +52,33 @@ def to_os_path(path: str | Path) -> str:
             return "\\\\?\\UNC\\" + abs_path[2:]
         return "\\\\?\\" + abs_path
     return os.path.abspath(raw)
+
+
+def indexed_os_path(row: dict[str, object]) -> str | None:
+    """The OS path of an indexed sound, or None when it may not be read: gone, not indexed as
+    `ok`, not a regular file, or a link that no longer leads to the file that was indexed.
+
+    The scan follows links, so a sound may be a link. But someone who can write into a library
+    folder can swap a link in after the scan, pointing at any file this process can read; served
+    by its old file_id, that file would reach LAN clients as "audio". A link is served only while
+    its target still matches the indexed size and modification time. A plain file edited since the
+    scan is still served (it lives where it was indexed)."""
+    if str(row.get("status") or "ok") != "ok":
+        return None
+    os_path = to_os_path(str(row["path"]))
+    try:
+        target = os.stat(os_path)
+        own = os.lstat(os_path)
+    except OSError:
+        return None
+    if not stat.S_ISREG(target.st_mode):
+        return None
+    unchanged = target.st_size == int(str(row.get("size_bytes") or -1)) and (
+        target.st_mtime_ns == int(str(row.get("mtime_ns") or -1))
+    )
+    if stat.S_ISLNK(own.st_mode) and not unchanged:
+        return None
+    return os_path
 
 
 def normalize_path(path: str | Path) -> str:

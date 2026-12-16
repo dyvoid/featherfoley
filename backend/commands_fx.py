@@ -401,13 +401,15 @@ def _render_to(
 def _source_path(ctx: CommandContext, ref: str) -> tuple[str, str | None]:
     """The file to read for `ref` (a file_id, an indexed path or any audio file) and its
     file_id when it is indexed."""
-    from .scan import to_os_path
+    from .scan import indexed_os_path, to_os_path
 
     row = ctx.store.get_file_by_id_or_path(ref)
     if row is None and ctx.library_only:
         raise CommandError("not_found", f"Not a sound in the library: {ref}")
     path = os.path.normpath(str(row["path"])) if row is not None else ref
-    if not os.path.isfile(to_os_path(path)):
+    # An indexed sound must still be the file that was indexed (a swapped-in link is refused).
+    readable = indexed_os_path(row) is not None if row is not None else None
+    if readable is False or (row is None and not os.path.isfile(to_os_path(path))):
         what = "Not on disk" if row is not None else "Not a file or a sound in the library"
         raise CommandError("not_found", f"{what}: {ref}")
     return path, (str(row["file_id"]) if row is not None else None)

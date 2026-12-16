@@ -63,7 +63,7 @@ from starlette.concurrency import run_in_threadpool
 from ..config import Config
 from ..decode import DecodeError, ProbeInfo, decode_audio_planar_probed
 from ..loop_search import find_loop_candidates
-from ..scan import to_os_path
+from ..scan import indexed_os_path
 from ..store import SfxStore
 from ..transcode import stored_as
 from . import ffmpeg_filter
@@ -232,7 +232,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         if row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {body.file_id}")
         path = str(row["path"])
-        if str(row.get("status") or "ok") != "ok" or not os.path.isfile(to_os_path(path)):
+        if indexed_os_path(row) is None:
             raise HTTPException(status_code=404, detail="Audio file missing on disk")
         try:
             audio, probe = await run_in_threadpool(

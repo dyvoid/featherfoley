@@ -54,7 +54,7 @@ from .host_guard import HostGuard, is_ip_literal
 from .indexer import IndexStats, index_single_file, run_indexer
 from .model_host import ModelHost
 from .model_worker import ModelLoadError
-from .scan import compute_file_id, normalize_path, to_os_path
+from .scan import compute_file_id, indexed_os_path, normalize_path, to_os_path
 from .search import SearchEngine
 from .server_client import LIBRARY_ONLY_HEADER
 from .store import FileRecord, ModelMismatchError, SfxStore, UserDataRecord
@@ -840,7 +840,7 @@ def create_app(
         if f_row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
         path = str(f_row["path"])
-        if not os.path.isfile(to_os_path(path)):
+        if indexed_os_path(f_row) is None:
             raise HTTPException(status_code=404, detail="Audio file missing on disk")
         try:
             probe = probe_audio(path, cfg.paths.ffprobe)
@@ -865,9 +865,7 @@ def create_app(
         if f_row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
 
-        if str(f_row.get("status") or "ok") != "ok" or not os.path.isfile(
-            to_os_path(str(f_row["path"]))
-        ):
+        if indexed_os_path(f_row) is None:
             raise HTTPException(status_code=404, detail="Audio file missing on disk")
 
         if _needs_transcode(f_row):
@@ -915,6 +913,8 @@ def create_app(
         f_row = st.get_file_by_id_or_path(file_id)
         if f_row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
+        if indexed_os_path(f_row) is None:
+            raise HTTPException(status_code=404, detail="Audio file missing on disk")
         fid = str(f_row["file_id"])
         peaks_dir = cfg.peaks_dir
         peaks_dir.mkdir(parents=True, exist_ok=True)
@@ -1005,6 +1005,9 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         src_row = st.get_file_by_id_or_path(source_file_id) if source_file_id else None
+        src_os_path = indexed_os_path(src_row) if src_row is not None else None
+        if src_row is not None and src_os_path is None:
+            raise HTTPException(status_code=404, detail="The sound's file is missing")
         if file is None and (src_row is None or loop or markers):
             raise HTTPException(
                 status_code=400, detail="Give the audio to encode, or a library file to encode"
@@ -1017,10 +1020,8 @@ def create_app(
                 src = os.path.join(tmp, "in.wav")
                 await _receive_wav(file, src, _MAX_UPLOAD_BYTES)
             else:
-                assert src_row is not None
-                src = to_os_path(str(src_row["path"]))
-                if not os.path.isfile(src):
-                    raise HTTPException(status_code=404, detail="The sound's file is missing")
+                assert src_os_path is not None
+                src = src_os_path
             try:
                 await run_in_threadpool(
                     transcode_file,
