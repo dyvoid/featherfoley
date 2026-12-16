@@ -66,7 +66,7 @@ export function fetchFormatCatalog(): Promise<FormatCatalog> {
     pendingCatalog = fetch("/api/output-formats")
       .then(async (r) => {
         if (!r.ok) {
-          throw new Error(`Could not load the output formats (${r.status})`);
+          throw new Error(`Output formats failed to load (${r.status})`);
         }
         return (await r.json()) as FormatCatalog;
       })
@@ -265,7 +265,7 @@ export async function encodeLibraryFile(
 export async function fetchStoredAs(fileId: string): Promise<StoredAs> {
   const res = await fetch(`/api/files/${encodeURIComponent(fileId)}/stored-as`);
   if (!res.ok) {
-    throw new Error(`Could not read the sound's format (${res.status})`);
+    throw new Error(`The sound's format failed to load (${res.status})`);
   }
   return (await res.json()) as StoredAs;
 }

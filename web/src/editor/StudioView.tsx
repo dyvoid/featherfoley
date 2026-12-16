@@ -818,7 +818,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           setDecoding(false);
           const msg = err instanceof Error ? err.message : String(err);
           setDecodeError(msg);
-          reportError(`Could not decode audio: ${msg}`);
+          reportError(`Loading audio failed: ${msg}`);
         });
     }
     return () => {
@@ -981,7 +981,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               if (jobs.controller.signal.aborted) {
                 throw err;
               }
-              reportError(`Gain reduction not measured: ${err instanceof Error ? err.message : String(err)}`);
+              reportError(`Gain reduction measurement failed: ${err instanceof Error ? err.message : String(err)}`);
               return null;
             })
           : null;
@@ -1384,7 +1384,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         if (signal.aborted) {
           return;
         }
-        reportError(`Could not trim silence: ${err instanceof Error ? err.message : String(err)}`);
+        reportError(`Trim silence failed: ${err instanceof Error ? err.message : String(err)}`);
       });
   }, [sourceChannels, sampleRate, dispatchChain, reportError]);
 
@@ -1785,7 +1785,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     cursorVisibleRef.current = true;
     setIsPlaying(true);
-    setStatusMsg("Auditioning loop seam wrap (E → S)…");
+    setStatusMsg("Playing across the loop join (E → S)…");
   }, [processedChannels, ensureTransport, loopBaked, loopPlayStart, sampleRate, playWhenBaked]);
 
   const seekToSample = useCallback(
@@ -1979,8 +1979,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
     setStatusMsg(
       pairMode
-        ? "Scanning audio for optimal (start, end) loop pairs…"
-        : "Scanning audio for loop starts matching your end marker…"
+        ? "Finding loop points…"
+        : "Finding loop starts that match the end marker…"
     );
 
     const chain = (processedChannels && processedChainRef.current) || DRY_CHAIN;
@@ -2692,7 +2692,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       }
       confirmSaved();
       setStatusMsg(
-        `Saved & indexed ${savedCount} file${savedCount === 1 ? "" : "s"} in the library`
+        `Saved and indexed ${savedCount} file${savedCount === 1 ? "" : "s"}`
       );
       return true;
     } catch (err) {
@@ -2984,11 +2984,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
             takesGridRef.current?.scrollIntoView({ block: "nearest" })
           );
         }
-        setStatusMsg(`Generated ${batch.length} round-robin variations`);
+        setStatusMsg(`Generated ${batch.length} takes`);
       })
       .catch((err: unknown) => {
         if (!signal.aborted) {
-          reportError(`Generating takes failed: ${err instanceof Error ? err.message : String(err)}`);
+          reportError(`Takes failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       })
       .finally(() => setGenerating(null));
@@ -3025,7 +3025,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         })
         .catch((err: unknown) => {
           if (!signal.aborted) {
-            reportError(`Re-rolling the take failed: ${err instanceof Error ? err.message : String(err)}`);
+            reportError(`Re-roll failed: ${err instanceof Error ? err.message : String(err)}`);
           }
         })
         .finally(() => setGenerating(null));
@@ -3610,7 +3610,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     1
                   )} kHz · ${totalDurationS.toFixed(2)}s`
                 : decodeError
-                ? "Could not load"
+                ? "Load failed"
                 : "Loading…"}
             </span>
           </div>
@@ -3882,7 +3882,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 type="button"
                 onClick={() => waveRef.current?.zoomByFactor(0.6)}
                 className="sfx-hud-btn"
-                title="Zoom in (Scroll wheel up)"
+                title="Zoom in (scroll up)"
               >
                 <ZoomIn size={13} />
               </button>
@@ -3890,7 +3890,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 type="button"
                 onClick={() => waveRef.current?.zoomByFactor(1.6)}
                 className="sfx-hud-btn"
-                title="Zoom out (Scroll wheel down)"
+                title="Zoom out (scroll down)"
               >
                 <ZoomOut size={13} />
               </button>
@@ -3918,7 +3918,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 type="button"
                 onClick={() => waveRef.current?.resetView()}
                 className="sfx-hud-btn"
-                title="Fit entire file in view (Double-click waveform)"
+                title="Fit entire file in view (double-click the waveform)"
               >
                 <Maximize2 size={12} />
                 Fit
@@ -3935,11 +3935,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
             {decoding ? (
               <div className="sfx-editor-stage-overlay">
                 <span className="ds-spinner" />
-                <span>Decoding audio into float32 studio buffers…</span>
+                <span>Decoding audio…</span>
               </div>
             ) : decodeError ? (
               <div className="sfx-editor-stage-overlay">
-                <div className="ds-empty-title">Could not load audio</div>
+                <div className="ds-empty-title">Loading audio failed</div>
                 <div className="ds-empty-desc">{decodeError}</div>
               </div>
             ) : null}
@@ -4037,7 +4037,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               disabled={!processedChannels}
               onClick={togglePlay}
               className={`sfx-tp-play-btn ${isPlaying ? "playing" : ""}`}
-              title="Play / Pause preview (Space)"
+              title="Play or pause the preview (Space)"
               aria-label="Play or pause preview"
             >
               {isPlaying ? <Pause size={18} /> : <Play size={18} />}
@@ -4131,7 +4131,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 </strong>
               </span>
               {loopStage && (
-                <span title="Computed loop seam continuity score">
+                <span title="Loop seam continuity score">
                   Seam{" "}
                   <strong
                     style={{
@@ -4565,7 +4565,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             disabled={!processedChannels}
                             onClick={togglePlay}
                             className={`sfx-tp-play-btn ${isPlaying ? "playing" : ""}`}
-                            title="Play / Pause the source (Space)"
+                            title="Play or pause the source (Space)"
                             aria-label="Play or pause preview"
                           >
                             {isPlaying ? <Pause size={18} /> : <Play size={18} />}

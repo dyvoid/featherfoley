@@ -217,7 +217,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
             disabled={!p.canSearch || p.searching}
             onClick={p.onFindLoops}
             className="ds-btn ds-btn-primary ds-btn-sm sfx-find-loops-btn"
-            title="Scan audio for seamless loop points (F)"
+            title="Find seamless loop points (F)"
           >
             <Wand2 size={13} />
             {p.searching ? "Scanning…" : "Find loops"}
@@ -235,7 +235,7 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
             {(
               [
                 ["auto", "Auto"],
-                ["pairs", "Best pairs (S & E)"],
+                ["pairs", "Best pairs (S and E)"],
                 ["fixed-end", "Match end (E)"],
               ] as const
             ).map(([val, label]) => (

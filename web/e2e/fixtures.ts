@@ -443,7 +443,7 @@ export class MockApi {
     }
     if (p.endsWith("/reveal")) {
       return this.opts.failReveal
-        ? json({ detail: "Could not reveal file" }, 500)
+        ? json({ detail: "The file could not be shown" }, 500)
         : json({ ok: true });
     }
     if (p === "/api/library/save") {

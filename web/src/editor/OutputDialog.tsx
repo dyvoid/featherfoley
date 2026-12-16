@@ -340,7 +340,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                         }
                       }}
                       aria-label="Filter library folders"
-                      placeholder="Filter folders..."
+                      placeholder="Filter folders…"
                       spellCheck={false}
                     />
                   </div>

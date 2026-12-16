@@ -129,7 +129,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         title="Scanning stopped"
       >
         <p className="ds-empty-desc sfx-setup-error" role="alert">
-          {first || "Something went wrong while scanning your folders."}
+          {first || "The scan stopped before it finished."}
         </p>
         {details && (
           <details className="sfx-setup-details">

@@ -517,8 +517,8 @@ const ResultRow = React.memo(function ResultRow({
             tabIndex={rowTabIndex}
             onClick={(e) => actions.reveal(e, hit)}
             className="sfx-icon-btn sfx-reveal-btn"
-            aria-label="Reveal file in Explorer"
-            title="Reveal file in Explorer (R)"
+            aria-label="Show in Explorer"
+            title="Show in Explorer (R)"
           >
             <FolderOpen size={14} />
           </button>
@@ -1484,7 +1484,7 @@ export const App: React.FC = () => {
         const currentHit = results[selectedIndex];
         if (currentHit && isLocal) {
           revealInExplorer(currentHit.file_id).catch(() =>
-            reportLibError("Reveal failed")
+            reportLibError("Show in Explorer failed")
           );
         }
       } else if ((e.key === "f" || e.key === "F") && !e.repeat) {
@@ -1593,7 +1593,7 @@ export const App: React.FC = () => {
       await rescanLibrary(reindex);
       void refreshLibraryState();
     } catch (err) {
-      reportLibError("Rescan failed", err);
+      reportLibError("Scan failed", err);
     }
   };
 
@@ -1678,7 +1678,7 @@ export const App: React.FC = () => {
     try {
       await revealInExplorer(hit.file_id);
     } catch {
-      reportLibError(`Could not reveal '${hit.filename}'`);
+      reportLibError(`Show in Explorer failed: ${hit.filename}`);
     }
   };
 
@@ -1974,7 +1974,7 @@ export const App: React.FC = () => {
                   })
                 )
               )
-              .catch(() => reportLibError("Dropped audio URL failed to load"));
+              .catch(() => reportLibError("Drop failed", new Error("The audio could not be loaded")));
           }
         } catch {
           // not a URL payload — nothing to do
@@ -2637,7 +2637,7 @@ export const App: React.FC = () => {
                 value={folderFilterText}
                 onChange={(e) => setFolderFilterText(e.target.value)}
                 aria-label="Filter folders"
-                placeholder="Filter folders..."
+                placeholder="Filter folders…"
                 spellCheck={false}
               />
             </div>
@@ -2793,12 +2793,12 @@ export const App: React.FC = () => {
               stats === null ? (
                 <EmptyState
                   icon={<span className="ds-spinner" />}
-                  title={libraryFailures >= 5 ? "Waiting for the search backend" : "Starting up"}
+                  title={libraryFailures >= 5 ? "Waiting for the search service" : "Starting up"}
                   frameProps={{ role: "status", "aria-busy": true }}
                 >
                   {libraryFailures >= 5 && (
                     <p className="ds-empty-desc">
-                      The backend isn't answering yet. If this stays, check that it's running.
+                      The search service isn't answering yet. If this stays, check that FeatherFoley is running.
                     </p>
                   )}
                 </EmptyState>
@@ -2894,7 +2894,7 @@ export const App: React.FC = () => {
                     {paginationFailedRef.current ? (
                       <span>
                         Showing {results.length.toLocaleString()} of{" "}
-                        {totalResults.toLocaleString()} (load failed — run the
+                        {totalResults.toLocaleString()} (loading more failed; run the
                         search again to resume)
                       </span>
                     ) : (

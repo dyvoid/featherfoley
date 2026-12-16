@@ -267,13 +267,13 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
                   onClick={() =>
                     revealInExplorer(hit.file_id).catch((err) =>
                       onReportError
-                        ? onReportError("Reveal failed", err)
+                        ? onReportError("Show in Explorer failed", err)
                         : reportError(err)
                     )
                   }
                   className="sfx-icon-btn"
-                  aria-label="Reveal file in Explorer"
-                  title="Reveal file in Explorer"
+                  aria-label="Show in Explorer"
+                  title="Show in Explorer"
                 >
                   <FolderOpen size={14} />
                 </button>

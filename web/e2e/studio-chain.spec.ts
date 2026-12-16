@@ -1064,7 +1064,7 @@ test.describe("Compressor card", () => {
     await openStudio(app);
     await addModule(app, "Compressor");
     await expect(viewName(app)).toHaveText("Compressor");
-    await expect(app.getByText(/Gain reduction not measured/)).toBeVisible();
+    await expect(app.getByText(/Gain reduction measurement failed/)).toBeVisible();
     const meter = moduleCard(app, "Compressor").getByRole("meter", { name: "Gain reduction" });
     await expect(meter).toHaveAttribute("aria-valuetext", "not measured");
     const wave = studioShell(app).locator("canvas.sfx-editor-wave-canvas").first();

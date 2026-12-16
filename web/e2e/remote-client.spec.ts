@@ -15,12 +15,12 @@ test.describe("LAN client", () => {
     await expect(row(app, 0)).toBeVisible();
     await expect(row(app, 0).getByRole("button", { name: "Find similar sounds" })).toBeVisible();
     await expect(
-      row(app, 0).getByRole("button", { name: "Reveal file in Explorer" })
+      row(app, 0).getByRole("button", { name: "Show in Explorer" })
     ).toHaveCount(0);
 
     await app.keyboard.press("r");
     await expect(inspector(app)).toBeVisible(); // open by default
-    await expect(inspector(app).getByRole("button", { name: "Reveal file in Explorer" })).toHaveCount(0);
+    await expect(inspector(app).getByRole("button", { name: "Show in Explorer" })).toHaveCount(0);
     await expect(inspector(app).getByRole("button", { name: "Copy file path" })).toHaveCount(0);
     expect(api.callsTo("POST /api/files/f0/reveal")).toHaveLength(0);
   });
@@ -87,7 +87,7 @@ test.describe("host machine", () => {
   test("L21 reveal, folder, favorite and save controls are present when is_local is true", async ({
     app,
   }) => {
-    await expect(row(app, 0).getByRole("button", { name: "Reveal file in Explorer" })).toBeVisible();
+    await expect(row(app, 0).getByRole("button", { name: "Show in Explorer" })).toBeVisible();
     await expect(row(app, 0).getByRole("button", { name: "Add to favorites" })).toBeVisible();
     await expect(foldersButton(app)).toBeVisible();
     await openStudio(app);

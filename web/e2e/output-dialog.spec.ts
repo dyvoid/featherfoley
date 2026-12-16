@@ -184,7 +184,7 @@ test.describe("format list not loaded", () => {
 
   test("a failed load is reported, and Download loads it again and opens", async ({ app, api }) => {
     await openStudioEdited(app);
-    await expect(app.getByRole("alert")).toContainText("Could not load the output formats");
+    await expect(app.getByRole("alert")).toContainText("Output formats failed to load");
     await downloadButton(app).click();
     await expect(downloadDialog(app)).toBeVisible();
     expect(api.callsTo("GET /api/output-formats")).toHaveLength(2);

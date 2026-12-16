@@ -233,7 +233,7 @@ test.describe("Studio, nothing focused", () => {
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);
     await app.keyboard.press("s");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await expect(statusbar(app)).toContainText("Auditioning loop seam");
+    await expect(statusbar(app)).toContainText("Playing across the loop join");
   });
 
   test("S6 S and the Test Seam button are Seamless Loop only", async ({ app }) => {
@@ -287,7 +287,7 @@ test.describe("Studio, nothing focused", () => {
     await app.keyboard.press("f");
     await expect.poll(() => loopSearchCount(app)).toBe(1);
     // The search completes and reports something.
-    await expect(statusbar(app)).not.toContainText(/Scanning audio/, { timeout: 15_000 });
+    await expect(statusbar(app)).not.toContainText(/Finding loop/, { timeout: 15_000 });
   });
 
   test("S6 Home restarts the loop", async ({ app }) => {

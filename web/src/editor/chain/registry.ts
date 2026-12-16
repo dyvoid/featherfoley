@@ -85,7 +85,7 @@ export function fetchRegistry(): Promise<Registry> {
     pending = fetch("/api/fx/modules")
       .then(async (r) => {
         if (!r.ok) {
-          throw new Error(`Could not load the effects list (${r.status})`);
+          throw new Error(`Effects failed to load (${r.status})`);
         }
         return (await r.json()) as Registry;
       })

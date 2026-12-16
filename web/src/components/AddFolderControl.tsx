@@ -34,7 +34,7 @@ export const AddFolderControl: React.FC<AddFolderControlProps> = ({
       await action();
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add folder");
+      setError(err instanceof Error ? err.message : "Add folder failed");
       return false;
     } finally {
       setBusy(false);

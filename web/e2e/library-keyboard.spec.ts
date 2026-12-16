@@ -141,7 +141,7 @@ test.describe("results navigation and actions", () => {
     test("L5 a failed reveal shows an error toast", async ({ app, api }) => {
       await app.keyboard.press("r");
       await expect.poll(() => api.callsTo("POST /api/files/f0/reveal").length).toBe(1);
-      await expect(app.getByRole("alert").locator(".ds-toast-title")).toHaveText("Reveal failed");
+      await expect(app.getByRole("alert").locator(".ds-toast-title")).toHaveText("Show in Explorer failed");
     });
   });
 
@@ -273,7 +273,7 @@ test.describe("L23 recent searches menu", () => {
 });
 
 test.describe("focus handling around mouse and Tab", () => {
-  for (const name of ["Play", "Reveal file in Explorer", "Find similar sounds", "Add to favorites"]) {
+  for (const name of ["Play", "Show in Explorer", "Find similar sounds", "Add to favorites"]) {
     test(`L9 after a mouse click on the row's "${name}" button, arrows/Enter/Space act on the library`, async ({
       app,
       api,
@@ -338,7 +338,7 @@ test.describe("focus handling around mouse and Tab", () => {
     await expect(inspector(app), "Enter on a button must not toggle the inspector").toBeVisible();
 
     // Reveal: Enter activates exactly once and does not toggle the inspector or play.
-    const reveal = row(app, 0).getByRole("button", { name: "Reveal file in Explorer" });
+    const reveal = row(app, 0).getByRole("button", { name: "Show in Explorer" });
     await tabTo(app, reveal);
     await app.keyboard.press("Enter");
     await expect.poll(() => api.callsTo("POST /api/files/f0/reveal").length).toBe(1);
@@ -721,9 +721,9 @@ test.describe("transient footer messages", () => {
       await loadWithClock(page);
       await page.keyboard.press("r");
       await expect.poll(() => api.callsTo("POST /api/files/f0/reveal").length).toBe(1);
-      const toast = page.getByRole("alert").filter({ hasText: "Reveal failed" });
+      const toast = page.getByRole("alert").filter({ hasText: "Show in Explorer failed" });
       await expect(toast).toBeVisible();
-      await expect(statusbar(page)).not.toContainText("Reveal failed");
+      await expect(statusbar(page)).not.toContainText("Show in Explorer failed");
       await expect(statusbar(page)).toContainText(/Showing \d+ of \d+ sounds/);
 
       await page.clock.runFor(10_000);

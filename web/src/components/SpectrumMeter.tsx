@@ -146,7 +146,7 @@ export const SpectrumMeter: React.FC<SpectrumMeterProps> = ({
     <canvas
       ref={canvasRef}
       aria-label="Live audio spectrum analyzer"
-      title="Real-time 16-band FFT spectrum & peak hold"
+      title="Live 16-band spectrum with peak hold"
       style={{
         width: 92,
         height: 24,

@@ -109,7 +109,7 @@ test.describe("Studio, loop baked on the backend", () => {
   }) => {
     await openStudio(app);
     await openPage(app, "loop");
-    await expect(app.getByTitle("Computed loop seam continuity score")).toContainText("%");
+    await expect(app.getByTitle("Loop seam continuity score")).toContainText("%");
     await expect.poll(() => api.fx.loopCalls.some((c) => c.audio)).toBe(true);
 
     api.fx.loopDelayMs = 100;
