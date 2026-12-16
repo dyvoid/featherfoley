@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import tempfile
 import threading
@@ -61,7 +62,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..config import Config
-from ..decode import DecodeError, ProbeInfo, decode_audio_planar_probed
+from ..decode import (
+    MAX_CHANNELS,
+    MAX_SAMPLE_RATE,
+    MIN_SAMPLE_RATE,
+    DecodeError,
+    ProbeInfo,
+    decode_audio_planar_probed,
+    decode_cap,
+)
 from ..loop_search import find_loop_candidates
 from ..scan import indexed_os_path
 from ..store import SfxStore
@@ -87,9 +96,8 @@ from .variation_spec import MAX_TAKES, VariationSpec
 from .variations import generate as generate_variations
 from .variations import new_seed, take_name
 
-MAX_CHANNELS = 32
-MIN_SAMPLE_RATE = 1000
-MAX_SAMPLE_RATE = 768000
+log = logging.getLogger(__name__)
+
 #: Split inputs kept (one per source and chain): the level envelope, and the audio it was
 #: measured on for snapping cuts by hand (usually the render cache's own array, not a copy).
 SPLIT_ENVELOPES = 2
@@ -239,7 +247,8 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
                 decode_audio_planar_probed, path, cfg.paths.ffmpeg, cfg.paths.ffprobe
             )
         except DecodeError as exc:
-            raise HTTPException(status_code=422, detail=f"Could not decode: {exc}") from exc
+            log.warning("Decoding %s for the Studio failed: %s", path, exc)
+            raise HTTPException(status_code=422, detail=f"Could not decode: {exc.reason}") from exc
         return _source_json(fx_store.add_source(audio, probe.sample_rate), probe, path)
 
     async def _read_body(request: Request) -> bytes:
@@ -271,11 +280,21 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
                 f.write(data)
             del data
             try:
+                # An upload may hold no more audio than the Studio's whole cache.
                 audio, probe = await run_in_threadpool(
-                    decode_audio_planar_probed, tmp, cfg.paths.ffmpeg, cfg.paths.ffprobe
+                    decode_audio_planar_probed,
+                    tmp,
+                    cfg.paths.ffmpeg,
+                    cfg.paths.ffprobe,
+                    600.0,
+                    min(decode_cap(tmp), fx_store.budget_bytes),
                 )
             except DecodeError as exc:
-                raise HTTPException(status_code=422, detail=f"Could not decode: {exc}") from exc
+                # Only the short reason: the full error names temp paths and other files.
+                log.warning("Decoding an uploaded file failed: %s", exc)
+                raise HTTPException(
+                    status_code=422, detail=f"Could not decode: {exc.reason}"
+                ) from exc
         finally:
             if tmp is not None:
                 with contextlib.suppress(OSError):

@@ -38,7 +38,8 @@ Format: what, decision, why. Newest last within each section.
 
 - **Theoretical races in `/api/library/save`** (two concurrent saves picking the same free name).
   Rejected: single-user local tool; the realistic trigger (double submit) is fixed client-side.
-- **Error messages include temp paths / ffmpeg stderr.** Rejected: local tool, no exposure.
+- **Error messages include temp paths / ffmpeg stderr.** Rejected for the CLI and logs (local); HTTP
+  routes return only `DecodeError.reason`, since LAN clients and the temp folder are not local.
 - **`name=foo.wav.` produces `foo.wav.wav`.** Rejected: cosmetic; the UI strips `.wav`.
 - **Custom names are sanitized silently** (stripped characters not shown before saving).
   Rejected: the real filename is shown in the status line after saving.

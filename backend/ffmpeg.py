@@ -22,6 +22,19 @@ import imageio_ffmpeg
 
 AUTO = "auto"
 
+#: Demuxers an input may be opened with: the library's audio containers. ffmpeg otherwise picks a
+#: demuxer by sniffing the content, so a text file named `x.mp3` that holds a concat list or a
+#: playlist would make it open the files that list names. A container added to `[library]
+#: extensions` needs its demuxer here too.
+INPUT_FORMATS = "wav,w64,aiff,caf,flac,mp3,ogg,mov,asf,aac,matroska,wv,ape,tta,au"
+
+
+def input_args(path: str) -> list[str]:
+    """`-i path` for an audio file, opened only as one of `INPUT_FORMATS` and only from local
+    files: no concat lists, playlists, network or other protocols, whatever the content says."""
+    return ["-protocol_whitelist", "file,pipe", "-format_whitelist", INPUT_FORMATS, "-i", path]
+
+
 log = logging.getLogger(__name__)
 
 

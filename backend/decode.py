@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -15,7 +17,7 @@ import numpy.typing as npt
 import soundfile as sf
 from tinytag import TinyTag
 
-from .ffmpeg import AUTO, resolve_ffmpeg, resolve_ffprobe
+from .ffmpeg import AUTO, INPUT_FORMATS, input_args, resolve_ffmpeg, resolve_ffprobe
 from .scan import to_os_path
 
 TARGET_SAMPLE_RATE = 48000
@@ -43,7 +45,43 @@ class DecodedAudio:
 
 
 class DecodeError(RuntimeError):
-    """Raised when ffprobe or ffmpeg fails to decode an audio file."""
+    """Raised when ffprobe or ffmpeg fails to decode an audio file.
+
+    `reason` is the short cause, safe to show any client; the message adds the tool's own output
+    (paths, temp names), for logs and the local CLI only."""
+
+    def __init__(self, reason: str, tool_output: str = "") -> None:
+        super().__init__(f"{reason}: {tool_output}" if tool_output else reason)
+        self.reason = reason
+
+
+#: Stream shapes a file may declare. Outside them a tiny file decodes to gigabytes (a 1 Hz rate
+#: resampled to 48 kHz) or is not real audio, so it is refused before decoding.
+MIN_SAMPLE_RATE = 1000
+MAX_SAMPLE_RATE = 768000
+MAX_CHANNELS = 32
+
+#: Most decoded bytes per byte of file, and the floor for small files: a file is refused once it
+#: decodes to more than both. Real audio stays far below the ratio (low-bitrate Opus at 48 kHz
+#: mono is about 250x), a crafted file of near-silence does not.
+DECODE_RATIO_CAP = 1024
+DECODE_FLOOR_BYTES = 64 * 1024 * 1024
+
+
+def _check_shape(sample_rate: int, channels: int) -> None:
+    if not MIN_SAMPLE_RATE <= sample_rate <= MAX_SAMPLE_RATE:
+        raise DecodeError(f"Unsupported sample rate: {sample_rate} Hz")
+    if not 1 <= channels <= MAX_CHANNELS:
+        raise DecodeError(f"Unsupported channel count: {channels}")
+
+
+def decode_cap(path: str | Path) -> int:
+    """The most bytes a decode of `path` may produce (see `DECODE_RATIO_CAP`)."""
+    try:
+        size = os.path.getsize(to_os_path(path))
+    except OSError:
+        size = 0
+    return max(DECODE_FLOOR_BYTES, DECODE_RATIO_CAP * size)
 
 
 def probe_audio(path: str | Path, ffprobe_bin: str = AUTO, timeout_s: float = 30.0) -> ProbeInfo:
@@ -198,12 +236,15 @@ def _probe_in_process(path: str | Path) -> ProbeInfo:
         channels = int(tag.channels or 1)
         duration_s = float(tag.duration or 0.0)
 
+    sample_rate = sample_rate if sample_rate > 0 else TARGET_SAMPLE_RATE
+    channels = max(1, channels)
+    _check_shape(sample_rate, channels)
     return ProbeInfo(
         format_name=_container_name(path, codec),
         codec_name=codec,
         duration_s=max(0.0, duration_s),
-        sample_rate=sample_rate if sample_rate > 0 else TARGET_SAMPLE_RATE,
-        channels=max(1, channels),
+        sample_rate=sample_rate,
+        channels=channels,
         tags=_tinytag_tags(tag) if tag is not None else {},
         bit_depth=depth[0] if depth else None,
         float_samples=bool(depth and depth[1]),
@@ -234,6 +275,10 @@ def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> Prob
         "-show_streams",
         "-of",
         "json",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-format_whitelist",
+        INPUT_FORMATS,
         os_path,
     ]
     try:
@@ -244,16 +289,16 @@ def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> Prob
             check=False,
         )
     except Exception as exc:
-        raise DecodeError(f"ffprobe invocation failed: {exc}") from exc
+        raise DecodeError("The audio could not be read", str(exc)) from exc
 
     if proc.returncode != 0:
         stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
-        raise DecodeError(f"ffprobe exited with {proc.returncode}: {stderr_txt}")
+        raise DecodeError("The audio could not be read", stderr_txt)
 
     try:
         payload: dict[str, Any] = json.loads(proc.stdout.decode("utf-8", errors="replace"))
     except Exception as exc:
-        raise DecodeError(f"ffprobe invalid JSON output: {exc}") from exc
+        raise DecodeError("The audio could not be read", str(exc)) from exc
 
     fmt = payload.get("format") or {}
     streams = payload.get("streams") or []
@@ -295,6 +340,7 @@ def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> Prob
         channels = 1
 
     depth = _ffprobe_depth(audio_stream, codec)
+    _check_shape(sample_rate, channels)
 
     tags: dict[str, str] = {}
     for source in (fmt.get("tags"), audio_stream.get("tags")):
@@ -315,22 +361,68 @@ def _probe_ffprobe(path: str | Path, ffprobe_bin: str, timeout_s: float) -> Prob
     )
 
 
+def _run_capped(cmd: list[str], max_bytes: int, timeout_s: float) -> tuple[int, bytes, bytes]:
+    """Run `cmd`, keeping at most `max_bytes` of its stdout: past that it is killed and the
+    decode refused, so a file that expands without bound never fills memory."""
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except Exception as exc:
+        raise DecodeError("The audio could not be decoded", str(exc)) from exc
+    assert proc.stdout is not None and proc.stderr is not None
+    stderr = proc.stderr
+    err_chunks: list[bytes] = []
+
+    def _drain() -> None:
+        err_chunks.append(stderr.read())
+
+    drain = threading.Thread(target=_drain, daemon=True)
+    drain.start()
+    timed_out = threading.Event()
+
+    def _expire() -> None:
+        timed_out.set()
+        proc.kill()
+
+    timer = threading.Timer(timeout_s, _expire)
+    timer.start()
+    out = bytearray()
+    try:
+        while chunk := proc.stdout.read(1 << 20):
+            out += chunk
+            if len(out) > max_bytes:
+                proc.kill()
+                raise DecodeError("The audio decodes to more data than its file size allows")
+        proc.wait()
+    finally:
+        timer.cancel()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+        drain.join(timeout=5)
+    if timed_out.is_set():
+        raise DecodeError(f"Decoding took longer than {timeout_s:g} s")
+    return proc.returncode, bytes(out), b"".join(err_chunks)
+
+
 def _decode_f32(
     path: str | Path,
     channels: int,
     sample_rate: int,
     ffmpeg_bin: str,
     timeout_s: float,
+    max_bytes: int | None = None,
 ) -> npt.NDArray[np.float32]:
-    """Decode with ffmpeg to interleaved float32 at `channels` x `sample_rate`."""
+    """Decode with ffmpeg to interleaved float32 at `channels` x `sample_rate`, refusing more
+    than `max_bytes` of output (default: `decode_cap`)."""
+    _check_shape(sample_rate, channels)
     os_path = to_os_path(path)
     cmd = [
         resolve_ffmpeg(ffmpeg_bin),
         "-nostdin",
         "-v",
         "error",
-        "-i",
-        os_path,
+        *input_args(os_path),
         "-vn",
         "-sn",
         "-dn",
@@ -344,26 +436,18 @@ def _decode_f32(
         "pcm_f32le",
         "pipe:1",
     ]
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            timeout=timeout_s,
-            check=False,
-        )
-    except Exception as exc:
-        raise DecodeError(f"ffmpeg invocation failed: {exc}") from exc
+    cap = decode_cap(path) if max_bytes is None else max_bytes
+    returncode, buf, stderr = _run_capped(cmd, cap, timeout_s)
 
-    if proc.returncode != 0:
-        stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
-        raise DecodeError(f"ffmpeg exited with {proc.returncode}: {stderr_txt}")
+    if returncode != 0:
+        stderr_txt = stderr.decode("utf-8", errors="replace").strip()
+        raise DecodeError("The audio could not be decoded", stderr_txt)
 
-    buf = proc.stdout
     frame_bytes = 4 * channels
     n_bytes = (len(buf) // frame_bytes) * frame_bytes
     if n_bytes == 0:
-        stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
-        raise DecodeError(f"Decoded 0 audio samples ({stderr_txt})")
+        stderr_txt = stderr.decode("utf-8", errors="replace").strip()
+        raise DecodeError("The file holds no audio", stderr_txt)
 
     samples = np.frombuffer(buf[:n_bytes], dtype="<f4").astype(np.float32, copy=True)
     if not np.all(np.isfinite(samples)):
@@ -397,11 +481,13 @@ def decode_audio_planar_probed(
     ffmpeg_bin: str = AUTO,
     ffprobe_bin: str = AUTO,
     timeout_s: float = 600.0,
+    max_bytes: int | None = None,
 ) -> tuple[npt.NDArray[np.float32], ProbeInfo]:
-    """`decode_audio_planar`, with the probe that describes the file (rate, bit depth)."""
+    """`decode_audio_planar`, with the probe that describes the file (rate, bit depth). At most
+    `max_bytes` of decoded audio (default: `decode_cap`)."""
     probe = probe_audio(path, ffprobe_bin=ffprobe_bin)
     channels = max(1, probe.channels)
-    interleaved = _decode_f32(path, channels, probe.sample_rate, ffmpeg_bin, timeout_s)
+    interleaved = _decode_f32(path, channels, probe.sample_rate, ffmpeg_bin, timeout_s, max_bytes)
     planar = np.ascontiguousarray(interleaved.reshape(-1, channels).T)
     return planar, probe
 

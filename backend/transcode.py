@@ -20,7 +20,7 @@ import numpy as np
 import soundfile as sf
 
 from .export_metadata import Carried, Marker, SourceLink, marker_chunks, plan, smpl_chunk
-from .ffmpeg import AUTO, resolve_ffmpeg
+from .ffmpeg import AUTO, input_args, resolve_ffmpeg
 from .riff import RiffError, add_chunks
 from .scan import to_os_path
 
@@ -285,6 +285,22 @@ def stored_as(
     }
 
 
+#: Most encoded bytes per byte of source, and the floor for small sources. Real conversions stay
+#: far below the ratio (8-bit 8 kHz mono to 32-bit 192 kHz is 96x); a crafted header with a tiny
+#: rate in a small file is what reaches it.
+OUTPUT_RATIO_CAP = 128
+OUTPUT_FLOOR_BYTES = 512 * 1024 * 1024
+
+
+def output_cap(src: str | Path) -> int:
+    """The most bytes an encode of `src` may write (see `OUTPUT_RATIO_CAP`)."""
+    try:
+        size = os.path.getsize(to_os_path(src))
+    except OSError:
+        size = 0
+    return max(OUTPUT_FLOOR_BYTES, OUTPUT_RATIO_CAP * size)
+
+
 def transcode_file(
     src: str | Path,
     dst: str | Path,
@@ -327,6 +343,7 @@ def transcode_file(
                 with suppress(OSError):
                     os.unlink(tmp)
             return
+    out_cap = output_cap(src)
     try:
         carried = plan(source, src, spec.sample_rate)
     except Exception:
@@ -343,14 +360,14 @@ def transcode_file(
         "-v",
         "error",
         "-y",
-        "-i",
-        to_os_path(src),
+        *input_args(to_os_path(src)),
         "-vn",
         "-map_metadata",
         "-1",
         *_resample_args(spec, dither),
         *tag_args,
         *_codec_args(spec),
+        *("-fs", str(out_cap)),
         to_os_path(dst),
     ]
     try:
@@ -360,6 +377,9 @@ def transcode_file(
     if proc.returncode != 0:
         stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
         raise TranscodeError(f"ffmpeg exited with {proc.returncode}: {stderr_txt}")
+    if os.path.getsize(to_os_path(dst)) >= out_cap:
+        # ffmpeg stopped at the cap: never hand out a cut-off file.
+        raise TranscodeError("The encoded audio would be far larger than its source")
     if spec.format != "wav":
         return
     chunks: list[tuple[bytes, bytes]] = []

@@ -8,6 +8,7 @@ import logging
 import math
 import mimetypes
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from .asyncio_noise import install_connection_lost_filter
@@ -42,11 +44,18 @@ from .commands import (
     similar_hits,
 )
 from .config import Config, load_config
-from .decode import decode_audio_pcm, probe_audio
+from .decode import (
+    MAX_CHANNELS,
+    MAX_SAMPLE_RATE,
+    MIN_SAMPLE_RATE,
+    DecodeError,
+    decode_audio_pcm,
+    probe_audio,
+)
 from .embed_common import EmbedderProtocol
 from .export_metadata import Marker, SourceLink, keeps_full_length
 from .features import compute_waveform_peaks
-from .ffmpeg import AUTO, resolve_ffmpeg
+from .ffmpeg import AUTO, input_args, resolve_ffmpeg
 from .filenames import safe_stem, strip_known_extension
 from .fx.routes import FX_HEADERS, build_fx_router
 from .fx.store import FxStore
@@ -245,8 +254,7 @@ def _ensure_transcoded_wav(
         "-y",
         "-v",
         "error",
-        "-i",
-        src_os,
+        *input_args(src_os),
         "-vn",
         "-ac",
         str(out_channels),
@@ -262,10 +270,12 @@ def _ensure_transcoded_wav(
         except subprocess.TimeoutExpired as exc:
             raise HTTPException(status_code=500, detail="Audio transcode timed out") from exc
         except OSError as exc:
-            raise HTTPException(status_code=500, detail=f"Audio transcode failed: {exc}") from exc
+            logger.warning("Playback conversion of %s could not start: %s", src_os, exc)
+            raise HTTPException(status_code=500, detail="Audio transcode failed") from exc
         if proc.returncode != 0 or not tmp_path.is_file():
             stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
-            raise HTTPException(status_code=500, detail=f"Audio transcode failed: {stderr_txt}")
+            logger.warning("Playback conversion of %s failed: %s", src_os, stderr_txt)
+            raise HTTPException(status_code=500, detail="Audio transcode failed")
         try:
             tmp_path.replace(cached_path)
         except OSError:
@@ -480,7 +490,10 @@ async def _receive_wav(file: UploadFile, os_dest: str, max_bytes: int) -> None:
     try:
         wav_info = sf.info(os_dest)
         wav_ok = (
-            wav_info.format in ("WAV", "WAVEX") and wav_info.frames > 0 and wav_info.samplerate > 0
+            wav_info.format in ("WAV", "WAVEX")
+            and wav_info.frames > 0
+            and MIN_SAMPLE_RATE <= wav_info.samplerate <= MAX_SAMPLE_RATE
+            and 1 <= wav_info.channels <= MAX_CHANNELS
         )
     except Exception:
         wav_ok = False
@@ -809,8 +822,11 @@ def create_app(
         except (HTTPException, ModelMismatchError):
             raise
         except Exception as exc:
+            # Only the short reason reaches the client: the full error names temp paths.
+            logger.warning("Find similar on an upload failed: %s", exc)
+            reason = exc.reason if isinstance(exc, DecodeError) else "unreadable audio"
             raise HTTPException(
-                status_code=400, detail=f"Failed to process uploaded audio: {exc}"
+                status_code=400, detail=f"Failed to process uploaded audio: {reason}"
             ) from exc
         finally:
             if tmp_path is not None:
@@ -845,7 +861,11 @@ def create_app(
         try:
             probe = probe_audio(path, cfg.paths.ffprobe)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Could not read the audio: {exc}") from exc
+            logger.warning("Probing %s failed: %s", path, exc)
+            reason = exc.reason if isinstance(exc, DecodeError) else "unreadable audio"
+            raise HTTPException(
+                status_code=500, detail=f"Could not read the audio: {reason}"
+            ) from exc
         return stored_as(
             Path(path).name, probe.sample_rate, probe.bit_depth, probe.float_samples, True
         )
@@ -1014,7 +1034,9 @@ def create_app(
             )
         link = _source_link(src_row, source_start_s, loop)
         marks = _parse_markers(markers, spec)
-        with tempfile.TemporaryDirectory(prefix="sfx-transcode-") as tmp:
+        # The result streams from disk; its temp folder goes once the response is sent.
+        tmp = tempfile.mkdtemp(prefix="sfx-transcode-")
+        try:
             dst = os.path.join(tmp, f"out{spec.extension}")
             if file is not None:
                 src = os.path.join(tmp, "in.wav")
@@ -1034,9 +1056,16 @@ def create_app(
                     markers=marks,
                 )
             except TranscodeError as exc:
-                raise HTTPException(status_code=500, detail=f"Encoding failed: {exc}") from exc
-            data = await run_in_threadpool(Path(dst).read_bytes)
-        return Response(content=data, media_type=spec.media_type)
+                logger.warning("Encoding a download failed: %s", exc)
+                raise HTTPException(status_code=500, detail="Encoding failed") from exc
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        return FileResponse(
+            dst,
+            media_type=spec.media_type,
+            background=BackgroundTask(shutil.rmtree, tmp, ignore_errors=True),
+        )
 
     def _library_folder(folder: str) -> tuple[Path, str]:
         """A folder inside a configured library root, and that root; 400 otherwise."""
