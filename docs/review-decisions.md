@@ -167,3 +167,6 @@ Format: what, decision, why. Newest last within each section.
   font.
 - **Knob value readouts (18px), slider inputs and checkbox inputs under 28px.** Rejected: each
   sits inside a larger control (the knob, the slider track, the label row) that takes the click.
+- **Result-row action icons are faint (about 1.6:1) until the row is hovered, selected or
+  focused.** Rejected (user decision): the quiet rows are intended; the icons come up to full
+  strength on the row in use.
