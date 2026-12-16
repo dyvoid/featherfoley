@@ -314,7 +314,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
                   title={p.folder || undefined}
                 >
                   {/* rtl on the box clips long paths at the start; bdi keeps the path itself ltr */}
-                  <bdi>{p.folder || "Choose a folder"}</bdi>
+                  <bdi dir="ltr">{p.folder || "Choose a folder"}</bdi>
                 </span>
                 <button
                   type="button"

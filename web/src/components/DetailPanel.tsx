@@ -255,7 +255,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
               <div className="sfx-inspector-filepath" title={hit.path}>
                 {/* rtl on the box clips a deep folder at its start, keeping the nearest folders in
                     view; bdi keeps the path itself ltr */}
-                <bdi>{hit.folder}</bdi>
+                <bdi dir="ltr">{hit.folder}</bdi>
               </div>
             </div>
           </div>
