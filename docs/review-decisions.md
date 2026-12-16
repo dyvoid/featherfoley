@@ -160,3 +160,10 @@ Format: what, decision, why. Newest last within each section.
   browsers keep the last computed value and the ramp lasts milliseconds.
 - **The output meter's first frame can have a negative time step.** Rejected: about a
   millisecond, once.
+- **Primary buttons measure about 4:1 for white text in a contrast scan.** Rejected: the scan
+  takes the gradient's lightest stop at the top edge; behind the label itself the face measures
+  5.4:1 or more.
+- **"Overused font" (Geist) from the design scan.** Rejected: DESIGN.md pins Geist as the body
+  font.
+- **Knob value readouts (18px), slider inputs and checkbox inputs under 28px.** Rejected: each
+  sits inside a larger control (the knob, the slider track, the label row) that takes the click.
