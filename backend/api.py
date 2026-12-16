@@ -59,7 +59,7 @@ from .ffmpeg import AUTO, input_args, resolve_ffmpeg
 from .filenames import safe_stem, strip_known_extension
 from .fx.routes import FX_HEADERS, build_fx_router
 from .fx.store import FxStore
-from .host_guard import HostGuard, is_ip_literal
+from .host_guard import HostGuard, is_ip_literal, machine_names
 from .indexer import IndexStats, index_single_file, run_indexer
 from .model_host import ModelHost
 from .model_worker import ModelLoadError
@@ -67,7 +67,14 @@ from .scan import compute_file_id, indexed_os_path, normalize_path, to_os_path
 from .search import SearchEngine
 from .server_client import LIBRARY_ONLY_HEADER
 from .store import FileRecord, ModelMismatchError, SfxStore, UserDataRecord
-from .transcode import EncodeSpec, TranscodeError, parse_spec, stored_as, transcode_file
+from .transcode import (
+    EncodeSpec,
+    TranscodeError,
+    output_cap,
+    parse_spec,
+    stored_as,
+    transcode_file,
+)
 from .version import package_version
 
 logger = logging.getLogger(__name__)
@@ -248,6 +255,7 @@ def _ensure_transcoded_wav(
     src_os = to_os_path(str(file_row["path"]))
     out_channels = min(2, max(1, int(file_row.get("channels") or 1)))
     tmp_path = transcode_dir / f"{fid}_{mtime_ns}.{os.getpid()}_{threading.get_ident()}.tmp.wav"
+    out_cap = output_cap(src_os)
     cmd = [
         resolve_ffmpeg(ffmpeg_bin),
         "-nostdin",
@@ -262,6 +270,7 @@ def _ensure_transcoded_wav(
         "48000",
         "-acodec",
         "pcm_s16le",
+        *("-fs", str(out_cap)),
         str(tmp_path),
     ]
     try:
@@ -272,6 +281,9 @@ def _ensure_transcoded_wav(
         except OSError as exc:
             logger.warning("Playback conversion of %s could not start: %s", src_os, exc)
             raise HTTPException(status_code=500, detail="Audio transcode failed") from exc
+        if proc.returncode == 0 and tmp_path.is_file() and tmp_path.stat().st_size >= out_cap:
+            logger.warning("Playback conversion of %s stopped at its size cap", src_os)
+            raise HTTPException(status_code=500, detail="Audio transcode failed")
         if proc.returncode != 0 or not tmp_path.is_file():
             stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
             logger.warning("Playback conversion of %s failed: %s", src_os, stderr_txt)
@@ -555,13 +567,10 @@ _SECURITY_HEADERS = {
 #: Waveform peaks the UI asks for; the only size cached on disk.
 DEFAULT_PEAK_BINS = 200
 
-#: The Vite dev server's port (web/vite.config.ts): its proxy forwards the page's Origin.
-DEV_SERVER_PORT = 5173
-
 
 def _origin_allowed(origin: str, host_header: str, server_port: int | None) -> bool:
-    """A mutating browser request is allowed from this server's own page: on loopback (this port,
-    or the dev server's), or over the LAN addressed by IP."""
+    """A mutating browser request is allowed from this server's own page: on loopback (this
+    port; the dev server's proxy presents its page as that), or over the LAN addressed by IP."""
     try:
         parts = urlsplit(origin)
         origin_host = parts.hostname or ""
@@ -571,7 +580,7 @@ def _origin_allowed(origin: str, host_header: str, server_port: int | None) -> b
     if origin_host in _LOOPBACK_HOSTS:
         # Only this app's own page: another web app on some other localhost port (or a script
         # injected into one) must not drive host-only actions.
-        return origin_port in (server_port, DEV_SERVER_PORT)
+        return origin_port == server_port
     # Same-origin: the page was served by this server (e.g. over the LAN), so the
     # Origin's authority equals the Host the browser addressed. Cross-site pages
     # carry their own origin and stay blocked. Only an IP address counts: a
@@ -639,6 +648,8 @@ def create_app(
         return response
 
     # Outermost: a DNS-rebound request is refused before anything else sees it (ADR 0037).
+    # The machine's names are looked up now, not on the event loop at the first request.
+    machine_names()
     app.add_middleware(HostGuard)
 
     app.state.config = cfg

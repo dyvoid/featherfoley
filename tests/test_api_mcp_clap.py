@@ -662,7 +662,7 @@ def test_origin_guard_allows_own_origin_and_blocks_cross_site(tmp_path: Path) ->
         headers={"Origin": "http://192.168.1.10:8765", "Host": "192.168.1.10:8765"},
     )
     assert own.status_code != 403
-    loopback = lan.post("/api/search", json=body, headers={"Origin": "http://localhost:5173"})
+    loopback = lan.post("/api/search", json=body, headers={"Origin": "http://localhost:8765"})
     assert loopback.status_code != 403
     cross = lan.post(
         "/api/search",
@@ -729,8 +729,9 @@ def test_other_localhost_pages_cannot_drive_the_api(tmp_path: Path) -> None:
     assert read.headers.get("access-control-allow-origin") == "http://localhost:3000"
     own = {"Origin": "http://127.0.0.1:8765"}
     assert local.post("/api/commands/stats", json={}, headers=own).status_code == 200
+    # Vite's default port is any project's: the dev server's proxy presents its page as ours.
     dev = {"Origin": "http://localhost:5173"}
-    assert local.post("/api/commands/stats", json={}, headers=dev).status_code == 200
+    assert local.post("/api/commands/stats", json={}, headers=dev).status_code == 403
 
 
 def test_read_routes_answer_like_the_commands(

@@ -24,8 +24,9 @@ only on a loopback bind.
    request that carries an `Origin`: only browsers send one, and no web page has a reason to call
    MCP.
 3. **ADR 0008's Origin rule stays for mutating requests**, narrowed on loopback: a loopback
-   `Origin` counts only on this server's port or the Vite dev server's (`DEV_SERVER_PORT`), so
-   another web app on some localhost port cannot drive host-only actions. Cross-origin reads by
+   `Origin` counts only on this server's own port, so another web app on some localhost port
+   cannot drive host-only actions. The Vite dev server's proxy (`web/vite.config.ts`) presents
+   its page's Origin as the backend's, since its default port is every Vite project's. Cross-origin reads by
    other localhost pages (dropped audio URLs) stay allowed by CORS, for `GET`/`HEAD` only.
 
 ## Consequences

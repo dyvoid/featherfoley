@@ -1522,11 +1522,12 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
     import shutil
     import zipfile
 
-    from .scan import to_os_path
+    from .scan import indexed_os_path, to_os_path
 
     rows = _resolve_sounds(ctx, p.sounds)
     sources = [(str(r["file_id"]), os.path.normpath(str(r["path"]))) for r in rows]
-    gone = [src for _, src in sources if not os.path.isfile(to_os_path(src))]
+    # Only the file that was indexed: never a link swapped in after the scan.
+    gone = [os.path.normpath(str(r["path"])) for r in rows if indexed_os_path(r) is None]
     if gone:
         more = f" and {len(gone) - 5} more" if len(gone) > 5 else ""
         raise CommandError("not_found", f"Not on disk: {', '.join(gone[:5])}{more}")

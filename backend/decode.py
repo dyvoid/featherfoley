@@ -62,9 +62,10 @@ MAX_SAMPLE_RATE = 768000
 MAX_CHANNELS = 32
 
 #: Most decoded bytes per byte of file, and the floor for small files: a file is refused once it
-#: decodes to more than both. Real audio stays far below the ratio (low-bitrate Opus at 48 kHz
-#: mono is about 250x), a crafted file of near-silence does not.
-DECODE_RATIO_CAP = 1024
+#: decodes to more than both. Real audio stays below the ratio (low-bitrate Opus at 48 kHz mono is
+#: about 250x; minutes of digital silence in Ogg Vorbis reach about 2000x); a crafted file far
+#: exceeds it.
+DECODE_RATIO_CAP = 4096
 DECODE_FLOOR_BYTES = 64 * 1024 * 1024
 
 
@@ -400,6 +401,7 @@ def _run_capped(cmd: list[str], max_bytes: int, timeout_s: float) -> tuple[int, 
             proc.wait()
         proc.stdout.close()
         drain.join(timeout=5)
+        stderr.close()
     if timed_out.is_set():
         raise DecodeError(f"Decoding took longer than {timeout_s:g} s")
     return proc.returncode, bytes(out), b"".join(err_chunks)

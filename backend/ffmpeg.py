@@ -43,13 +43,18 @@ def bundled_ffmpeg() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def _exts(name: str) -> list[str]:
+    """Suffixes to try after `name`: on Windows, PATHEXT's (`ffmpeg` means `ffmpeg.exe`)."""
+    if sys.platform != "win32":
+        return [""]
+    pathext = [e for e in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";") if e]
+    return ([""] if Path(name).suffix.upper() in {e.upper() for e in pathext} else []) + pathext
+
+
 def _on_path(name: str) -> str | None:
     """`name` in an absolute PATH folder. Unlike `shutil.which`, never the working folder, which
     Windows searches first, and never a relative PATH entry, which means the working folder too."""
-    exts = [""]
-    if sys.platform == "win32":
-        pathext = [e for e in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";") if e]
-        exts = ([""] if Path(name).suffix.upper() in {e.upper() for e in pathext} else []) + pathext
+    exts = _exts(name)
     for folder in os.environ.get("PATH", "").split(os.pathsep):
         if not folder or not os.path.isabs(folder):
             continue
@@ -67,8 +72,11 @@ def find_executable(configured: str) -> str | None:
         return None
     if os.path.basename(configured) == configured:
         return _on_path(configured)
-    if os.path.isabs(configured) and Path(configured).is_file():
-        return configured
+    if not os.path.isabs(configured):
+        return None
+    for ext in _exts(configured):
+        if Path(configured + ext).is_file():
+            return configured + ext
     return None
 
 

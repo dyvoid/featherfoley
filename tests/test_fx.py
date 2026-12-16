@@ -569,13 +569,13 @@ def test_api_modules_and_cors_headers(tmp_path: Path) -> None:
         "/api/fx/sources/upload",
         params={"channels": 1, "sample_rate": 48000},
         content=x.astype("<f4").tobytes(),
-        headers={"Origin": "http://localhost:5173"},
+        headers={"Origin": "http://127.0.0.1:8765"},
     )
     assert up.status_code == 200
     r = client.post(
         "/api/fx/render",
         json={"source_id": up.json()["source_id"], "chain": {}},
-        headers={"Origin": "http://localhost:5173"},
+        headers={"Origin": "http://127.0.0.1:8765"},
     )
     assert "X-Fx-Info" in r.headers.get("access-control-expose-headers", "")
 
