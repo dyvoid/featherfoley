@@ -1095,6 +1095,8 @@ body.sfx-resizing-x {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
   margin-top: 2px;
 }
 

@@ -22,6 +22,17 @@ interface FolderTreeProps {
 }
 
 const norm = folderPath;
+
+/** Full indent steps for the first levels, then narrow ones, so a folder nested eight deep still
+ *  shows its name in the narrow folder pane while each level stays visibly further in. */
+const INDENT_STEP = 15;
+const DEEP_INDENT_STEP = 6;
+const FULL_STEP_LEVELS = 3;
+
+function indentPx(depth: number): number {
+  const full = Math.min(depth, FULL_STEP_LEVELS);
+  return full * INDENT_STEP + (depth - full) * DEEP_INDENT_STEP;
+}
 const normKey = folderKey;
 
 function ensureNode(
@@ -190,7 +201,7 @@ const NodeRow: React.FC<NodeRowProps> = ({
     <>
       <div
         className={`sfx-ft-node ${checked ? "selected" : ""}`}
-        style={{ paddingLeft: `calc(var(--space-3) + ${depth * 15}px)` }}
+        style={{ paddingLeft: `calc(var(--space-3) + ${indentPx(depth)}px)` }}
       >
         {hasChildren ? (
           <button
