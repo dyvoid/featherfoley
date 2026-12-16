@@ -28,7 +28,9 @@
 
   --inset-highlight: inset 0 1px 0 oklch(100% 0 0 / calc(0.20 * var(--presence)));
   --inset-rail: inset 0 1px 3px oklch(0% 0 0 / calc(0.70 * var(--presence)));
-  --focus-ring: 0 0 0 1px var(--surface-app), 0 0 0 2px oklch(from var(--primary-seed) l c h / 0.55), 0 0 0 4px oklch(from var(--primary-seed) l c h / 0.18);
+  /* The ring is solid --primary-400, 2px wide, so it keeps 3:1 against every dark surface
+     (WCAG 1.4.11); a translucent seed-colored ring disappears on small controls. */
+  --focus-ring: 0 0 0 1px var(--surface-app), 0 0 0 3px var(--primary-400), 0 0 0 4px oklch(from var(--primary-seed) l c h / 0.18);
 }
 
 [data-theme="light"] {
