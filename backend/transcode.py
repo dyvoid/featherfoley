@@ -98,7 +98,14 @@ log = logging.getLogger(__name__)
 
 
 class TranscodeError(Exception):
-    pass
+    """Raised when encoding fails.
+
+    `reason` is the short cause, safe to show any client; the message adds the tool's own output
+    (paths, temp names), for logs only."""
+
+    def __init__(self, reason: str, tool_output: str = "") -> None:
+        super().__init__(f"{reason}: {tool_output}" if tool_output else reason)
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -218,7 +225,7 @@ def _resample_loop(src: str | Path, dst: str, rate: int, ffmpeg_bin: str, timeou
         proc = subprocess.run(cmd, capture_output=True, timeout=timeout_s, check=False)
         if proc.returncode != 0:
             err = proc.stderr.decode("utf-8", errors="replace").strip()
-            raise TranscodeError(f"ffmpeg exited with {proc.returncode}: {err}")
+            raise TranscodeError("The audio could not be resampled", err)
         resampled, _ = sf.read(tmp_out, dtype="float32", always_2d=True)
         start = pad * rate // in_rate
         length = round(frames * rate / in_rate)
@@ -226,7 +233,7 @@ def _resample_loop(src: str | Path, dst: str, rate: int, ffmpeg_bin: str, timeou
     except TranscodeError:
         raise
     except Exception as exc:
-        raise TranscodeError(f"Loop resample failed: {exc}") from exc
+        raise TranscodeError("The audio could not be resampled", str(exc)) from exc
     finally:
         for leftover in (tmp_in, tmp_out):
             with suppress(OSError):
@@ -321,7 +328,7 @@ def transcode_file(
         try:
             in_rate = int(sf.info(to_os_path(src)).samplerate)
         except Exception as exc:
-            raise TranscodeError(f"Could not read the audio to encode: {exc}") from exc
+            raise TranscodeError("The audio could not be read", str(exc)) from exc
         out_rate = spec.sample_rate or _supported_rate(spec.format, in_rate)
         if in_rate != out_rate:
             tmp = f"{to_os_path(dst)}.{os.getpid()}.loop.tmp"
@@ -373,10 +380,10 @@ def transcode_file(
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=timeout_s, check=False)
     except Exception as exc:
-        raise TranscodeError(f"ffmpeg invocation failed: {exc}") from exc
+        raise TranscodeError("The audio could not be encoded", str(exc)) from exc
     if proc.returncode != 0:
         stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
-        raise TranscodeError(f"ffmpeg exited with {proc.returncode}: {stderr_txt}")
+        raise TranscodeError("The audio could not be encoded", stderr_txt)
     if os.path.getsize(to_os_path(dst)) >= out_cap:
         # ffmpeg stopped at the cap: never hand out a cut-off file.
         raise TranscodeError("The encoded audio would be far larger than its source")
@@ -397,4 +404,4 @@ def transcode_file(
             chunks += marker_chunks(markers, rate / src_rate, frames)
         add_chunks(dst, chunks)
     except (OSError, RuntimeError, RiffError) as exc:
-        raise TranscodeError(f"Writing metadata failed: {exc}") from exc
+        raise TranscodeError("The metadata could not be written", str(exc)) from exc

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
 import os
 from contextlib import suppress
 from dataclasses import replace
@@ -36,6 +37,8 @@ from .fx.variation_spec import VariationSpec
 if TYPE_CHECKING:
     from .fx.chain import ChainSpec
     from .transcode import EncodeSpec
+
+log = logging.getLogger(__name__)
 
 #: Extensions `fx_apply` picks up when it is given a folder (what the indexer reads).
 AUDIO_EXTENSIONS = (
@@ -352,7 +355,8 @@ def _write_audio(
             "invalid_argument", f"Already exists, not overwritten: {target}"
         ) from exc
     except TranscodeError as exc:
-        raise CommandError("failed", f"Encoding {Path(target).name} failed: {exc}") from exc
+        log.warning("Encoding %s failed: %s", Path(target).name, exc)
+        raise CommandError("failed", f"Encoding {Path(target).name} failed: {exc.reason}") from exc
     except OSError as exc:
         raise CommandError("failed", f"Could not write {Path(target).name}: {exc}") from exc
     finally:

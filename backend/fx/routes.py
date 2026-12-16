@@ -241,14 +241,14 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             raise HTTPException(status_code=404, detail=f"File not found: {body.file_id}")
         path = str(row["path"])
         if indexed_os_path(row) is None:
-            raise HTTPException(status_code=404, detail="Audio file missing on disk")
+            raise HTTPException(status_code=404, detail="The sound's file is missing")
         try:
             audio, probe = await run_in_threadpool(
                 decode_audio_planar_probed, path, cfg.paths.ffmpeg, cfg.paths.ffprobe
             )
         except DecodeError as exc:
             log.warning("Decoding %s for the Studio failed: %s", path, exc)
-            raise HTTPException(status_code=422, detail=f"Could not decode: {exc.reason}") from exc
+            raise HTTPException(status_code=422, detail=exc.reason) from exc
         return _source_json(fx_store.add_source(audio, probe.sample_rate), probe, path)
 
     async def _read_body(request: Request) -> bytes:
@@ -258,7 +258,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         async for chunk in request.stream():
             size += len(chunk)
             if size > fx_store.budget_bytes:
-                raise HTTPException(status_code=413, detail="Audio larger than the Studio cache")
+                raise HTTPException(status_code=413, detail="The audio is too large for the Studio")
             chunks.append(chunk)
         return b"".join(chunks)
 
@@ -292,9 +292,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             except DecodeError as exc:
                 # Only the short reason: the full error names temp paths and other files.
                 log.warning("Decoding an uploaded file failed: %s", exc)
-                raise HTTPException(
-                    status_code=422, detail=f"Could not decode: {exc.reason}"
-                ) from exc
+                raise HTTPException(status_code=422, detail=exc.reason) from exc
         finally:
             if tmp is not None:
                 with contextlib.suppress(OSError):
@@ -318,7 +316,7 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         samples = np.frombuffer(data, dtype="<f4").astype(np.float32)
         del data
         if not np.all(np.isfinite(samples)):
-            raise HTTPException(status_code=400, detail="Audio contains NaN or infinity")
+            raise HTTPException(status_code=400, detail="The audio holds invalid samples")
         audio = samples.reshape(channels, -1)
         return _source_json(fx_store.add_source(audio, sample_rate))
 

@@ -278,17 +278,17 @@ def _ensure_transcoded_wav(
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=120.0, check=False)
         except subprocess.TimeoutExpired as exc:
-            raise HTTPException(status_code=500, detail="Audio transcode timed out") from exc
+            raise HTTPException(status_code=500, detail="Converting the audio timed out") from exc
         except OSError as exc:
             logger.warning("Playback conversion of %s could not start: %s", src_os, exc)
-            raise HTTPException(status_code=500, detail="Audio transcode failed") from exc
+            raise HTTPException(status_code=500, detail="The audio could not be converted") from exc
         if proc.returncode == 0 and tmp_path.is_file() and tmp_path.stat().st_size >= out_cap:
             logger.warning("Playback conversion of %s stopped at its size cap", src_os)
-            raise HTTPException(status_code=500, detail="Audio transcode failed")
+            raise HTTPException(status_code=500, detail="The audio could not be converted")
         if proc.returncode != 0 or not tmp_path.is_file():
             stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
             logger.warning("Playback conversion of %s failed: %s", src_os, stderr_txt)
-            raise HTTPException(status_code=500, detail="Audio transcode failed")
+            raise HTTPException(status_code=500, detail="The audio could not be converted")
         try:
             tmp_path.replace(cached_path)
         except OSError:
@@ -404,7 +404,7 @@ def _serve_file_with_range(
 ) -> Response:
     os_path = to_os_path(file_path)
     if not os.path.isfile(os_path):
-        raise HTTPException(status_code=404, detail="Audio file missing on disk")
+        raise HTTPException(status_code=404, detail="The sound's file is missing")
 
     stat = os.stat(os_path)
     file_size = stat.st_size
@@ -499,7 +499,7 @@ async def _receive_wav(file: UploadFile, os_dest: str, max_bytes: int) -> None:
                 raise HTTPException(status_code=413, detail="Edited audio file too large")
             await run_in_threadpool(out_f.write, chunk)
     if written < 44:
-        raise HTTPException(status_code=400, detail="Edited audio payload is empty")
+        raise HTTPException(status_code=400, detail="The edited audio is empty")
     try:
         wav_info = sf.info(os_dest)
         wav_ok = (
@@ -853,10 +853,8 @@ def create_app(
         except Exception as exc:
             # Only the short reason reaches the client: the full error names temp paths.
             logger.warning("Find similar on an upload failed: %s", exc)
-            reason = exc.reason if isinstance(exc, DecodeError) else "unreadable audio"
-            raise HTTPException(
-                status_code=400, detail=f"Failed to process uploaded audio: {reason}"
-            ) from exc
+            reason = exc.reason if isinstance(exc, DecodeError) else "The audio could not be read"
+            raise HTTPException(status_code=400, detail=reason) from exc
         finally:
             if tmp_path is not None:
                 try:
@@ -886,15 +884,13 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
         path = str(f_row["path"])
         if indexed_os_path(f_row) is None:
-            raise HTTPException(status_code=404, detail="Audio file missing on disk")
+            raise HTTPException(status_code=404, detail="The sound's file is missing")
         try:
             probe = probe_audio(path, cfg.paths.ffprobe)
         except Exception as exc:
             logger.warning("Probing %s failed: %s", path, exc)
-            reason = exc.reason if isinstance(exc, DecodeError) else "unreadable audio"
-            raise HTTPException(
-                status_code=500, detail=f"Could not read the audio: {reason}"
-            ) from exc
+            reason = exc.reason if isinstance(exc, DecodeError) else "The audio could not be read"
+            raise HTTPException(status_code=500, detail=reason) from exc
         return stored_as(
             Path(path).name, probe.sample_rate, probe.bit_depth, probe.float_samples, True
         )
@@ -915,7 +911,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
 
         if indexed_os_path(f_row) is None:
-            raise HTTPException(status_code=404, detail="Audio file missing on disk")
+            raise HTTPException(status_code=404, detail="The sound's file is missing")
 
         if _needs_transcode(f_row):
             if request.method == "HEAD":
@@ -963,7 +959,7 @@ def create_app(
         if f_row is None:
             raise HTTPException(status_code=404, detail=f"File not found: {file_id}")
         if indexed_os_path(f_row) is None:
-            raise HTTPException(status_code=404, detail="Audio file missing on disk")
+            raise HTTPException(status_code=404, detail="The sound's file is missing")
         fid = str(f_row["file_id"])
         # Only the size the UI asks for is kept: any client may ask for any size, and caching
         # each one would let it fill the host's disk.
@@ -1026,10 +1022,10 @@ def create_app(
         raw_path = str(f_row["path"])
         win_path = os.path.normpath(raw_path.replace("/", "\\"))
         if not os.path.exists(to_os_path(win_path)):
-            raise HTTPException(status_code=404, detail=f"File not found on disk: {win_path}")
+            raise HTTPException(status_code=404, detail="The sound's file is missing")
         if sys.platform != "win32":
             raise HTTPException(
-                status_code=501, detail="Reveal in Explorer is only supported on Windows"
+                status_code=501, detail="Show in Explorer is only supported on Windows"
             )
         subprocess.Popen(["explorer.exe", "/select,", win_path])
         return {"revealed": True, "path": raw_path}
@@ -1091,7 +1087,7 @@ def create_app(
                 )
             except TranscodeError as exc:
                 logger.warning("Encoding a download failed: %s", exc)
-                raise HTTPException(status_code=500, detail="Encoding failed") from exc
+                raise HTTPException(status_code=500, detail=exc.reason) from exc
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
@@ -1182,10 +1178,11 @@ def create_app(
         except HTTPException:
             raise
         except TranscodeError as exc:
-            raise HTTPException(status_code=500, detail=f"Encoding failed: {exc}") from exc
+            logger.warning("Encoding a save failed: %s", exc)
+            raise HTTPException(status_code=500, detail=exc.reason) from exc
         except Exception as exc:
             raise HTTPException(
-                status_code=500, detail=f"Failed to write edited audio file: {exc}"
+                status_code=500, detail=f"The file could not be written: {exc}"
             ) from exc
         finally:
             for leftover in (os_tmp, os_tmp_out):
@@ -1210,7 +1207,7 @@ def create_app(
                 except OSError:
                     pass
             raise HTTPException(
-                status_code=500, detail=f"Saved file but indexing failed: {exc}"
+                status_code=500, detail=f"Saved, but indexing failed: {exc}"
             ) from exc
 
         # Read now, not before the upload: a favorite or tag set while the file was received,
