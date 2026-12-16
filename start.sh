@@ -25,7 +25,7 @@ uv sync --locked
 
 echo "[FeatherFoley] Installing and building Web UI..."
 pushd web >/dev/null
-npm ci --no-audit --no-fund
+npm install --no-audit --no-fund
 npm run build
 popd >/dev/null
 

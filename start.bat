@@ -37,10 +37,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ensure-path.ps
 
 echo [FeatherFoley] Installing and building Web UI...
 pushd web
-call npm ci --no-audit --no-fund
+call npm install --no-audit --no-fund
 if errorlevel 1 (
     popd
-    echo [ERROR] 'npm ci' failed.
+    echo [ERROR] 'npm install' failed.
     pause
     exit /b 1
 )
