@@ -1,6 +1,6 @@
 # ADR 0025: The CLI Finds the App It Belongs To, Without Writing Anything Down
 
-- **Status:** Accepted
+- **Status:** Accepted; item 1's working-folder step superseded by [ADR 0036](0036-the-working-folder-never-configures-the-app.md)
 - **Date:** 2026-12-04
 - **Amends:** [ADR 0013](0013-cli-first-agent-interface.md) (how a command run from any folder
   reaches the user's library)

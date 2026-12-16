@@ -4,7 +4,7 @@ extensions = [".wav", ".flac", ".aif", ".aiff", ".mp3", ".ogg", ".opus", ".m4a",
 
 [paths]
 data_dir = "./data"
-ffmpeg = "auto"            # auto = the bundled ffmpeg; or a path / name on PATH to override
+ffmpeg = "auto"            # auto = the bundled ffmpeg; or a path (relative to this file) / name on PATH
 ffprobe = "auto"           # auto = probe in-process; or a path to ffprobe to use it instead
 
 [embedding]

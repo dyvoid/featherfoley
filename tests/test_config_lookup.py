@@ -1,12 +1,15 @@
-"""ADR 0025: with no config given, the CLI uses its install's config.toml, and never defaults."""
+"""ADR 0025/0036: with no config given, the CLI uses its install's config.toml, never defaults and
+never a config in the working folder."""
 
 from __future__ import annotations
 
 import json
+import os
+import stat
 from pathlib import Path
 
 import pytest
-from featherfoley import cli, config
+from featherfoley import cli, config, ffmpeg
 from typer.testing import CliRunner
 
 
@@ -34,15 +37,52 @@ def test_the_install_config_is_used_from_any_folder(elsewhere: Path, tmp_path: P
     assert Path(cfg.paths.data_dir) == (tmp_path / "install" / "lib-data").resolve()
 
 
-def test_the_working_folder_and_the_environment_come_first(
+def test_a_config_in_the_working_folder_never_counts(
     elsewhere: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _write(tmp_path / "install" / "config.toml", "./a")
-    here = _write(elsewhere / "config.toml", "./b")
-    assert config.find_config() == Path("config.toml") and here.is_file()
+    installed = _write(tmp_path / "install" / "config.toml", "./a")
+    _write(elsewhere / "config.toml", "./b")
+    _write(elsewhere / "config.example.toml", "./b")
+    assert config.find_config() == installed
     env = _write(tmp_path / "env.toml", "./c")
     monkeypatch.setenv("FEATHERFOLEY_CONFIG", str(env))
     assert config.find_config() == env
+
+
+def test_a_relative_ffmpeg_path_is_relative_to_the_config(
+    elsewhere: Path, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "install" / "config.toml"
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_text(
+        '[paths]\nffmpeg = "./tools/ffmpeg"\nffprobe = "ffprobe"\n', encoding="utf-8"
+    )
+    cfg = config.load_config(cfg_path)
+    assert cfg.paths.ffmpeg == str((tmp_path / "install" / "tools" / "ffmpeg").resolve())
+    assert cfg.paths.ffprobe == "ffprobe"  # a bare name stays a PATH lookup
+
+
+def _executable(path: Path) -> Path:
+    path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX executable bits")
+def test_the_working_folder_never_supplies_an_executable(
+    elsewhere: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _executable(elsewhere / "fake-ffmpeg")
+    on_path = tmp_path / "bin"
+    on_path.mkdir()
+    real = _executable(on_path / "fake-ffmpeg")
+    # A relative path, or a relative PATH entry, would mean the working folder.
+    assert ffmpeg.find_executable("./fake-ffmpeg") is None
+    monkeypatch.setenv("PATH", os.pathsep.join([".", ""]))
+    assert ffmpeg.find_executable("fake-ffmpeg") is None
+    monkeypatch.setenv("PATH", os.pathsep.join([".", str(on_path)]))
+    assert ffmpeg.find_executable("fake-ffmpeg") == str(real)
+    assert ffmpeg.find_executable(str(real)) == str(real)
 
 
 def test_no_config_is_an_error_not_an_empty_library(elsewhere: Path) -> None:

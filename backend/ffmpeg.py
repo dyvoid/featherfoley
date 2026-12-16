@@ -4,12 +4,17 @@ ffmpeg comes with the Python environment (imageio-ffmpeg ships a static build pe
 `uv sync` is all a user installs. `[paths] ffmpeg` still overrides it: set it to an executable
 path, or a name to look up on PATH. "auto" (the default) means the bundled build, so every
 machine decodes and encodes with the same ffmpeg.
+
+The working folder never decides which executable runs (ADR 0036): `load_config` turns a relative
+path into one under the config file's folder, and a bare name is looked up only in the absolute
+folders on PATH, never in the working folder (which Windows would otherwise search first).
 """
 
 from __future__ import annotations
 
 import logging
-import shutil
+import os
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,13 +30,33 @@ def bundled_ffmpeg() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def _on_path(name: str) -> str | None:
+    """`name` in an absolute PATH folder. Unlike `shutil.which`, never the working folder, which
+    Windows searches first, and never a relative PATH entry, which means the working folder too."""
+    exts = [""]
+    if sys.platform == "win32":
+        pathext = [e for e in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";") if e]
+        exts = ([""] if Path(name).suffix.upper() in {e.upper() for e in pathext} else []) + pathext
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if not folder or not os.path.isabs(folder):
+            continue
+        for ext in exts:
+            candidate = os.path.join(folder, name + ext)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
+
+
 def find_executable(configured: str) -> str | None:
-    """`configured` as an existing file, or found on PATH; None for "auto", empty or missing."""
+    """`configured` as an existing file given by absolute path, or a bare name found on PATH;
+    None for "auto", empty, missing, or a relative path (the working folder never counts)."""
     if not configured or configured == AUTO:
         return None
-    if Path(configured).is_file():
+    if os.path.basename(configured) == configured:
+        return _on_path(configured)
+    if os.path.isabs(configured) and Path(configured).is_file():
         return configured
-    return shutil.which(configured)
+    return None
 
 
 @lru_cache(maxsize=8)

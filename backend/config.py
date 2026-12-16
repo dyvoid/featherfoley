@@ -36,7 +36,7 @@ class LibraryConfig(BaseModel):
 class PathsConfig(BaseModel):
     data_dir: str = "./data"
     #: "auto": the bundled ffmpeg and the in-process probe (ADR 0012); or an executable path or
-    #: a name on PATH to override.
+    #: a name on PATH to override. A relative path is relative to the config file (ADR 0036).
     ffmpeg: str = "auto"
     ffprobe: str = "auto"
 
@@ -251,15 +251,13 @@ class ConfigNotFoundError(FileNotFoundError):
 
 
 def find_config() -> Path | None:
-    """The config to use when none is given (ADR 0025): FEATHERFOLEY_CONFIG, then config.toml
-    (or config.example.toml) in the working folder, then the config.toml of the install this
-    runs from, so a command run from any folder opens the library the app there serves."""
+    """The config to use when none is given (ADR 0025, ADR 0036): FEATHERFOLEY_CONFIG, then the
+    config.toml of the install this runs from, so a command run from any folder opens the library
+    the app there serves. Never a config in the working folder: one shipped in a downloaded pack
+    or repo would choose the executables the CLI runs."""
     env_path = os.environ.get("FEATHERFOLEY_CONFIG")
     if env_path:
         return Path(env_path)
-    for candidate in (Path("config.toml"), Path("config.example.toml")):
-        if candidate.is_file():
-            return candidate
     installed = INSTALL_DIR / "config.toml"
     return installed if installed.is_file() else None
 
@@ -282,6 +280,12 @@ def load_config(config_path: str | Path | None = None, *, required: bool = False
         cfg = Config.model_validate(raw)
         if not Path(cfg.paths.data_dir).is_absolute():
             cfg.paths.data_dir = str((resolved.parent / cfg.paths.data_dir).resolve())
+        # A relative executable path is relative to the config, never the working folder; a bare
+        # name stays a PATH lookup (ADR 0036).
+        for key in ("ffmpeg", "ffprobe"):
+            value = getattr(cfg.paths, key)
+            if os.path.basename(value) != value and not os.path.isabs(value):
+                setattr(cfg.paths, key, str((resolved.parent / value).resolve()))
     else:
         cfg = Config()
         cfg.paths.data_dir = str(Path(cfg.paths.data_dir).resolve())
