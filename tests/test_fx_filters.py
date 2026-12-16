@@ -103,7 +103,7 @@ def test_runner_uses_the_configured_executable(
 
     from featherfoley.ffmpeg import bundled_ffmpeg
 
-    configured = tmp_path / "my-ffmpeg"
+    configured = tmp_path / "my-ffmpeg.exe"
     configured.write_bytes(b"")
     ran: list[str] = []
     real_run = subprocess.run
