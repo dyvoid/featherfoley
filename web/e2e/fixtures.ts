@@ -84,6 +84,44 @@ export function makeHit(i: number, overrides: Partial<SearchHit> = {}): SearchHi
   };
 }
 
+/**
+ * A Windows library as real collections name it: a long root, folders nested
+ * eight deep, names past 100 characters with no break opportunity, and
+ * accented, CJK, Hebrew, emoji and URL-special characters (`#`, `%`, `&`, `?`).
+ * Turn it on with `apiOptions: { realLibrary: true }`; hits, folders, filters
+ * and the library's roots then all use these shapes.
+ */
+export const REAL_ROOT = "D:/Sound Effects Libraries (Commercial & Personal Recordings)";
+const REAL_FOLDERS = [
+  `${REAL_ROOT}/Boom Library/Cinematic Metal/Impacts & Hits/Heavy/Close Perspective/Layered Designs/Processed Variants/96k 24bit`,
+  `${REAL_ROOT}/Field Recordings/Tōkyō 東京 2019/渋谷 Shibuya Crossing`,
+  `${REAL_ROOT}/Foley/Footsteps/Gravel/Männer Schuhe ~ Stiefel`,
+  `${REAL_ROOT}/Ambience/עיר ירושלים Jerusalem`,
+  `${REAL_ROOT}/UI #2 (100% clean) & beeps`,
+];
+const REAL_NAMES = [
+  "METAL_IMPACT_Heavy_Steel_Door_Slam_Reverberant_Warehouse_Close_Perspective_Layered_Designed_v03_FINAL_MASTER.wav",
+  "Shibuya_Crossing_Rush_Hour_渋谷スクランブル交差点_Pedestrians_Traffic_Signals_Binaural.flac",
+  "Footstep_Gravel_Boots_Männer_Schuhe_Langsam.wav",
+  "ambience_jerusalem_old_city_עיר_העתיקה_morning.wav",
+  "UI Beep #2 (100% clean) & click 🔔 ?.wav",
+  "a.wav",
+  "SuperLongNameWithoutAnyBreakOpportunityWhatsoeverBecauseSomeLibrariesUseCamelCaseForEverythingInsteadOfSpaces.wav",
+];
+
+/** The real-library shape of hit `i`: its path, folder and filename. */
+export function realLibraryHit(i: number): Partial<SearchHit> {
+  const filename = REAL_NAMES[i % REAL_NAMES.length];
+  const folder = REAL_FOLDERS[i % REAL_FOLDERS.length];
+  return {
+    path: `${folder}/${filename}`,
+    root: REAL_ROOT,
+    filename,
+    folder,
+    format: filename.split(".").pop() ?? "wav",
+  };
+}
+
 /** What `GET /api/output-formats` answers; mirrors the backend's `output_formats` command. */
 const ALL_RATES = [8000, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 192000];
 const OUTPUT_FORMATS: FormatCatalog = {
@@ -157,6 +195,8 @@ export interface ApiOptions {
   searchDelayMs: number;
   /** What GET /api/model reports. */
   model: ModelStatus;
+  /** Name hits, folders and roots like a real library (see REAL_ROOT and realLibraryHit). */
+  realLibrary: boolean;
 }
 
 export const READY_MODEL: ModelStatus = {
@@ -187,6 +227,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   isLocal: true,
   searchDelayMs: 0,
   model: READY_MODEL,
+  realLibrary: false,
 };
 
 export class MockApi {
@@ -203,6 +244,7 @@ export class MockApi {
   constructor(opts: Partial<ApiOptions> = {}) {
     this.opts = { ...DEFAULT_API_OPTIONS, ...opts };
     this.opts.model = { ...this.opts.model };
+    if (this.opts.realLibrary && opts.roots === undefined) this.opts.roots = [REAL_ROOT];
     this.wav = makeWav(this.opts.audioSeconds, this.opts.audioSampleRate, this.opts.audioFreqHz, this.opts.audioPauses);
     this.fx = new FxMock(
       () => this.wav,
@@ -244,7 +286,8 @@ export class MockApi {
   }
 
   private hit(i: number): SearchHit {
-    const h = makeHit(i, this.opts.hit);
+    const shape = this.opts.realLibrary ? realLibraryHit(i) : {};
+    const h = makeHit(i, { ...shape, ...this.opts.hit });
     h.favorite = this.favorites.has(h.file_id);
     h.user_tags = this.userTags.get(h.file_id) ?? h.user_tags;
     h.note = this.notes.get(h.file_id) ?? h.note;
@@ -315,12 +358,20 @@ export class MockApi {
     }
     if (p === "/api/commands/rescan") return json({ roots: [], indexing: {}, files: {} });
     if (p === "/api/folders") {
+      if (this.opts.realLibrary) {
+        const counts = new Map<string, number>();
+        for (let i = 0; i < this.opts.total; i++) {
+          const f = realLibraryHit(i).folder as string;
+          counts.set(f, (counts.get(f) ?? 0) + 1);
+        }
+        return json({ folders: [...counts].map(([path, count]) => ({ path, count })) });
+      }
       return json({ folders: [{ path: "/lib/a", count: this.opts.total }] });
     }
     if (p === "/api/filters") {
       return json({
-        formats: ["wav"],
-        roots: ["/lib"],
+        formats: this.opts.realLibrary ? ["flac", "wav"] : ["wav"],
+        roots: this.opts.roots,
         sample_rates: [44100],
         channels: [1],
         min_duration_s: 0,
@@ -383,7 +434,7 @@ export class MockApi {
       }
       const sound = {
         file_id: id,
-        path: `/lib/a/${id}.wav`,
+        path: this.hit(Number(id.slice(1)) || 0).path,
         favorite: this.favorites.has(id),
         user_tags: this.userTags.get(id) ?? [],
         note: this.notes.get(id) ?? "",
