@@ -56,27 +56,36 @@ def to_os_path(path: str | Path) -> str:
 
 def indexed_os_path(row: dict[str, object]) -> str | None:
     """The OS path of an indexed sound, or None when it may not be read: gone, not indexed as
-    `ok`, not a regular file, or a link that no longer leads to the file that was indexed.
+    `ok`, not a regular file, or reached through a link that no longer leads to the file that
+    was indexed.
 
-    The scan follows links, so a sound may be a link. But someone who can write into a library
-    folder can swap a link in after the scan, pointing at any file this process can read; served
-    by its old file_id, that file would reach LAN clients as "audio". A link is served only while
-    its target still matches the indexed size and modification time. A plain file edited since the
-    scan is still served (it lives where it was indexed)."""
+    The scan follows links, so a sound may be reached through one: a link to the file, a linked
+    folder or junction on its way, or a hard link. But someone who can write into a library folder
+    can swap one in after the scan (a junction needs no privilege on Windows), pointing at files
+    this process can read; served by the old file_id, such a file would reach LAN clients as
+    "audio". So whenever a link is involved, the file is served only while it still matches the
+    indexed size and modification time (rescan to serve an edited one). A plain file in a plain
+    folder edited since the scan is still served: it is where it was indexed."""
     if str(row.get("status") or "ok") != "ok":
         return None
     os_path = to_os_path(str(row["path"]))
     try:
         target = os.stat(os_path)
         own = os.lstat(os_path)
-    except OSError:
+        real = os.path.realpath(os_path)
+    except (OSError, ValueError):
         return None
     if not stat.S_ISREG(target.st_mode):
         return None
     unchanged = target.st_size == int(str(row.get("size_bytes") or -1)) and (
         target.st_mtime_ns == int(str(row.get("mtime_ns") or -1))
     )
-    if stat.S_ISLNK(own.st_mode) and not unchanged:
+    linked = (
+        stat.S_ISLNK(own.st_mode)
+        or target.st_nlink > 1
+        or os.path.normcase(normalize_path(real)) != os.path.normcase(normalize_path(os_path))
+    )
+    if linked and not unchanged:
         return None
     return os_path
 
