@@ -544,6 +544,17 @@ def _require_local(request: Request) -> None:
         )
 
 
+#: On every response: no other site may frame the app (a framed page's clicks would reach
+#: host-only actions as this origin's own), and no response is sniffed into another type.
+_SECURITY_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+}
+
+#: Waveform peaks the UI asks for; the only size cached on disk.
+DEFAULT_PEAK_BINS = 200
+
 #: The Vite dev server's port (web/vite.config.ts): its proxy forwards the page's Origin.
 DEV_SERVER_PORT = 5173
 
@@ -623,7 +634,9 @@ def create_app(
             port = server[1] if server else None
             if origin and not _origin_allowed(origin, request.headers.get("host") or "", port):
                 return JSONResponse(status_code=403, content={"detail": "Forbidden origin"})
-        return await call_next(request)
+        response: Response = await call_next(request)
+        response.headers.update(_SECURITY_HEADERS)
+        return response
 
     # Outermost: a DNS-rebound request is refused before anything else sees it (ADR 0037).
     app.add_middleware(HostGuard)
@@ -928,7 +941,7 @@ def create_app(
 
     @app.get("/api/peaks/{file_id}")
     def api_get_peaks(
-        request: Request, file_id: str, bins: int = Query(200, ge=32, le=2000)
+        request: Request, file_id: str, bins: int = Query(DEFAULT_PEAK_BINS, ge=32, le=2000)
     ) -> Response:
         f_row = st.get_file_by_id_or_path(file_id)
         if f_row is None:
@@ -936,11 +949,14 @@ def create_app(
         if indexed_os_path(f_row) is None:
             raise HTTPException(status_code=404, detail="Audio file missing on disk")
         fid = str(f_row["file_id"])
+        # Only the size the UI asks for is kept: any client may ask for any size, and caching
+        # each one would let it fill the host's disk.
+        cached = bins == DEFAULT_PEAK_BINS
         peaks_dir = cfg.peaks_dir
         peaks_dir.mkdir(parents=True, exist_ok=True)
-        cache_file = peaks_dir / (f"{fid}.json" if bins == 200 else f"{fid}_{bins}.json")
+        cache_file = peaks_dir / f"{fid}.json"
 
-        if cache_file.is_file():
+        if cached and cache_file.is_file():
             try:
                 payload = json.loads(cache_file.read_text(encoding="utf-8"))
                 cached_mtime = payload.get("mtime_ns")
@@ -973,6 +989,8 @@ def create_app(
             "duration_s": round(float(f_row.get("duration_s") or 0.0), 4),
             "peaks": peaks,
         }
+        if not cached:
+            return _peaks_response(request, payload, f_row, bins)
         cache_tmp = cache_file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.json.tmp")
         try:
             cache_tmp.write_text(json.dumps(payload), encoding="utf-8")

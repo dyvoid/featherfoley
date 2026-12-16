@@ -802,3 +802,28 @@ def test_search_route_pages_and_filters_like_the_search_command(tmp_path: Path) 
     assert lan.get("/api/search", params={"q": "x", "min_loop": 2}).status_code == 400
     # A field name the command does not have is refused rather than silently dropped.
     assert lan.post("/api/search", json={"query": "x", "formats": ["wav"]}).status_code == 400
+
+
+def test_responses_cannot_be_framed_or_sniffed(tmp_path: Path) -> None:
+    local, lan = _remote_app_clients(tmp_path)
+    for r in (local.get("/api/library"), lan.get("/api/files/nope")):
+        assert r.headers["x-frame-options"] == "DENY"
+        assert r.headers["content-security-policy"] == "frame-ancestors 'none'"
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_only_the_ui_peaks_size_is_cached(tmp_path: Path) -> None:
+    local, lan = _remote_app_clients(tmp_path)
+    run_indexer(
+        config=local.app.state.config,  # type: ignore[attr-defined]
+        store=local.app.state.store,  # type: ignore[attr-defined]
+        embedder=FakeEmbedder(embedding_dim=16),
+    )
+    fid = compute_file_id(tmp_path / "sfx" / "a.wav")
+    peaks_dir = tmp_path / "data" / "peaks"
+    assert len(lan.get(f"/api/peaks/{fid}").json()["peaks"]) == 200
+    assert [p.name for p in peaks_dir.glob("*.json")] == [f"{fid}.json"]
+    for bins in (64, 300, 2000):
+        r = lan.get(f"/api/peaks/{fid}?bins={bins}")
+        assert r.status_code == 200 and len(r.json()["peaks"]) == bins
+    assert [p.name for p in peaks_dir.glob("*.json")] == [f"{fid}.json"]

@@ -134,8 +134,6 @@ Format: what, decision, why. Newest last within each section.
   already tolerates it.
 - **Similar search ignores phrase and exclusion filters.** Rejected: its only caller never sets
   them.
-- **The peaks route caches every `bins` value it is asked for.** Accepted: bounded to a few
-  thousand small files per sound, and only if a client probes; the UI asks for one size.
 - **Zero-crossing snap misses the frame at the window's far edge.** Accepted: one frame.
 - **`join_pieces` divides by a zero sample rate.** Rejected: every caller passes the real rate.
 - **A lowercase `\\?\unc\` path is not recognized as UNC.** Accepted: Windows APIs write it
