@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,7 @@ needs_file_symlinks = pytest.mark.skipif(
 
 def _link_folder(link: Path, target: Path) -> None:
     """A folder link as an unprivileged user makes one: a junction on Windows."""
-    if os.name == "nt":
+    if sys.platform == "win32":
         import _winapi
 
         _winapi.CreateJunction(str(target), str(link))
