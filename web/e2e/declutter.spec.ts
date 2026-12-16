@@ -318,7 +318,7 @@ test.describe("startup: backend down", () => {
     void api;
     void pageErrors;
     await page.goto("/");
-    await expect(page.getByText("Waiting for the search backend")).toBeVisible({
+    await expect(page.getByText("Waiting for the search service")).toBeVisible({
       timeout: 10_000,
     });
   });
