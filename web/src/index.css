@@ -1487,7 +1487,7 @@ body.sfx-resizing-x {
 }
 
 .sfx-editor-toolbar-main .sfx-editor-file-meta {
-  flex: 0 1 320px;
+  flex: 0 1 auto;
   min-width: 96px;
 }
 
