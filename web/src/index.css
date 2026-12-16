@@ -667,6 +667,7 @@ body.sfx-resizing-x {
   background: var(--surface-active);
 }
 
+.sfx-row:hover .sfx-row-folder,
 .sfx-row.selected .sfx-row-folder,
 .sfx-row.selected .sfx-row-subspec {
   color: var(--text-secondary);
@@ -1699,6 +1700,13 @@ body.sfx-resizing-x {
   border-radius: 50%;
 }
 
+/* In the waveform's bar the readouts match the bar's 28px buttons, so the marker time fields
+   meet the control-height floor and the row reads as one line. */
+.sfx-editor-stage-bar .sfx-hud-pill {
+  box-sizing: border-box;
+  min-height: 28px;
+}
+
 /* An editable marker time (IN / OUT): the pill frames a borderless text field. */
 .sfx-hud-field {
   cursor: text;
@@ -2491,7 +2499,8 @@ body.sfx-resizing-x {
 }
 
 .sfx-eq-band.off .sfx-eq-band-name {
-  color: var(--text-disabled);
+  /* Off, not disabled: the name still opens the band, so it keeps readable contrast. */
+  color: var(--text-tertiary);
 }
 
 .sfx-eq-power {
