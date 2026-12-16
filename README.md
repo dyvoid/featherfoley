@@ -209,8 +209,9 @@ authentication ([ADR 0008](docs/adr/0008-lan-access-from-other-machines.md),
 
 On Windows, `start.bat` puts `featherfoley` on your user PATH (and moves the entry along when the
 folder moves), so an agent can run it from any folder; open a new terminal or agent after the first
-start. With no `--config`, the command uses this folder's `config.toml`, so it reaches the same
-library and the running server ([ADR 0025](docs/adr/0025-cli-finds-the-app-it-belongs-to.md)).
+start. With no `--config` and no `FEATHERFOLEY_CONFIG`, the command uses the FeatherFoley folder's `config.toml`
+(never one in the folder it runs from, [ADR 0036](docs/adr/0036-the-working-folder-never-configures-the-app.md)),
+so it reaches the same library and the running server ([ADR 0025](docs/adr/0025-cli-finds-the-app-it-belongs-to.md)).
 `featherfoley --help` points an agent at the skill.
 
 The skill holds task recipes plus a command reference generated from your installed version.
@@ -292,6 +293,7 @@ backend/            Python package `featherfoley`
   search.py         Hybrid retrieval, inline query parser, RRF fusion, sort modes, similarity
   loop_search.py    Loop suggestions for the Studio's Loop page (period and length from the source)
   api.py            FastAPI HTTP server, background index manager, HTTP Range streaming, transcode cache
+  host_guard.py     Which Host names a request may use (DNS-rebinding guard, API and MCP)
   version.py        The installed package's version
   mcp_server.py     MCP adapter: the commands as MCP tools (`featherfoley mcp`)
   eval/harness.py   Evaluation harness (Recall@10/50, MRR, nDCG@20, variant comparison)
