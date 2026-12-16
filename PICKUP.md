@@ -9,11 +9,12 @@ What to do next and why.
 
 ## Next task
 
-Release v1.1.0, the redesigned Variations ([ADR
-0035](docs/adr/0035-variations-hit-and-tail-generator.md)). Before `main` moves, the two release
-gates in [Git Strategy](docs/git-strategy.md#core-approach-develop-branch-releases-on-main) run
-on it: a full UI audit, then a full code review. After the release, take the
-[Roadmap](docs/ROADMAP.md) row the user picks.
+Release v1.2.0, the security hardening ([ADR
+0036](docs/adr/0036-the-working-folder-never-configures-the-app.md), [ADR
+0037](docs/adr/0037-requests-must-name-this-server.md)): fast-forward `main` to the release commit
+on `develop`, tag it and publish the release notes. Then remove the older GitHub releases and their
+tags, which ship the issues this release fixes. After that, take the [Roadmap](docs/ROADMAP.md)
+row the user picks.
 
 ## Open work
 
