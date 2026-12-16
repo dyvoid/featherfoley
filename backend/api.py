@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import ipaddress
 import json
 import logging
 import math
@@ -51,6 +50,7 @@ from .ffmpeg import AUTO, resolve_ffmpeg
 from .filenames import safe_stem, strip_known_extension
 from .fx.routes import FX_HEADERS, build_fx_router
 from .fx.store import FxStore
+from .host_guard import HostGuard, is_ip_literal
 from .indexer import IndexStats, index_single_file, run_indexer
 from .model_host import ModelHost
 from .model_worker import ModelLoadError
@@ -531,23 +531,23 @@ def _require_local(request: Request) -> None:
         )
 
 
-def _is_ip_literal(hostname: str) -> bool:
-    try:
-        ipaddress.ip_address(hostname)
-    except ValueError:
-        return False
-    return True
+#: The Vite dev server's port (web/vite.config.ts): its proxy forwards the page's Origin.
+DEV_SERVER_PORT = 5173
 
 
-def _origin_allowed(origin: str, host_header: str) -> bool:
-    """A mutating browser request is allowed from loopback or from this server's own origin."""
+def _origin_allowed(origin: str, host_header: str, server_port: int | None) -> bool:
+    """A mutating browser request is allowed from this server's own page: on loopback (this port,
+    or the dev server's), or over the LAN addressed by IP."""
     try:
         parts = urlsplit(origin)
         origin_host = parts.hostname or ""
+        origin_port = parts.port or (443 if parts.scheme == "https" else 80)
     except ValueError:
         return False
     if origin_host in _LOOPBACK_HOSTS:
-        return True
+        # Only this app's own page: another web app on some other localhost port (or a script
+        # injected into one) must not drive host-only actions.
+        return origin_port in (server_port, DEV_SERVER_PORT)
     # Same-origin: the page was served by this server (e.g. over the LAN), so the
     # Origin's authority equals the Host the browser addressed. Cross-site pages
     # carry their own origin and stay blocked. Only an IP address counts: a
@@ -555,7 +555,7 @@ def _origin_allowed(origin: str, host_header: str) -> bool:
     # name, so accepting names would let any website drive the API.
     if not host_header or parts.netloc.lower() != host_header.strip().lower():
         return False
-    return _is_ip_literal(origin_host)
+    return is_ip_literal(origin_host)
 
 
 def _list_built_files(web_dist: Path) -> dict[str, Path]:
@@ -590,15 +590,11 @@ def create_app(
     app = FastAPI(title="FeatherFoley API", version=package_version(), lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ],
-        # Other local tools (e.g. web UIs on other dev-server ports) may fetch
-        # dropped audio URLs cross-origin.
+        # Other local tools (e.g. web UIs on other dev-server ports) may fetch dropped audio
+        # URLs cross-origin: reads only. The dev server reaches the API through its proxy.
         allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
         allow_credentials=False,
-        allow_methods=["*"],
+        allow_methods=["GET", "HEAD"],
         allow_headers=["*"],
         expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", *FX_HEADERS],
     )
@@ -610,9 +606,14 @@ def create_app(
         # the UI served by this server itself (loopback or LAN address).
         if request.method in ("POST", "PUT", "DELETE", "PATCH"):
             origin = request.headers.get("origin") or ""
-            if origin and not _origin_allowed(origin, request.headers.get("host") or ""):
+            server = request.scope.get("server")
+            port = server[1] if server else None
+            if origin and not _origin_allowed(origin, request.headers.get("host") or "", port):
                 return JSONResponse(status_code=403, content={"detail": "Forbidden origin"})
         return await call_next(request)
+
+    # Outermost: a DNS-rebound request is refused before anything else sees it (ADR 0037).
+    app.add_middleware(HostGuard)
 
     app.state.config = cfg
     app.state.store = st

@@ -197,8 +197,9 @@ shows that it is loading ([ADR 0024](docs/adr/0024-search-model-lifecycle.md)).
 ### LAN access in detail
 
 Bind to all interfaces with `serve --host 0.0.0.0` and allow the port through the host's firewall.
-Open the app by IP address: by machine name (`http://mypc.local:8765`) the app loads, but search
-and every other `POST` are refused (DNS-rebinding protection). Everything that writes to the
+Open the app by IP address: by the machine's own name (`http://mypc.local:8765`) the app loads,
+but search and every other `POST` are refused, and any other name is refused outright
+(DNS-rebinding protection, [ADR 0037](docs/adr/0037-requests-must-name-this-server.md)). Everything that writes to the
 library (folder setup, saving into it, favorites, tags, notes, "Reveal in Explorer") is done on
 the host at `http://localhost:8765`; those controls are hidden in remote browsers. There is no
 authentication ([ADR 0008](docs/adr/0008-lan-access-from-other-machines.md),

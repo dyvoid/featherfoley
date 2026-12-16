@@ -11,12 +11,27 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 import soundfile as sf
+from fastapi.testclient import TestClient
 from featherfoley.embed_common import (
     EmbeddedFileResult,
     compute_mean_file_vec,
     l2_normalize,
     slice_audio_windows,
 )
+
+# The API answers only requests addressed to it by a loopback name, an IP or the machine's name
+# (DNS-rebinding guard, ADR 0037). Test clients address it as the browser on the host does,
+# instead of TestClient's made-up "testserver" host.
+_testclient_init = TestClient.__init__
+
+
+def _addressed_testclient_init(self: TestClient, app: Any, *args: Any, **kwargs: Any) -> None:
+    if not args:
+        kwargs.setdefault("base_url", "http://127.0.0.1:8765")
+    _testclient_init(self, app, *args, **kwargs)
+
+
+TestClient.__init__ = _addressed_testclient_init  # type: ignore[method-assign]
 
 
 class FakeEmbedder:

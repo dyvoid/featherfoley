@@ -558,11 +558,12 @@ def test_api_modules_and_cors_headers(tmp_path: Path) -> None:
     assert {m["type"] for m in mods} == set(MODULES)
     gain = next(m for m in mods if m["type"] == "gain")
     assert gain["params"]["properties"]["gain_db"]["unit"] == "dB"
+    # Cross-origin pages may read but never post: the dev server reaches the API by its proxy.
     r = client.options(
         "/api/fx/render",
-        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"},
+        headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "POST"},
     )
-    assert r.status_code == 200
+    assert r.status_code == 400
     x = _noise(channels=1, frames=10)
     up = client.post(
         "/api/fx/sources/upload",

@@ -20,10 +20,12 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal
 
+import uvicorn
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
+from starlette.types import ASGIApp
 
 from .asyncio_noise import install_connection_lost_filter
 from .commands import COMMANDS, Command, CommandContext, CommandError
@@ -31,6 +33,7 @@ from .config import Config, load_config
 from .dispatch import library_server, wait_for_index, with_indexed_outputs
 from .dispatch import run as dispatch_run
 from .embed_common import EmbedderProtocol
+from .host_guard import HostGuard
 from .version import package_version
 
 log = logging.getLogger(__name__)
@@ -288,6 +291,13 @@ def _add_prompts(server: MCPServer, read_only: bool) -> None:
         )
 
 
+def mcp_http_app(server: MCPServer, host: str) -> ASGIApp:
+    """The streamable HTTP app, behind the API's DNS-rebinding guard (ADR 0037) on any bind
+    address: the SDK checks Host only on a loopback bind. No web page has a reason to call MCP, so
+    any request carrying an Origin (only browsers send one) is refused as well."""
+    return HostGuard(server.streamable_http_app(host=host), refuse_origin=True)
+
+
 def run_mcp_server(
     transport: Literal["stdio", "streamable-http"] = "stdio",
     host: str = "127.0.0.1",
@@ -302,4 +312,9 @@ def run_mcp_server(
     if transport == "stdio":
         server.run(transport="stdio")
     else:
-        server.run(transport=transport, host=host, port=port)
+        uvicorn.run(
+            mcp_http_app(server, host),
+            host=host,
+            port=port,
+            log_level=server.settings.log_level.lower(),
+        )

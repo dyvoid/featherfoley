@@ -1,6 +1,6 @@
 # ADR 0008: Serving the UI to Other Machines on the LAN
 
-- **Status:** Accepted; item 4 superseded by [ADR 0023](0023-lan-clients-are-read-only.md)
+- **Status:** Accepted; item 4 superseded by [ADR 0023](0023-lan-clients-are-read-only.md); amended by [ADR 0037](0037-requests-must-name-this-server.md) (Host check, loopback origins)
 - **Date:** 2026-11-20
 
 ## Context

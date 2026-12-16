@@ -688,17 +688,49 @@ def test_origin_guard_allows_own_origin_and_blocks_cross_site(tmp_path: Path) ->
     assert ipv6.status_code != 403
 
 
-def test_origin_guard_blocks_dns_rebinding(tmp_path: Path) -> None:
-    """A rebound domain is same-origin with itself; only IP-addressed pages may mutate."""
+def test_dns_rebinding_can_neither_read_nor_write(tmp_path: Path) -> None:
+    """A rebound page names its own domain in Host: nothing answers it, reads included (ADR 0037).
+    The Origin rule still holds on its own: only IP-addressed pages may mutate."""
     local, lan = _remote_app_clients(tmp_path)
     extra = tmp_path / "other"
     extra.mkdir()
     rebound = {"Origin": "http://evil.example:8765", "Host": "evil.example:8765"}
     # From the host machine (the browser's TCP peer is loopback) and over the LAN.
     r = local.post("/api/commands/roots_add", json={"path": str(extra)}, headers=rebound)
-    assert r.status_code == 403
-    assert lan.post("/api/search", json={"query": "x"}, headers=rebound).status_code == 403
+    assert r.status_code == 421
+    assert lan.post("/api/search", json={"query": "x"}, headers=rebound).status_code == 421
+    for path in ("/api/library", "/api/search?q=x", "/api/health", "/api/folders"):
+        assert local.get(path, headers={"Host": "evil.example:8765"}).status_code == 421, path
+    assert local.get("/api/library", headers={"Host": "evil.example."}).status_code == 421
     assert len(local.get("/api/library").json()["roots"]) == 1
+    # Loopback names, IP addresses and the machine's own name still answer.
+    for host in ("localhost:8765", "127.0.0.1:8765", "[::1]:8765", "192.168.1.10:8765"):
+        assert local.get("/api/library", headers={"Host": host}).status_code == 200, host
+    # A rebound Origin with an allowed Host is still no same-origin page.
+    by_ip = {"Origin": "http://evil.example:8765", "Host": "192.168.1.10:8765"}
+    assert lan.post("/api/search", json={"query": "x"}, headers=by_ip).status_code == 403
+
+
+def test_other_localhost_pages_cannot_drive_the_api(tmp_path: Path) -> None:
+    """Another web app on some localhost port may read audio (CORS GET) but not change anything;
+    this server's own page and the dev server's proxy may."""
+    local, _ = _remote_app_clients(tmp_path)
+    extra = tmp_path / "other"
+    extra.mkdir()
+    add = {"path": str(extra)}
+    other = {"Origin": "http://localhost:3000"}
+    assert local.post("/api/commands/roots_add", json=add, headers=other).status_code == 403
+    pre = local.options(
+        "/api/commands/roots_add",
+        headers={**other, "Access-Control-Request-Method": "POST"},
+    )
+    assert pre.status_code == 400  # the browser never sends the POST
+    read = local.get("/api/library", headers=other)
+    assert read.headers.get("access-control-allow-origin") == "http://localhost:3000"
+    own = {"Origin": "http://127.0.0.1:8765"}
+    assert local.post("/api/commands/stats", json={}, headers=own).status_code == 200
+    dev = {"Origin": "http://localhost:5173"}
+    assert local.post("/api/commands/stats", json={}, headers=dev).status_code == 200
 
 
 def test_read_routes_answer_like_the_commands(

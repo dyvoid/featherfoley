@@ -49,9 +49,7 @@ def test_a_config_in_the_working_folder_never_counts(
     assert config.find_config() == env
 
 
-def test_a_relative_ffmpeg_path_is_relative_to_the_config(
-    elsewhere: Path, tmp_path: Path
-) -> None:
+def test_a_relative_ffmpeg_path_is_relative_to_the_config(elsewhere: Path, tmp_path: Path) -> None:
     cfg_path = tmp_path / "install" / "config.toml"
     cfg_path.parent.mkdir(parents=True)
     cfg_path.write_text(
