@@ -3599,7 +3599,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const editHeader = (
     <header className="sfx-editor-header" ref={editHeaderRef}>
       <div className="sfx-editor-toolbar">
-        <div className="sfx-editor-toolbar-group">
+        <div className="sfx-editor-toolbar-group sfx-editor-toolbar-main">
           <div className="sfx-editor-file-meta">
             <span className="sfx-editor-filename" title={libHit?.path || sourceName}>
               {sourceName}
@@ -3792,8 +3792,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   Pieces <b>{splitPlan.segments.length}</b>
                 </span>
                 {activePiece && (
-                  <span className="sfx-hud-pill">
-                    {splitStems[splitActive]}{" "}
+                  <span className="sfx-hud-pill sfx-hud-pill-piece">
+                    <span className="sfx-hud-pill-name" title={splitStems[splitActive]}>
+                      {splitStems[splitActive]}
+                    </span>{" "}
                     <b>{formatDuration(activePiece.start, sampleRate)}</b> ·{" "}
                     <b>{((activePiece.end - activePiece.start) / sampleRate).toFixed(2)} s</b>
                   </span>

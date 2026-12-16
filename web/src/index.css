@@ -1477,10 +1477,33 @@ body.sfx-resizing-x {
   max-width: 320px;
 }
 
+/* Edit page: the file name gives way (down to a few characters) before the source actions wrap
+   under it, and the output buttons stay on the same row as long as the source actions fit. */
+.sfx-editor-toolbar-main {
+  flex: 1 1 360px;
+  flex-wrap: nowrap;
+}
+
+.sfx-editor-toolbar-main .sfx-editor-file-meta {
+  flex: 0 1 320px;
+  min-width: 96px;
+}
+
+.sfx-editor-toolbar-main > .ds-btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .sfx-editor-toolbar-main {
+    flex-wrap: wrap;
+  }
+}
+
 /* Loop / Variations / Split header: the "From <file>, as edited" line takes the free width and
    is set in the body font (it is words; the file name inside it is data, shown as-is). */
 .sfx-sheet-head-left {
-  flex: 1 1 auto;
+  /* A small basis, so a long "From <file>" line ellipsizes before the output buttons wrap. */
+  flex: 1 1 240px;
   min-width: 0;
   flex-wrap: nowrap;
 }
@@ -1619,10 +1642,13 @@ body.sfx-resizing-x {
 
 .sfx-editor-stage-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
   min-height: 40px;
-  padding: 0 var(--space-3);
+  /* In a narrow window the view and zoom controls wrap to a second row rather than cover the
+     marker readouts. */
+  padding: var(--space-1) var(--space-3);
   background: var(--surface-panel);
   border-bottom: var(--border-width) solid var(--border-subtle);
   flex-shrink: 0;
@@ -1672,6 +1698,8 @@ body.sfx-resizing-x {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  max-width: 100%;
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
@@ -1692,6 +1720,16 @@ body.sfx-resizing-x {
   font-family: var(--font-mono);
   font-weight: 500;
   color: var(--text-primary);
+}
+
+.sfx-hud-pill-piece {
+  min-width: 0;
+}
+
+.sfx-hud-pill-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sfx-hud-pill .dot {
@@ -1939,6 +1977,25 @@ body.sfx-resizing-x {
 .sfx-editor-transport-right {
   justify-content: flex-end;
   overflow: hidden;
+}
+
+/* Too narrow for three columns: the groups flow and wrap instead of the pill covering the
+   piece button or the delta pill beside it. */
+@media (max-width: 720px) {
+  .sfx-editor-transport-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: var(--space-2);
+  }
+
+  .sfx-editor-transport-left:empty {
+    display: none;
+  }
+
+  .sfx-editor-transport-right {
+    margin-left: auto;
+  }
 }
 
 .sfx-find-loops-btn:not(:disabled) {
@@ -3033,6 +3090,7 @@ button.ds-check:focus-visible {
 .sfx-apptabs {
   align-items: flex-end;
   gap: var(--space-1);
+  min-width: 0;
   border-bottom: 0;
 }
 
@@ -3046,6 +3104,8 @@ button.ds-check:focus-visible {
   border: var(--border-width) solid transparent;
   border-bottom: 0;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
+  /* A long file name in the Studio tab gives way before the tab leaves a narrow window. */
+  min-width: 0;
   background: transparent;
   color: var(--text-tertiary);
   transition: background var(--duration-fast) var(--ease-standard),
@@ -3084,6 +3144,7 @@ button.ds-check:focus-visible {
 }
 
 .sfx-apptab-file {
+  min-width: 0;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
