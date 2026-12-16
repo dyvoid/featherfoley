@@ -20,7 +20,7 @@ first on its import path, so a `numpy.py` there was imported in place of the rea
 
 ## Decision
 
-1. **Config lookup:** `FEATHERFOLEY_CONFIG`, then `--config`, then the install's `config.toml`
+1. **Config lookup:** `--config`, then `FEATHERFOLEY_CONFIG`, then the install's `config.toml`
    (`config.INSTALL_DIR`). The working folder is never searched.
 2. **Executables:** a relative `[paths] ffmpeg` / `ffprobe` path is relative to the config file,
    like `data_dir`; a bare name is looked up only in absolute PATH folders
