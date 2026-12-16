@@ -132,6 +132,8 @@ High-blast-radius files always get manual review:
 - Dependency manifests and lockfiles (`pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`)
 - Anything touching filesystem path resolution, subprocess execution, or network bindings
 - CI/CD config
+- Agent hooks and the files they run (`.github/hooks/`, `.github/skills/**/scripts/`, including
+  committed binaries): an AI coding agent runs them on the user's machine automatically
 
 ---
 
