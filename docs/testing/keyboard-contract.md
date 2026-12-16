@@ -34,7 +34,7 @@ Global principles:
 | L7 | search box focused | Escape | Blur the search box; library shortcuts work again. |
 | L8 | results shown | E | Load the selected row into the Studio and switch to the Studio tab; library audio stops. See T4/T5 for what happens to work already in the Studio. |
 | L9 | a row button (Play/Edit/Reveal/Similar/Favorite) was mouse-clicked | Space / Enter / arrows | Act on the library selection (focus was released by the click). |
-| L10 | a row button is focused by Tab | Space / Enter | Activate that button only. |
+| L10 | a row button is focused by Tab | Tab; Space / Enter | Only the selected row's buttons are Tab stops; the other rows' are skipped, so Tab leaves the list after the selected row. Space / Enter activate the focused button only. |
 | L11 | dropdown option picked by mouse, then a row's waveform clicked | Space | Play/pause; the dropdown does not reopen. |
 | L12 | a dropdown (DsSelect) is open | ArrowUp/Down, Home, End | Move between options; the results selection does not move. |
 | L13 | a dropdown is open | Escape | Close only the dropdown (inspector stays open); focus returns to its trigger. |

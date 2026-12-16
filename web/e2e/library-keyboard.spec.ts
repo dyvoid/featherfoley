@@ -183,6 +183,30 @@ test.describe("results navigation and actions", () => {
     await expect(row(app, 1)).toHaveClass(/is-playing/);
   });
 
+  test("L10 only the selected row's buttons are Tab stops", async ({ app }) => {
+    await app.keyboard.press("ArrowDown");
+    expect(await selectedIndex(app)).toBe(1);
+    const play = row(app, 1).getByRole("button", { name: /^(Play|Pause)$/ });
+    await tabTo(app, play);
+    const order: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      await app.keyboard.press("Tab");
+      order.push(
+        await app.evaluate(() => {
+          const a = document.activeElement as HTMLElement;
+          const r = a.closest(".sfx-row");
+          const idx = r ? [...document.querySelectorAll(".sfx-row")].indexOf(r) : -1;
+          return `${idx}:${a.getAttribute("aria-label") ?? a.textContent?.trim()}`;
+        })
+      );
+    }
+    // The selected row's other four buttons, then focus leaves the list.
+    expect(order.slice(0, 4).every((s) => s.startsWith("1:"))).toBe(true);
+    expect(order[4].startsWith("-1:"), `after the row: ${order[4]}`).toBe(true);
+    // Rows that are not selected take no Tab stops.
+    await expect(row(app, 0).locator("button:not([tabindex='-1'])")).toHaveCount(0);
+  });
+
   test("L24 the clear button empties the search box and returns focus to it", async ({ app }) => {
     const clear = app.getByRole("button", { name: "Clear search" });
     await app.keyboard.press("/");

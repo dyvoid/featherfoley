@@ -357,6 +357,9 @@ const ResultRow = React.memo(function ResultRow({
   actions,
 }: ResultRowProps) {
   const { isLocal } = useHostAccess();
+  // Only the selected row's buttons are Tab stops (L10): the arrows move between rows, so Tab
+  // passes the list in a handful of presses instead of five per loaded row.
+  const rowTabIndex = isSelected ? undefined : -1;
   return (
     <div
       ref={(el) => {
@@ -406,6 +409,7 @@ const ResultRow = React.memo(function ResultRow({
     >
       <button
         type="button"
+        tabIndex={rowTabIndex}
         onClick={(e) => {
           e.stopPropagation();
           actions.select(idx);
@@ -495,6 +499,7 @@ const ResultRow = React.memo(function ResultRow({
       <div className="sfx-row-actions">
         <button
           type="button"
+          tabIndex={rowTabIndex}
           onClick={(e) => {
             e.stopPropagation();
             actions.edit(idx);
@@ -509,6 +514,7 @@ const ResultRow = React.memo(function ResultRow({
         {isLocal && (
           <button
             type="button"
+            tabIndex={rowTabIndex}
             onClick={(e) => actions.reveal(e, hit)}
             className="sfx-icon-btn sfx-reveal-btn"
             aria-label="Reveal file in Explorer"
@@ -520,6 +526,7 @@ const ResultRow = React.memo(function ResultRow({
 
         <button
           type="button"
+          tabIndex={rowTabIndex}
           onClick={(e) => {
             e.stopPropagation();
             actions.similar(hit.file_id, hit.filename);
@@ -534,6 +541,7 @@ const ResultRow = React.memo(function ResultRow({
         {isLocal && (
           <button
             type="button"
+            tabIndex={rowTabIndex}
             onClick={(e) => actions.favorite(e, hit)}
             className={`sfx-icon-btn ${
               hit.favorite ? "fav-active" : ""
