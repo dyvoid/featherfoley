@@ -371,7 +371,7 @@ export class MockApi {
     if (p === "/api/filters") {
       return json({
         formats: this.opts.realLibrary ? ["flac", "wav"] : ["wav"],
-        roots: this.opts.roots,
+        roots: this.opts.realLibrary ? this.opts.roots : ["/lib"],
         sample_rates: [44100],
         channels: [1],
         min_duration_s: 0,

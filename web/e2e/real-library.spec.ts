@@ -3,7 +3,17 @@
 // wide and a narrow window. Nothing may leave the window or cover another control, a clipped
 // name keeps its full text in a tooltip, and the names reach the screen as written.
 import type { Page } from "@playwright/test";
-import { backToEdit, openPage, openStudio, row, studioShell, test, expect } from "./fixtures";
+import {
+  addModule,
+  backToEdit,
+  openPage,
+  openStudio,
+  row,
+  setTrimStart,
+  studioShell,
+  test,
+  expect,
+} from "./fixtures";
 
 test.use({ apiOptions: { realLibrary: true } });
 
@@ -32,7 +42,7 @@ async function overlap(page: Page, a: string, b: string): Promise<boolean> {
     ([sa, sb]) => {
       const ea = document.querySelector(sa);
       const eb = document.querySelector(sb);
-      if (!ea || !eb) return false;
+      if (!ea || !eb) throw new Error(`overlap: ${!ea ? sa : sb} not found`);
       const x = ea.getBoundingClientRect();
       const y = eb.getBoundingClientRect();
       return x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom;
@@ -97,7 +107,10 @@ test("non-Latin names reach the screen as written, in the list and in the Split 
   await row(app, 1).click();
   await openStudio(app);
   await openPage(app, "split");
-  await expect(studioShell(app).locator(".sfx-hud-pill-name")).toHaveAttribute("title", /渋谷スクランブル交差点/);
+  // The first Split answer starts the planner process, which can take a while.
+  await expect(studioShell(app).locator(".sfx-hud-pill-name")).toHaveAttribute("title", /渋谷スクランブル交差点/, {
+    timeout: 20_000,
+  });
 });
 
 test("a folder nested eight deep still shows its name in the folder pane", async ({ app }) => {
@@ -119,4 +132,36 @@ test("the Studio's output buttons stay on the file's row at 1024px", async ({ ap
   const openTop = await header.getByRole("button", { name: "Open file" }).evaluate((e) => e.getBoundingClientRect().top);
   const dlTop = await header.getByRole("button", { name: "Download", exact: true }).evaluate((e) => e.getBoundingClientRect().top);
   expect(Math.abs(openTop - dlTop)).toBeLessThan(4);
+});
+
+test.describe("a long file with a search match", () => {
+  // Long enough for the Studio to offer "Trim to match": the bar's fullest state.
+  test.use({
+    apiOptions: { realLibrary: true, audioSeconds: 30, hit: { duration_s: 30, best_offset_s: 10, best_end_s: 20 } },
+  });
+  for (const width of [1280, 1400]) {
+    test(`at ${width}px a trimmed sound's waveform bar stays one row`, async ({ app }) => {
+      await app.setViewportSize({ width, height: 800 });
+      await openStudio(app);
+      await addModule(app, "Gain");
+      await setTrimStart(app, 200);
+      const bar = studioShell(app).locator(".sfx-studio-base .sfx-editor-stage-bar");
+      await expect(bar.getByRole("button", { name: "Full length" })).toBeVisible();
+      await expect(bar.getByRole("button", { name: "Trim to match" })).toBeVisible();
+      const tops = await bar.evaluate((el) =>
+        [".sfx-editor-stage-hud-left", ".sfx-editor-stage-hud-right"].map(
+          (s) => Math.round(el.querySelector(s)!.getBoundingClientRect().top)
+        )
+      );
+      expect(Math.abs(tops[0] - tops[1])).toBeLessThan(8);
+    });
+  }
+});
+
+test("a short file name takes only its own width in the Studio header", async ({ app }) => {
+  await row(app, 5).click(); // a.wav
+  await openStudio(app);
+  const meta = studioShell(app).locator(".sfx-editor-toolbar-main .sfx-editor-file-meta");
+  const width = await meta.evaluate((el) => el.getBoundingClientRect().width);
+  expect(width).toBeLessThan(200);
 });
