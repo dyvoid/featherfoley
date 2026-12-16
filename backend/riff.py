@@ -17,6 +17,10 @@ from .scan import to_os_path
 
 #: Largest chunk `read_chunks` loads into memory; bigger ones are skipped.
 MAX_READ_BYTES = 4 * 1024 * 1024
+#: Most chunks a file may have. Real WAVE files carry a handful; a crafted one packed with
+#: millions of empty chunks would otherwise cost seconds and about 25x its size in memory on
+#: every index and export.
+MAX_CHUNKS = 4096
 _COPY_BLOCK = 1024 * 1024
 _UNKNOWN_SIZE = 0xFFFFFFFF
 
@@ -59,7 +63,8 @@ def _ds64_sizes(data: bytes) -> dict[bytes, int]:
 
 def walk(f: BinaryIO) -> Wave:
     """The chunks of the WAVE file open in `f`, in file order. A truncated last chunk is cut
-    to what is there; raises RiffError when the file is not RIFF/RF64 WAVE."""
+    to what is there; raises RiffError when the file is not RIFF/RF64 WAVE or has more than
+    `MAX_CHUNKS` chunks."""
     f.seek(0, os.SEEK_END)
     file_size = f.tell()
     f.seek(0)
@@ -84,6 +89,8 @@ def walk(f: BinaryIO) -> Wave:
         payload = pos + 8
         size = min(size, file_size - payload)
         chunks.append(Chunk(cid, payload, size))
+        if len(chunks) > MAX_CHUNKS:
+            raise RiffError("too many chunks")
         pos = payload + size + (size & 1)
     return Wave(form, tuple(chunks))
 

@@ -6,6 +6,7 @@ import struct
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 from featherfoley.config import Config, LibraryConfig, PathsConfig
@@ -473,3 +474,24 @@ def test_endpoints_take_a_sample_rate(tmp_path: Path) -> None:
             files={"file": ("x.wav", f, "audio/wav")},
         )
     assert bad.status_code == 400
+
+
+def test_a_file_packed_with_chunks_is_refused_quickly(tmp_path: Path) -> None:
+    """A crafted WAV with millions of empty chunks is not walked to the end."""
+    import time
+
+    from featherfoley.riff import MAX_CHUNKS, RiffError
+
+    wav = tmp_path / "packed.wav"
+    write_sine_wav(wav, duration_s=0.1)
+    raw = bytearray(wav.read_bytes())
+    junk = b"junk\x00\x00\x00\x00" * 200_000
+    raw[12:12] = junk
+    raw[4:8] = struct.pack("<I", len(raw) - 8)
+    wav.write_bytes(bytes(raw))
+    start = time.monotonic()
+    assert read_chunks(wav, [b"bext"]) == {}
+    assert time.monotonic() - start < 1.0
+    with wav.open("rb") as f, pytest.raises(RiffError):
+        walk(f)
+    assert MAX_CHUNKS < 200_000
