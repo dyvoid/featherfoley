@@ -558,6 +558,17 @@ def _origin_allowed(origin: str, host_header: str) -> bool:
     return _is_ip_literal(origin_host)
 
 
+def _list_built_files(web_dist: Path) -> dict[str, Path]:
+    """Every regular file of the web build, by its URL path relative to the build folder."""
+    files: dict[str, Path] = {}
+    for folder, _dirs, names in os.walk(web_dist):
+        for name in names:
+            path = Path(folder) / name
+            if path.is_file() and not path.is_symlink():
+                files[path.relative_to(web_dist).as_posix()] = path
+    return files
+
+
 def create_app(
     config: Config | None = None,
     store: SfxStore | None = None,
@@ -1267,13 +1278,18 @@ def create_app(
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
+        # The URL never becomes a filesystem path: joining or resolving it first would let
+        # `///host/share/x` (an absolute path) reach Windows as a UNC path, which connects to
+        # that host with the user's credentials. Only the build's own files are served.
+        built_files = _list_built_files(web_dist)
+
         @app.get("/{full_path:path}", include_in_schema=False)
         def serve_spa(full_path: str) -> Response:
             if full_path.split("/", 1)[0] == "api":
                 raise HTTPException(status_code=404, detail="Not found")
-            candidate = (web_dist / full_path).resolve()
-            if full_path and candidate.is_relative_to(web_dist) and candidate.is_file():
-                return FileResponse(str(candidate))
+            built = built_files.get(full_path)
+            if built is not None:
+                return FileResponse(str(built))
             index_html = web_dist / "index.html"
             if index_html.is_file():
                 return FileResponse(
