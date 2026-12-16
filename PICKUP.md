@@ -38,3 +38,8 @@ After v1:
 
 - ADR 0012 (bundled ffmpeg) is implemented. A `config.toml` copied from the old example says
   `ffmpeg = "ffmpeg"`, which keeps a PATH install in use; set `"auto"` for the bundled build.
+
+- The search model downloads from Hugging Face at whatever revision is current
+  (`backend/embed.py`, `_from_pretrained`). Pin `revision=` to a commit sha (and
+  `use_safetensors=True` if the repo serves safetensors) from a machine that can reach the Hub;
+  the cached sha is in the Hugging Face cache's `refs/main` for the model.
