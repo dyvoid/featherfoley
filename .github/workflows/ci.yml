@@ -10,6 +10,10 @@ on:
       - main
       - develop
 
+# Read-only token: CI only checks code, it never writes to the repository.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

@@ -175,7 +175,7 @@ uv run featherfoley eval eval/queries.example.yaml -v hybrid -v audio_only -v ke
 
 # 7. Build frontend and serve Web UI + HTTP API on http://127.0.0.1:8765
 cd web
-npm install
+npm ci
 npm run build
 cd ..
 uv run featherfoley serve

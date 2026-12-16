@@ -21,11 +21,11 @@ if [ ! -f "config.toml" ] && [ -f "config.example.toml" ]; then
 fi
 
 echo "[FeatherFoley] Syncing Python environment via uv..."
-uv sync
+uv sync --locked
 
 echo "[FeatherFoley] Installing and building Web UI..."
 pushd web >/dev/null
-npm install --no-audit --no-fund
+npm ci --no-audit --no-fund
 npm run build
 popd >/dev/null
 

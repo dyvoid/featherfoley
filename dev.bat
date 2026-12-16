@@ -15,10 +15,10 @@ pushd web
 
 if not exist "node_modules" (
     echo [FeatherFoley] Installing Web UI dependencies...
-    call npm install --no-audit --no-fund
+    call npm ci --no-audit --no-fund
     if errorlevel 1 (
         popd
-        echo [ERROR] 'npm install' failed.
+        echo [ERROR] 'npm ci' failed.
         pause
         exit /b 1
     )

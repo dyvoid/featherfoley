@@ -26,9 +26,9 @@ if not exist "config.toml" (
 )
 
 echo [FeatherFoley] Syncing Python environment via uv...
-call uv sync
+call uv sync --locked
 if errorlevel 1 (
-    echo [ERROR] 'uv sync' failed.
+    echo [ERROR] 'uv sync --locked' failed. If uv.lock is out of date, run 'uv lock' first.
     pause
     exit /b 1
 )
@@ -37,10 +37,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ensure-path.ps
 
 echo [FeatherFoley] Installing and building Web UI...
 pushd web
-call npm install --no-audit --no-fund
+call npm ci --no-audit --no-fund
 if errorlevel 1 (
     popd
-    echo [ERROR] 'npm install' failed.
+    echo [ERROR] 'npm ci' failed.
     pause
     exit /b 1
 )
