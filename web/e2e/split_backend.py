@@ -11,6 +11,7 @@ step), leaving out the ML packages it never imports.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import sys
 from pathlib import Path
@@ -80,7 +81,9 @@ def _loop(audio: Any, sr: int, body: dict[str, Any], fmt: str) -> dict[str, Any]
 
 
 def main() -> None:
-    for line in sys.stdin:
+    # The mock writes UTF-8; Windows would otherwise decode stdin with the ANSI code page and
+    # turn a non-ASCII base name into mojibake.
+    for line in io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"):
         req = json.loads(line)
         try:
             raw = np.frombuffer(base64.b64decode(req["audio"]), dtype="<f4")
