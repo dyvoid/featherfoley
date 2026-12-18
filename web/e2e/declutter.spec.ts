@@ -329,10 +329,21 @@ test("the folder panel opens the same Folders dialog as the top bar", async ({ a
   await expect(foldersModal(app)).toBeVisible();
 });
 
+/** These specs read the waveform's pixels, which only the page can do: turn the worker off. */
+async function drawWaveformsOnThePage(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (HTMLCanvasElement.prototype as unknown as Record<string, unknown>).transferControlToOffscreen =
+      undefined;
+  });
+  await page.reload();
+  await row(page, 0).waitFor();
+}
+
 test.describe("inspector waveform of a long file", () => {
   test.use({ apiOptions: { audioSeconds: 120, audioSampleRate: 8000, hit: { duration_s: 120, has_match: true, best_offset_s: 80, best_end_s: 90 } } });
 
   test("a click on the waveform seeks and leaves the match region where it is", async ({ app }) => {
+    await drawWaveformsOnThePage(app);
     const panel = app.locator(".sfx-inspector");
     await expect(panel.getByRole("button", { name: /Similar to this section/ })).toHaveCount(0);
     await expect(panel.locator(".sfx-audition-time")).toHaveText("80.0s – 90.0s");
@@ -365,6 +376,7 @@ test.describe("inspector waveform of a long file", () => {
     test.use({ apiOptions: { hit: { duration_s: 120, has_match: false, best_offset_s: 0, best_end_s: 10 } } });
 
     test("has no match region and a click does not create one", async ({ app }) => {
+      await drawWaveformsOnThePage(app);
       const panel = app.locator(".sfx-inspector");
       await expect(panel.locator(".sfx-audition-time")).toHaveText("120.00s");
       const canvas = panel.locator("canvas").first();

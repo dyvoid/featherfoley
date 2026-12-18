@@ -779,6 +779,89 @@ body.sfx-resizing-x {
   width: 100%;
 }
 
+.sfx-mini-wave-wrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+.sfx-mini-wave-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.sfx-mini-wave-playhead {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--primary-400);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.sfx-mini-wave-playhead.is-playing {
+  background: var(--accent-2-400);
+}
+
+.sfx-mini-wave-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--gray-200);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: opacity 80ms linear;
+}
+
+.sfx-mini-wave-cursor[data-scrubbing="true"] {
+  background: var(--accent-2-400);
+}
+
+.sfx-mini-wave-time {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  border: var(--border-width) solid var(--border-subtle);
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  transition: opacity 80ms linear;
+}
+
+.sfx-mini-wave-match-badge {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--accent-3-400);
+  background: oklch(from var(--surface-app) l c h / 0.8);
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  transition: opacity 80ms linear;
+}
+
+.sfx-mini-wave-wrap:hover .sfx-mini-wave-match-badge {
+  opacity: 0;
+}
+
 .sfx-row-specs {
   display: flex;
   align-items: center;
