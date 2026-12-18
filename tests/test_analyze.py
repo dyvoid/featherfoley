@@ -222,3 +222,86 @@ def test_analyze_any_audio_file_and_stereo(run: Any, tmp_path: Path) -> None:
 
 def test_analyze_unknown_sound_is_not_found(run: Any, tmp_path: Path) -> None:
     assert run("analyze", str(tmp_path / "nope.wav")).exit_code == 3
+
+
+# --- Compare and the render peak report ---------------------------------------------------------
+
+
+def test_compare_reports_what_the_chain_changed(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    out = _ok(
+        run(
+            "analyze",
+            str(library["wind"]),
+            "--chain",
+            str(_chain(tmp_path, -6.0)),
+            "--compare",
+            "--field",
+            "levels",
+        )
+    )
+    assert out["before"]["levels"] is not None and out["before"]["pitch"] is None
+    assert out["loudness"] is None  # measured for the change, not returned
+    ch = out["change"]
+    assert ch["peak_change_db"] == pytest.approx(-6.0, abs=0.02)
+    assert ch["rms_change_db"] == pytest.approx(-6.0, abs=0.02)
+    assert ch["integrated_change_lu"] == pytest.approx(-6.0, abs=0.05)
+    assert ch["duration_change_s"] == 0
+    assert all(b["change_db"] == pytest.approx(-6.0, abs=0.1) for b in ch["bands"][2:5])
+    assert out["warnings"] == []
+
+
+def test_compare_needs_a_chain(run: Any, library: dict[str, Any]) -> None:
+    assert run("analyze", str(library["wind"]), "--compare").exit_code == 2
+
+
+def test_a_clipping_chain_is_reported(run: Any, library: dict[str, Any], tmp_path: Path) -> None:
+    hot = _chain(tmp_path, 24.0)
+    out = _ok(run("analyze", str(library["wind"]), "--chain", str(hot), "--compare"))
+    assert out["levels"]["peak_dbfs"] > 0
+    assert out["warnings"] and "above full scale" in out["warnings"][0]
+    assert out["change"]["peak_change_db"] == pytest.approx(24.0, abs=0.05)
+
+    target = tmp_path / "hot.wav"
+    res = _ok(run("fx", "render", str(hot), str(library["wind"]), "-o", str(target)))
+    assert res["file"]["peak_dbfs"] > 0 and res["file"]["true_peak_dbtp"] > 0
+    assert "above full scale" in res["warnings"][0]
+
+    calm = _ok(
+        run(
+            "fx",
+            "render",
+            str(_chain(tmp_path, -6.0)),
+            str(library["wind"]),
+            "-o",
+            str(tmp_path / "c.wav"),
+        )
+    )
+    assert calm["file"]["peak_dbfs"] < 0 and calm["warnings"] == []
+
+
+def test_fx_apply_reports_each_outputs_peak(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    res = _ok(
+        run(
+            "fx",
+            "apply",
+            str(_chain(tmp_path, 24.0)),
+            str(library["root"]),
+            "-r",
+            "--to",
+            str(tmp_path / "out"),
+        )
+    )
+    assert res["count"] == 2
+    assert all(f["peak_dbfs"] > 0 for f in res["files"])
+    assert len([w for w in res["warnings"] if "above full scale" in w]) == 2
+
+
+def test_level_warnings_say_what_is_wrong() -> None:
+    assert analysis.level_warnings(-1.0, -0.5, 0) == []
+    assert "True peak" in analysis.level_warnings(-0.1, 0.4, 0)[0]
+    assert "clipped" in analysis.level_warnings(-0.0, 0.0, 12)[0]
+    assert len(analysis.level_warnings(2.0, 2.5, 40)) == 1  # one warning for one problem

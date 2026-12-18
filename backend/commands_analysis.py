@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .commands import CommandContext, CommandError, SoundRef, command
 from .commands_fx import RegionParams, _decode, _run_chain, _source_path, load_chain
@@ -48,6 +48,17 @@ class AnalyzeParams(RegionParams):
         description="Which measurements to return: format, levels, loudness, silence, stereo, "
         "spectrum, onsets, pitch. Default: all.",
     )
+    compare: bool = Field(
+        default=False,
+        description="With a chain: also measure the sound before the chain (`before`) and "
+        "report what the chain changed (`change`): level, loudness, length, bands, clipping.",
+    )
+
+    @model_validator(mode="after")
+    def _compare_needs_a_chain(self) -> AnalyzeParams:
+        if self.compare and self.chain is None:
+            raise ValueError("compare needs a chain")
+        return self
 
 
 class FormatInfo(BaseModel):
@@ -134,15 +145,9 @@ class PitchInfo(BaseModel):
     cents: float | None = Field(description="How far the pitch is from that note.")
 
 
-class AnalyzeResult(BaseModel):
-    source: str
-    source_file_id: str | None = Field(description="Set when the sound is in the library.")
-    chain_applied: bool = Field(description="The measurements are of the chain's output.")
-    start_s: float = Field(description="Start of the part measured, in the sound.")
-    duration_s: float = Field(description="Length of the part measured.")
-    sample_rate: int
-    channels: int = Field(description="Channels of the audio measured.")
-    format: FormatInfo | None = None
+class Measurements(BaseModel):
+    """The measurements asked for; a group left out of `fields` is null."""
+
     levels: LevelsInfo | None = None
     loudness: LoudnessInfo | None = None
     silence: SilenceInfo | None = None
@@ -152,50 +157,53 @@ class AnalyzeResult(BaseModel):
     pitch: PitchInfo | None = None
 
 
-@command("analyze", AnalyzeParams, AnalyzeResult)
-def analyze(ctx: CommandContext, p: AnalyzeParams) -> AnalyzeResult:
-    """Measure a sound, or a chain's output without writing a file: format, peak and true peak,
-    RMS, loudness (integrated, short-term, range), silence at the ends, noise floor, stereo
-    image, spectrum and bands, onsets and pitch. Pick some with `fields`."""
-    from .analysis import levels, loudness, onsets, pitch, silence, spectrum, stereo
-    from .fx.chain import clamp_region
-    from .fx.region import resolve_region
+class BandChange(BaseModel):
+    name: str
+    change_db: float = Field(description="How much louder (+) or quieter (-) the band got.")
 
-    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
-    source, fid = _source_path(ctx, p.sound)
-    audio, probe = _decode(ctx, source)
-    sr = probe.sample_rate
-    try:
-        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
-    except ValueError as exc:
-        raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
-    start, end = clamp_region(span, int(audio.shape[1]))
-    if chain is not None:
-        region_chain = chain.model_copy(update={"region": span})
-        audio = _run_chain(ctx, region_chain, audio, sr, Path(source).name)
-    elif span is not None:
-        audio = audio[:, start:end]
 
-    want = set(p.fields or ALL_FIELDS)
-    out = AnalyzeResult(
-        source=source,
-        source_file_id=fid,
-        chain_applied=chain is not None,
-        start_s=round(start / sr, 4),
-        duration_s=round(int(audio.shape[1]) / sr, 4),
-        sample_rate=sr,
-        channels=int(audio.shape[0]),
+class ChainChange(BaseModel):
+    """What the chain did to the sound: its output against its input."""
+
+    duration_change_s: float
+    peak_change_db: float
+    true_peak_change_db: float
+    rms_change_db: float
+    integrated_change_lu: float | None = Field(
+        description="Null when either side is below the loudness gate."
     )
-    if "format" in want:
-        out.format = FormatInfo(
-            container=probe.format_name,
-            codec=probe.codec_name,
-            sample_rate=probe.sample_rate,
-            channels=probe.channels,
-            bit_depth=probe.bit_depth,
-            float_samples=probe.float_samples,
-            duration_s=round(float(probe.duration_s), 4),
-        )
+    loudness_range_change_lu: float | None
+    clipped_samples_added: int = Field(
+        description="Clipped samples in the output, minus the input's."
+    )
+    centroid_change_hz: float | None = Field(description="Brighter (+) or darker (-).")
+    bands: list[BandChange]
+
+
+class AnalyzeResult(Measurements):
+    source: str
+    source_file_id: str | None = Field(description="Set when the sound is in the library.")
+    chain_applied: bool = Field(description="The measurements are of the chain's output.")
+    start_s: float = Field(description="Start of the part measured, in the sound.")
+    duration_s: float = Field(description="Length of the part measured.")
+    sample_rate: int
+    channels: int = Field(description="Channels of the audio measured.")
+    format: FormatInfo | None = Field(default=None, description="The sound's file.")
+    before: Measurements | None = Field(
+        default=None, description="With compare: the same measurements before the chain."
+    )
+    change: ChainChange | None = Field(
+        default=None, description="With compare: what the chain changed."
+    )
+    warnings: list[str] = Field(
+        default_factory=list, description="Clipping and other problems with the audio measured."
+    )
+
+
+def _measure(audio: Any, sr: int, want: set[str]) -> Measurements:
+    from .analysis import levels, loudness, onsets, pitch, silence, spectrum, stereo
+
+    out = Measurements()
     if "levels" in want:
         out.levels = LevelsInfo.model_validate(asdict(levels(audio, sr)))
     if "loudness" in want:
@@ -212,3 +220,110 @@ def analyze(ctx: CommandContext, p: AnalyzeParams) -> AnalyzeResult:
     if "pitch" in want:
         out.pitch = PitchInfo.model_validate(asdict(pitch(audio, sr)))
     return out
+
+
+def _diff(a: float | None, b: float | None, digits: int = 2) -> float | None:
+    return round(b - a, digits) if a is not None and b is not None else None
+
+
+#: What `change` is computed from, measured on both sides whatever `fields` asks for.
+CHANGE_FIELDS = frozenset({"levels", "loudness", "spectrum"})
+
+
+def _change(
+    before: Measurements, after: Measurements, len_in: float, len_out: float
+) -> ChainChange:
+    bl, al = before.levels, after.levels
+    bd, ad = before.loudness, after.loudness
+    bs, as_ = before.spectrum, after.spectrum
+    assert bl and al and bd and ad and bs and as_
+    # Band levels are shares of the whole; add the overall level to compare them across sides.
+    bands = [
+        BandChange(
+            name=b.name, change_db=round((a.level_db + al.rms_dbfs) - (b.level_db + bl.rms_dbfs), 2)
+        )
+        for b, a in zip(bs.bands, as_.bands, strict=True)
+    ]
+    return ChainChange(
+        duration_change_s=round(len_out - len_in, 4),
+        peak_change_db=round(al.peak_dbfs - bl.peak_dbfs, 2),
+        true_peak_change_db=round(al.true_peak_dbtp - bl.true_peak_dbtp, 2),
+        rms_change_db=round(al.rms_dbfs - bl.rms_dbfs, 2),
+        integrated_change_lu=_diff(bd.integrated_lufs, ad.integrated_lufs),
+        loudness_range_change_lu=_diff(bd.loudness_range_lu, ad.loudness_range_lu),
+        clipped_samples_added=al.clipped_samples - bl.clipped_samples,
+        centroid_change_hz=_diff(bs.centroid_hz, as_.centroid_hz, 1),
+        bands=bands,
+    )
+
+
+def _keep(m: Measurements, want: set[str]) -> Measurements:
+    """`m` with only the groups in `want`."""
+    return m.model_copy(update={f: None for f in Measurements.model_fields if f not in want})
+
+
+@command("analyze", AnalyzeParams, AnalyzeResult)
+def analyze(ctx: CommandContext, p: AnalyzeParams) -> AnalyzeResult:
+    """Measure a sound, or a chain's output without writing a file: format, peak and true peak,
+    RMS, loudness (integrated, short-term, range), silence at the ends, noise floor, stereo
+    image, spectrum and bands, onsets and pitch. Pick some with `fields`. With a chain and
+    `compare`, also what the chain changed: try a chain this way before writing with fx_render
+    or fx_apply."""
+    from .analysis import level_warnings
+    from .fx.chain import clamp_region
+    from .fx.region import resolve_region
+
+    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
+    source, fid = _source_path(ctx, p.sound)
+    audio, probe = _decode(ctx, source)
+    sr = probe.sample_rate
+    try:
+        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
+    start, end = clamp_region(span, int(audio.shape[1]))
+    want: set[str] = set(p.fields or ALL_FIELDS)
+    measure = want | CHANGE_FIELDS if p.compare else want
+    before: Measurements | None = None
+    change: ChainChange | None = None
+    if chain is not None:
+        if p.compare:
+            before = _measure(audio[:, start:end], sr, measure)
+        region_chain = chain.model_copy(update={"region": span})
+        audio = _run_chain(ctx, region_chain, audio, sr, Path(source).name)
+    elif span is not None:
+        audio = audio[:, start:end]
+    after = _measure(audio, sr, measure)
+    if before is not None:
+        change = _change(before, after, (end - start) / sr, int(audio.shape[1]) / sr)
+    warnings: list[str] = []
+    if after.levels is not None:
+        lv = after.levels
+        warnings = level_warnings(lv.peak_dbfs, lv.true_peak_dbtp, lv.clipped_samples)
+
+    return AnalyzeResult(
+        **_keep(after, want).model_dump(),
+        source=source,
+        source_file_id=fid,
+        chain_applied=chain is not None,
+        start_s=round(start / sr, 4),
+        duration_s=round(int(audio.shape[1]) / sr, 4),
+        sample_rate=sr,
+        channels=int(audio.shape[0]),
+        format=(
+            FormatInfo(
+                container=probe.format_name,
+                codec=probe.codec_name,
+                sample_rate=probe.sample_rate,
+                channels=probe.channels,
+                bit_depth=probe.bit_depth,
+                float_samples=probe.float_samples,
+                duration_s=round(float(probe.duration_s), 4),
+            )
+            if "format" in want
+            else None
+        ),
+        before=_keep(before, want) if before is not None else None,
+        change=change,
+        warnings=warnings,
+    )

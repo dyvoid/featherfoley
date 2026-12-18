@@ -35,6 +35,7 @@ from .fx.split_spec import SplitSpec
 from .fx.variation_spec import VariationSpec
 
 if TYPE_CHECKING:
+    from .analysis import Peaks
     from .fx.chain import ChainSpec
     from .transcode import EncodeSpec
 
@@ -376,9 +377,11 @@ def _render_to(
     spec: EncodeSpec,
     region: RegionParams,
     depth_from_source: bool = False,
-) -> tuple[float, int]:
+) -> tuple[float, int, Peaks]:
     """Decode `source_path`, render `chain` over it and encode the result to `target` (see
-    `_write_audio`). With `depth_from_source`, a lossless output takes the source's bit depth."""
+    `_write_audio`). With `depth_from_source`, a lossless output takes the source's bit depth.
+    Also returns the rendered audio's peaks, measured before encoding."""
+    from .analysis import peaks
     from .export_metadata import SourceLink
     from .fx.chain import clamp_region
     from .fx.region import resolve_region
@@ -399,7 +402,9 @@ def _render_to(
     reversed_ = sum(m.enabled and m.type == "reverse" for m in chain.modules) % 2 == 1
     start = clamp_region(chain.region, audio_frames)[0]
     link = SourceLink(path=source_path, start_s=None if reversed_ else start / sr)
-    return _write_audio(ctx, out, sr, target, spec, link)
+    measured = peaks(out, sr)
+    duration, rate = _write_audio(ctx, out, sr, target, spec, link)
+    return duration, rate, measured
 
 
 def _source_path(ctx: CommandContext, ref: str) -> tuple[str, str | None]:
@@ -444,6 +449,12 @@ class RenderedFile(BaseModel):
     duration_s: float | None = None
     sample_rate: int | None = None
     error: str | None = Field(default=None, description="Why this file failed.")
+    peak_dbfs: float | None = Field(
+        default=None, description="fx_render and fx_apply: the output's sample peak."
+    )
+    true_peak_dbtp: float | None = Field(
+        default=None, description="fx_render and fx_apply: the output's true peak."
+    )
 
 
 class IndexedFile(BaseModel):
@@ -465,6 +476,9 @@ class FxRenderResult(BaseModel):
     )
     indexed: IndexFilesResult | None = Field(
         default=None, description="Set when the CLI indexed the output right away."
+    )
+    warnings: list[str] = Field(
+        default_factory=list, description="Clipping in the output, for one."
     )
 
 
@@ -499,7 +513,7 @@ def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
         raise CommandError("invalid_argument", f"Already exists, not overwritten: {target}")
     if not os.path.isdir(to_os_path(os.path.dirname(target))):
         raise CommandError("not_found", f"Folder not found: {os.path.dirname(target)}")
-    duration, rate = _render_to(ctx, chain, source, target, spec, p, p.bit_depth is None)
+    duration, rate, measured = _render_to(ctx, chain, source, target, spec, p, p.bit_depth is None)
     return FxRenderResult(
         file=RenderedFile(
             source=source,
@@ -507,9 +521,19 @@ def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
             target=target,
             duration_s=duration,
             sample_rate=rate,
+            peak_dbfs=measured.peak_dbfs,
+            true_peak_dbtp=measured.true_peak_dbtp,
         ),
         in_library=_library_root(ctx, target) is not None,
+        warnings=_peak_warnings(measured),
     )
+
+
+def _peak_warnings(measured: Peaks, name: str = "") -> list[str]:
+    from .analysis import level_warnings
+
+    found = level_warnings(measured.peak_dbfs, measured.true_peak_dbtp, measured.clipped_samples)
+    return [f"{name}: {w}" if name else w for w in found]
 
 
 # --- fx_apply -----------------------------------------------------------------------------------
@@ -613,6 +637,7 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
     taken: set[str] | None = None
 
     files: list[RenderedFile] = []
+    clip_warnings: list[str] = []
     for i, ref in enumerate(refs, start=1):
         try:
             source, fid = _source_path(ctx, ref)
@@ -621,7 +646,7 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
                 taken = {n.lower() for n in os.listdir(os_dest)}
             name = _unique_name(Path(source).stem + p.suffix + spec.extension, taken)
             target = os.path.join(dest, name)
-            duration, rate = _render_to(
+            duration, rate, measured = _render_to(
                 ctx,
                 chain,
                 source,
@@ -637,8 +662,11 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
                     target=target,
                     duration_s=duration,
                     sample_rate=rate,
+                    peak_dbfs=measured.peak_dbfs,
+                    true_peak_dbtp=measured.true_peak_dbtp,
                 )
             )
+            clip_warnings += _peak_warnings(measured, name)
             ctx.log(f"[{i}/{len(refs)}] {name}")
         except Exception as exc:  # noqa: BLE001 - one file's failure is reported, the rest go on
             reason = (
@@ -657,8 +685,20 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
         failed=failed,
         files=files,
         in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
-        warnings=[f"{failed} of {len(files)} files failed; see their error."] if failed else [],
+        warnings=([f"{failed} of {len(files)} files failed; see their error."] if failed else [])
+        + _clip_summary(clip_warnings),
     )
+
+
+#: Clipping warnings listed one by one in an `fx_apply` result; past this, one line sums them up.
+MAX_CLIP_WARNINGS = 10
+
+
+def _clip_summary(found: list[str]) -> list[str]:
+    if len(found) <= MAX_CLIP_WARNINGS:
+        return found
+    rest = len(found) - MAX_CLIP_WARNINGS
+    return [*found[:MAX_CLIP_WARNINGS], f"... and {rest} more level warnings: see each peak_dbfs."]
 
 
 # --- variations_generate ------------------------------------------------------------------------

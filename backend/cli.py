@@ -1141,7 +1141,7 @@ def cmd_fx_render(
         f = res.file
         console.print(
             f"[bold green]Wrote[/bold green] {escape(f.target or '')} "
-            f"({f.duration_s:.2f} s, {f.sample_rate} Hz)"
+            f"({f.duration_s:.2f} s, {f.sample_rate} Hz, peak {f.peak_dbfs} dBFS)"
         )
 
     _execute(
@@ -1298,6 +1298,12 @@ def cmd_analyze(
             help=f"Only these measurements; repeat for several: {', '.join(ALL_FIELDS)}.",
         ),
     ] = None,
+    compare: Annotated[
+        bool,
+        typer.Option(
+            "--compare", help="With --chain: also measure the sound before it and what it changed."
+        ),
+    ] = False,
     start: StartOpt = None,
     end: EndOpt = None,
     trim_silence: TrimSilenceOpt = False,
@@ -1355,6 +1361,15 @@ def cmd_analyze(
             pitched = f"{pt.pitch_hz} Hz ({pt.note} {pt.cents:+} cents)" if pt.pitch_hz else None
             show("pitch", pitched)
             show("pitched share", pt.pitched_share)
+        if res.change:
+            ch = res.change
+            console.print("[bold]What the chain changed[/bold]")
+            show("peak / true peak", f"{ch.peak_change_db:+} dB / {ch.true_peak_change_db:+} dB")
+            show("RMS", ch.rms_change_db, " dB")
+            show("integrated", ch.integrated_change_lu, " LU")
+            show("length", ch.duration_change_s, " s")
+            show("clipped samples", ch.clipped_samples_added)
+            show("bands", ", ".join(f"{b.name} {b.change_db:+}" for b in ch.bands))
 
     _execute(
         "analyze",
@@ -1362,6 +1377,7 @@ def cmd_analyze(
             "sound": _absolute_reference(sound),
             "chain": os.path.abspath(chain) if chain is not None else None,
             "fields": fields or None,
+            "compare": compare,
             "start": start,
             "end": end,
             "trim_silence": trim_silence,

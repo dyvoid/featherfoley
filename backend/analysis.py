@@ -171,6 +171,42 @@ def levels(audio: Audio, sr: int) -> Levels:
     )
 
 
+@dataclass(frozen=True)
+class Peaks:
+    peak_dbfs: float
+    true_peak_dbtp: float
+    clipped_samples: int
+
+
+def peaks(audio: Audio, sr: int) -> Peaks:
+    """Sample peak, true peak and clipped samples: what a render reports about its output."""
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    true_peak = max((_true_peak(ch, sr) for ch in audio), default=0.0)
+    return Peaks(
+        peak_dbfs=round(_db(peak), 2),
+        true_peak_dbtp=round(_db(true_peak), 2),
+        clipped_samples=sum(_clipped(ch) for ch in audio),
+    )
+
+
+def level_warnings(peak_dbfs: float, true_peak_dbtp: float, clipped: int) -> list[str]:
+    """What a sound's levels say is wrong with it, for `analyze` and the render commands."""
+    out: list[str] = []
+    if peak_dbfs > 0.0:
+        out.append(
+            f"Peak {peak_dbfs:+.2f} dBFS is above full scale: it clips in any file but 32-bit "
+            "float. Lower the level (Gain, Normalize or a Limiter)."
+        )
+    elif true_peak_dbtp > 0.0:
+        out.append(
+            f"True peak {true_peak_dbtp:+.2f} dBTP is above full scale: it may clip on playback "
+            "or in MP3, Ogg and Opus. Leave about 1 dB of headroom."
+        )
+    if clipped and peak_dbfs <= 0.0:
+        out.append(f"{clipped} samples are clipped: runs of samples flattened at full scale.")
+    return out
+
+
 # --- Loudness -----------------------------------------------------------------------------------
 
 

@@ -266,6 +266,7 @@ Runs `analyze` (always runs here). JSON result: `AnalyzeResult`.
 | `SOUND` (required) | A file_id, an indexed path or any audio file. |
 | `--chain` PATH | Measure this chain's output instead, without writing a file. |
 | `--field` STR (repeatable) | Only these measurements; repeat for several: format, levels, loudness, silence, stereo, spectrum, onsets, pitch. |
+| `--compare` | With --chain: also measure the sound before it and what it changed. |
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
 | `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
@@ -552,14 +553,6 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 
 `AnalyzeResult`
 
-- `source` (string)
-- `source_file_id` (string or null): Set when the sound is in the library.
-- `chain_applied` (boolean): The measurements are of the chain's output.
-- `start_s` (number): Start of the part measured, in the sound.
-- `duration_s` (number): Length of the part measured.
-- `sample_rate` (integer)
-- `channels` (integer): Channels of the audio measured.
-- `format` (FormatInfo or null)
 - `levels` (LevelsInfo or null)
 - `loudness` (LoudnessInfo or null)
 - `silence` (SilenceInfo or null)
@@ -567,6 +560,17 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `spectrum` (SpectrumInfo or null)
 - `onsets` (OnsetsInfo or null)
 - `pitch` (PitchInfo or null)
+- `source` (string)
+- `source_file_id` (string or null): Set when the sound is in the library.
+- `chain_applied` (boolean): The measurements are of the chain's output.
+- `start_s` (number): Start of the part measured, in the sound.
+- `duration_s` (number): Length of the part measured.
+- `sample_rate` (integer)
+- `channels` (integer): Channels of the audio measured.
+- `format` (FormatInfo or null): The sound's file.
+- `before` (Measurements or null): With compare: the same measurements before the chain.
+- `change` (ChainChange or null): With compare: what the chain changed.
+- `warnings` (list of string): Clipping and other problems with the audio measured.
 
 `AvailableFilters`
 
@@ -579,6 +583,11 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `min_lufs` (number)
 - `max_lufs` (number)
 - `user_tags` (list of string)
+
+`BandChange`
+
+- `name` (string)
+- `change_db` (number): How much louder (+) or quieter (-) the band got.
 
 `BandInfo`
 
@@ -609,6 +618,18 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `offset` (integer)
 - `count` (integer)
 - `sounds` (list of BrowseItem)
+
+`ChainChange`: What the chain did to the sound: its output against its input.
+
+- `duration_change_s` (number)
+- `peak_change_db` (number)
+- `true_peak_change_db` (number)
+- `rms_change_db` (number)
+- `integrated_change_lu` (number or null): Null when either side is below the loudness gate.
+- `loudness_range_change_lu` (number or null)
+- `clipped_samples_added` (integer): Clipped samples in the output, minus the input's.
+- `centroid_change_hz` (number or null): Brighter (+) or darker (-).
+- `bands` (list of BandChange)
 
 `ChunkInfo`
 
@@ -744,6 +765,7 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `file` (RenderedFile)
 - `in_library` (boolean): The output is inside a library root, so `index_files` can index it.
 - `indexed` (IndexFilesResult or null): Set when the CLI indexed the output right away.
+- `warnings` (list of string): Clipping in the output, for one.
 
 `FxTraceResult`
 
@@ -874,6 +896,16 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `short_term_max_lufs` (number or null): Loudest 3 s.
 - `loudness_range_lu` (number or null): Loudness range (EBU R 128): how much the loudness varies; null under 3 s.
 
+`Measurements`: The measurements asked for; a group left out of `fields` is null.
+
+- `levels` (LevelsInfo or null)
+- `loudness` (LoudnessInfo or null)
+- `silence` (SilenceInfo or null)
+- `stereo` (StereoInfo or null): Two-channel sounds only.
+- `spectrum` (SpectrumInfo or null)
+- `onsets` (OnsetsInfo or null)
+- `pitch` (PitchInfo or null)
+
 `OnsetsInfo`
 
 - `count` (integer): Events found (hits, steps, syllables).
@@ -930,6 +962,8 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `duration_s` (number or null)
 - `sample_rate` (integer or null)
 - `error` (string or null): Why this file failed.
+- `peak_dbfs` (number or null): fx_render and fx_apply: the output's sample peak.
+- `true_peak_dbtp` (number or null): fx_render and fx_apply: the output's true peak.
 
 `RootEntry`
 
@@ -1066,6 +1100,8 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `duration_s` (number or null)
 - `sample_rate` (integer or null)
 - `error` (string or null): Why this file failed.
+- `peak_dbfs` (number or null): fx_render and fx_apply: the output's sample peak.
+- `true_peak_dbtp` (number or null): fx_render and fx_apply: the output's true peak.
 - `take` (integer): The take's number in the batch, from 1.
 - `semitones` (number): The take's overall pitch shift.
 - `length_ratio` (number): Take length / source length.
