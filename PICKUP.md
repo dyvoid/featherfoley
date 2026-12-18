@@ -9,12 +9,7 @@ What to do next and why.
 
 ## Next task
 
-Release v1.2.0, the security hardening ([ADR
-0036](docs/adr/0036-the-working-folder-never-configures-the-app.md), [ADR
-0037](docs/adr/0037-requests-must-name-this-server.md)): fast-forward `main` to the release commit
-on `develop`, tag it and publish the release notes. Then remove the older GitHub releases and their
-tags, which ship the issues this release fixes. After that, take the [Roadmap](docs/ROADMAP.md)
-row the user picks.
+Take the first row of the [Roadmap's priority order](docs/ROADMAP.md#priority-order).
 
 ## Open work
 
