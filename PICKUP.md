@@ -19,6 +19,10 @@ After v1:
 
 ## Open questions
 
+- Long WAVs (about 140 MB and up) can fail indexing with "Decoding took longer than 120 s";
+  `featherfoley problems` lists them. Rescan on an idle machine first; if they still fail, the
+  decode timeout or a streaming decode is the fix, not skipping the files.
+
 - Variations ([ADR 0035](docs/adr/0035-variations-hit-and-tail-generator.md)): the defaults in
   `backend/fx/variation_spec.py` come from published thresholds and practice, not listening.
   Try them on impacts, footsteps and a ringing sound; Timing and Tail are the likeliest to need
