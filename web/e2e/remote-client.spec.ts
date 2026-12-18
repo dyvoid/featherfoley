@@ -3,7 +3,7 @@
 import { downloadDialog, expect, foldersModal, inspector, openStudio, row, test } from "./fixtures";
 
 const foldersButton = (page: import("@playwright/test").Page) =>
-  page.locator(".sfx-command-actions").getByRole("button", { name: /^Folders/ });
+  page.locator(".sfx-folder-pane").getByRole("button", { name: "Manage folders" });
 
 test.describe("LAN client", () => {
   test.use({ apiOptions: { isLocal: false } });

@@ -41,9 +41,8 @@ test.describe("first run: no folders", () => {
     await expect(page.getByRole("switch")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /density/ })).toHaveCount(0);
     await expect(page.locator(".sfx-transport-strip")).toHaveCount(0);
-    // Adding a folder is the one action; the toolbar (and its Folders button) waits for sounds.
+    // Adding a folder is the one action; the toolbar waits for sounds.
     await expect(page.locator(".sfx-toolbar")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^Folders/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Manage folders" })).toHaveCount(0);
     await expect(page.locator(".sfx-main-setup .sfx-empty-frame")).toBeVisible();
 
@@ -270,7 +269,7 @@ test.describe("missing folder banner", () => {
 
 test.describe("scan in progress with sounds", () => {
   test.use({ apiOptions: { indexing: true } });
-  test("progress banner doesn't repeat the top bar's Folders button", async ({
+  test("progress banner has no buttons of its own", async ({
     app,
     pageErrors,
   }) => {
@@ -278,7 +277,6 @@ test.describe("scan in progress with sounds", () => {
     const banner = app.locator(".sfx-index-banner");
     await expect(banner).toBeVisible();
     await expect(banner.getByRole("button")).toHaveCount(0);
-    await expect(app.getByRole("button", { name: /^Folders/ })).toBeVisible();
   });
 });
 

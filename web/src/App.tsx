@@ -2349,21 +2349,6 @@ export const App: React.FC = () => {
                       }
                     }}
                   />
-                  {isLocal && (
-                    <>
-                      <div className="sfx-divider-v" />
-                      <button
-                        type="button"
-                        onClick={() => setLibraryModalOpen(true)}
-                        className="ds-btn ds-btn-secondary sfx-btn-lg"
-                        title="Manage your library folders"
-                      >
-                        <FolderOpen size={14} />
-                        {roots.length > 0 ? `Folders (${roots.length})` : "Folders"}
-                      </button>
-
-                    </>
-                  )}
                 </div>
               </form>
 

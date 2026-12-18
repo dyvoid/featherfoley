@@ -17,7 +17,7 @@ import {
 
 const searchBox = (page: Page) => page.getByLabel("Search sounds");
 const foldersButton = (page: Page) =>
-  page.locator(".sfx-command-actions").getByRole("button", { name: /^Folders/ });
+  page.locator(".sfx-folder-pane").getByRole("button", { name: "Manage folders" });
 const selectTrigger = (page: Page, label: string) =>
   page.getByRole("button", { name: label, exact: true });
 const popup = (page: Page) => page.locator(".ds-select-pop");
