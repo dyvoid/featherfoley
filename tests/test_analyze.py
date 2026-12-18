@@ -305,3 +305,54 @@ def test_level_warnings_say_what_is_wrong() -> None:
     assert "True peak" in analysis.level_warnings(-0.1, 0.4, 0)[0]
     assert "clipped" in analysis.level_warnings(-0.0, 0.0, 12)[0]
     assert len(analysis.level_warnings(2.0, 2.5, 40)) == 1  # one warning for one problem
+
+
+# --- text_match ---------------------------------------------------------------------------------
+
+
+def test_text_match_scores_each_description(run: Any, library: dict[str, Any]) -> None:
+    fid = compute_file_id(library["wind"])
+    out = _ok(run("match", fid, "-d", "forest wind", "-d", "door slam", "--in-process"))
+    assert out["count"] == 1
+    sound = out["sounds"][0]
+    assert sound["source_file_id"] == fid and sound["error"] is None
+    assert [s["description"] for s in sound["scores"]] == ["forest wind", "door slam"]
+    best = max(sound["scores"], key=lambda s: s["score"])
+    assert sound["best_description"] == best["description"]
+    for s in sound["scores"]:
+        assert -1.0 <= s["score"] <= 1.0 and 0 <= s["match_level"] <= 4
+        assert s["close_match"] == (s["match_level"] >= 2)
+
+
+def test_text_match_of_the_index_and_a_fresh_embedding_agree(
+    run: Any, library: dict[str, Any]
+) -> None:
+    fid = compute_file_id(library["wind"])
+    stored = _ok(run("match", fid, "-d", "wind", "--in-process"))["sounds"][0]["scores"][0]
+    # A region (the whole sound, given as one) is embedded fresh instead of read from the index.
+    fresh = _ok(run("match", fid, "-d", "wind", "--end", "2", "--in-process"))["sounds"][0]
+    assert fresh["scores"][0]["score"] == pytest.approx(stored["score"], abs=1e-3)
+
+
+def test_text_match_scores_a_chains_output(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    src = str(library["wind"])
+    files = set(tmp_path.rglob("*"))
+    plain = _ok(run("match", src, "-d", "wind", "--in-process"))["sounds"][0]["scores"][0]
+    quiet = _ok(
+        run("match", src, "-d", "wind", "--chain", str(_chain(tmp_path, -24.0)), "--in-process")
+    )["sounds"][0]["scores"][0]
+    assert quiet["score"] != pytest.approx(plain["score"], abs=1e-4)
+    assert set(tmp_path.rglob("*")) == files | {tmp_path / "chain.json"}  # nothing written
+
+
+def test_text_match_ranks_several_sounds_and_any_file(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    other = tmp_path / "beep.wav"
+    sf.write(other, _sine(2000.0, 0.5, 0.3), SR)
+    out = _ok(run("match", str(library["wind"]), str(other), "-d", "beep", "--in-process"))
+    assert [s["source_file_id"] is None for s in out["sounds"]] == [False, True]
+    assert run("match", str(tmp_path / "nope.wav"), "-d", "x", "--in-process").exit_code == 3
+    assert run("match", str(other), "-d", "  ", "--in-process").exit_code == 2

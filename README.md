@@ -269,7 +269,7 @@ backend/            Python package `featherfoley`
   cli.py            Typer CLI: renders the commands' results, plus serve and mcp
   commands.py       Shared command layer behind the CLI (and MCP): params, results, errors
   commands_fx.py    The audio commands: fx, variations, split and loop
-  commands_analysis.py  The analysis commands: analyze
+  commands_analysis.py  The analysis commands: analyze and text_match
   analysis.py       Measurements of a sound (levels, loudness, spectrum, onsets, pitch)
   dispatch.py       Runs a command on the running server, or in this process
   server_client.py  The CLI's side of running a command on a local server

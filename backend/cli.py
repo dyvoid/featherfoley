@@ -53,7 +53,7 @@ from .commands import (
     StatusResult,
     UserDataResult,
 )
-from .commands_analysis import ALL_FIELDS, AnalyzeResult
+from .commands_analysis import ALL_FIELDS, AnalyzeResult, TextMatchResult
 from .commands_fx import (
     FxApplyResult,
     FxModulesResult,
@@ -1385,6 +1385,74 @@ def cmd_analyze(
         as_json,
         config_file,
         render,
+    )
+
+
+@app.command("match")
+@_runs("text_match")
+def cmd_match(
+    sounds: Annotated[
+        list[str],
+        typer.Argument(
+            help="Sounds (file_id or path) or audio files; '-' reads them from stdin.",
+            show_default=False,
+        ),
+    ],
+    descriptions: Annotated[
+        list[str],
+        typer.Option("--description", "-d", help="What the sound should be; repeat for several."),
+    ],
+    chain: Annotated[
+        Path | None,
+        typer.Option("--chain", help="Score this chain's output instead, without writing a file."),
+    ] = None,
+    start: StartOpt = None,
+    end: EndOpt = None,
+    trim_silence: TrimSilenceOpt = False,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Score sounds against descriptions with the search model: does it still sound like what
+    it should? Ranks candidates for a description too."""
+
+    def render(res: TextMatchResult) -> None:
+        table = Table(title="Text match")
+        table.add_column("Sound", style="bold white")
+        table.add_column("Description")
+        table.add_column("Score", justify="right")
+        table.add_column("Level", justify="right")
+        table.add_column("Best part (s)", justify="right")
+        for m in res.sounds:
+            name = escape(Path(m.source).name)
+            if m.error:
+                table.add_row(name, f"[red]{escape(m.error)}[/red]", "", "", "")
+                continue
+            for sc in m.scores:
+                table.add_row(
+                    name,
+                    escape(sc.description),
+                    f"{sc.score:.3f}",
+                    str(sc.match_level),
+                    f"{sc.best_start_s:.2f}-{sc.best_end_s:.2f}",
+                )
+                name = ""
+        console.print(table)
+
+    _execute(
+        "text_match",
+        lambda: {
+            "sounds": _sound_refs(sounds),
+            "descriptions": descriptions,
+            "chain": os.path.abspath(chain) if chain is not None else None,
+            "start": start,
+            "end": end,
+            "trim_silence": trim_silence,
+        },
+        as_json,
+        config_file,
+        render,
+        server=server,
     )
 
 

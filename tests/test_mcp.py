@@ -234,6 +234,14 @@ async def _read_only_reads_only_the_library(library: dict[str, Any], tmp_path: P
         assert found["count"] >= 1
         plan = await _call(client, "split_plan", {"sound": wind})
         assert plan["pieces"]
+        matched = await _call(client, "text_match", {"sounds": [wind], "descriptions": ["wind"]})
+        assert matched["sounds"][0]["scores"]
+        assert (
+            await _error_code(
+                client, "text_match", {"sounds": [str(outside)], "descriptions": ["x"]}
+            )
+            == "not_found"
+        )
         measured = await _call(client, "analyze", {"sound": wind, "chain": NORMALIZE})
         assert measured["chain_applied"] is True
         assert measured["levels"]["peak_dbfs"] == pytest.approx(-3.0, abs=0.05)

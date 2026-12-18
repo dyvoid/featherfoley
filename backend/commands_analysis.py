@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from .commands import CommandContext, CommandError, SoundRef, command
+from .commands import CommandContext, CommandError, NonBlank, SoundRef, command
 from .commands_fx import RegionParams, _decode, _run_chain, _source_path, load_chain
 
 AnalysisField = Literal[
@@ -327,3 +327,177 @@ def analyze(ctx: CommandContext, p: AnalyzeParams) -> AnalyzeResult:
         change=change,
         warnings=warnings,
     )
+
+
+# --- text_match ---------------------------------------------------------------------------------
+
+#: Most sounds and descriptions one `text_match` call scores.
+MAX_MATCH_SOUNDS = 50
+MAX_MATCH_DESCRIPTIONS = 20
+#: The audio-text model listens at this rate, in mono.
+MODEL_RATE = 48000
+
+
+class TextMatchParams(RegionParams):
+    sounds: list[SoundRef] = Field(
+        min_length=1,
+        max_length=MAX_MATCH_SOUNDS,
+        description=f"Sounds to score, 1 to {MAX_MATCH_SOUNDS}: file_ids, indexed paths or audio "
+        "files (a remote client: library sounds only).",
+    )
+    descriptions: list[NonBlank] = Field(
+        min_length=1,
+        max_length=MAX_MATCH_DESCRIPTIONS,
+        description="What the sound should be, in words, as in a search "
+        f'("heavy wooden door slam"); 1 to {MAX_MATCH_DESCRIPTIONS}.',
+    )
+    chain: str | dict[str, Any] | None = Field(
+        default=None,
+        description="A chain file's path, or the chain itself: score its output instead, "
+        "without writing a file (does the processed sound still match?).",
+    )
+
+
+class DescriptionScore(BaseModel):
+    description: str
+    score: float = Field(
+        description="Audio-text similarity of the best-matching part, as search's clap_score."
+    )
+    whole_score: float = Field(description="Similarity of the sound as a whole.")
+    match_level: int = Field(description="0 (very weak) to 4 (strong), graded like search results.")
+    close_match: bool = Field(description="Strong enough to count as a close match (level 2+).")
+    best_start_s: float = Field(description="Start of the best-matching part, in the sound.")
+    best_end_s: float
+
+
+class SoundMatch(BaseModel):
+    source: str
+    source_file_id: str | None
+    best_description: str | None = Field(description="The description that fits best.")
+    scores: list[DescriptionScore] = Field(description="One per description, in the order given.")
+    error: str | None = Field(default=None, description="Why this sound could not be scored.")
+
+
+class TextMatchResult(BaseModel):
+    count: int
+    sounds: list[SoundMatch] = Field(
+        description="In the order given; sort by a description's score to rank them."
+    )
+
+
+def _stored_windows(
+    ctx: CommandContext, fid: str | None
+) -> tuple[Any, list[float], list[float]] | None:
+    """The indexed analysis windows of a library sound, when the index holds this model's."""
+    import numpy as np
+
+    if fid is None:
+        return None
+    stored_model, _ = ctx.store.get_stored_model_info()
+    if stored_model != ctx.config.embedding.model_id:
+        return None
+    rows = ctx.store.get_chunks_for_file(fid, include_vec=True)
+    if not rows:
+        return None
+    vecs = np.asarray([r["vec"] for r in rows], dtype=np.float32)
+    return vecs, [float(r["start_s"]) for r in rows], [float(r["end_s"]) for r in rows]
+
+
+def _embedded_windows(
+    ctx: CommandContext, model: Any, p: TextMatchParams, chain: Any, source: str
+) -> tuple[Any, list[float], list[float], float]:
+    """The sound (or the chain's output, or a part) embedded as the index would: mono at the
+    model's rate, cut into its windows. Window times are in the sound, from `start_s`."""
+    from scipy import signal
+
+    from .fx.chain import clamp_region
+    from .fx.region import resolve_region
+
+    audio, probe = _decode(ctx, source)
+    sr = probe.sample_rate
+    try:
+        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
+    start, end = clamp_region(span, int(audio.shape[1]))
+    if chain is not None:
+        region_chain = chain.model_copy(update={"region": span})
+        audio = _run_chain(ctx, region_chain, audio, sr, Path(source).name)
+    else:
+        audio = audio[:, start:end]
+    mono = audio.mean(axis=0)
+    if sr != MODEL_RATE:
+        mono = signal.resample_poly(mono, MODEL_RATE, sr)
+    emb = model.embed_audio(mono.astype("float32"), sample_rate=MODEL_RATE)
+    offset = start / sr
+    return emb.chunk_vecs, list(emb.start_times), list(emb.end_times), offset
+
+
+@command("text_match", TextMatchParams, TextMatchResult, server=True, uses_model=True)
+def text_match(ctx: CommandContext, p: TextMatchParams) -> TextMatchResult:
+    """Score sounds against descriptions with the audio-text model search uses: does a sound,
+    a part of it or a chain's output still sound like "a heavy door slam"? Also ranks
+    candidates for one description. Nothing is written."""
+    import numpy as np
+
+    from .embed_common import compute_mean_file_vec, l2_normalize
+    from .search import CLOSE_MATCH_LEVEL, match_level
+
+    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
+    # Every sound is resolved first, so an unknown one fails before the model loads.
+    sources = [_source_path(ctx, ref) for ref in p.sounds]
+    whole_sound = chain is None and p.start is None and p.end is None and not p.trim_silence
+    steps = ctx.config.search.text_match_steps
+    out: list[SoundMatch] = []
+    with ctx.engine.model.lazy(ctx.store) as model:
+        texts = l2_normalize(model.embed_texts(list(p.descriptions)))
+        for source, fid in sources:
+            try:
+                stored = _stored_windows(ctx, fid) if whole_sound else None
+                if stored is not None:
+                    vecs, starts, ends = stored
+                    offset = 0.0
+                else:
+                    vecs, starts, ends, offset = _embedded_windows(ctx, model, p, chain, source)
+            except CommandError as exc:
+                out.append(
+                    SoundMatch(
+                        source=source,
+                        source_file_id=fid,
+                        best_description=None,
+                        scores=[],
+                        error=exc.message,
+                    )
+                )
+                continue
+            vecs = l2_normalize(np.asarray(vecs, dtype=np.float32))
+            sims = vecs @ texts.T  # windows x descriptions
+            whole = compute_mean_file_vec(vecs) @ texts.T
+            scores: list[DescriptionScore] = []
+            for j, text in enumerate(p.descriptions):
+                best = int(np.argmax(sims[:, j]))
+                score = float(sims[best, j])
+                level = match_level(score, steps)
+                scores.append(
+                    DescriptionScore(
+                        description=text,
+                        score=round(score, 4),
+                        whole_score=round(float(whole[j]), 4),
+                        match_level=level,
+                        close_match=level >= CLOSE_MATCH_LEVEL,
+                        best_start_s=round(offset + starts[best], 3),
+                        best_end_s=round(offset + ends[best], 3),
+                    )
+                )
+            top = max(scores, key=lambda s: s.score)
+            out.append(
+                SoundMatch(
+                    source=source,
+                    source_file_id=fid,
+                    best_description=top.description,
+                    scores=scores,
+                )
+            )
+    if all(s.error is not None for s in out):
+        raise CommandError("failed", f"No sound could be scored: {out[0].error}")
+    return TextMatchResult(count=len(out), sounds=out)

@@ -271,6 +271,23 @@ Runs `analyze` (always runs here). JSON result: `AnalyzeResult`.
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
 | `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
 
+### `match`
+
+`featherfoley match SOUNDS... [OPTIONS]`
+
+Score sounds against descriptions with the search model: does it still sound like what it should? Ranks candidates for a description too.
+
+Runs `text_match` (a running server answers when there is one, else it runs here). JSON result: `TextMatchResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUNDS` (required) | Sounds (file_id or path) or audio files; '-' reads them from stdin. |
+| `--description` / `-d` STR (required) (repeatable) | What the sound should be; repeat for several. |
+| `--chain` PATH | Score this chain's output instead, without writing a file. |
+| `--start` FLOAT | Render from this time (seconds). Default: the start. |
+| `--end` FLOAT | Render up to this time (seconds). Default: the end. |
+| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+
 ### `roots list`
 
 `featherfoley roots list [OPTIONS]`
@@ -655,6 +672,16 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `favorite` (boolean)
 - `user_tags` (list of string)
 
+`DescriptionScore`
+
+- `description` (string)
+- `score` (number): Audio-text similarity of the best-matching part, as search's clap_score.
+- `whole_score` (number): Similarity of the sound as a whole.
+- `match_level` (integer): 0 (very weak) to 4 (strong), graded like search results.
+- `close_match` (boolean): Strong enough to count as a close match (level 2+).
+- `best_start_s` (number): Start of the best-matching part, in the sound.
+- `best_end_s` (number)
+
 `EvalQueryResult`
 
 - `query_id` (string)
@@ -1021,6 +1048,14 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `note` (string)
 - `chunks` (list of ChunkInfo): The embedded analysis windows.
 
+`SoundMatch`
+
+- `source` (string)
+- `source_file_id` (string or null)
+- `best_description` (string or null): The description that fits best.
+- `scores` (list of DescriptionScore): One per description, in the order given.
+- `error` (string or null): Why this sound could not be scored.
+
 `SpectrumInfo`
 
 - `centroid_hz` (number or null): Brightness: the spectrum's centre of mass.
@@ -1078,6 +1113,11 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `balance_db` (number): Left level minus right level.
 - `mono_level_change_db` (number): Level change when folded to mono: 0 for identical channels, about -3 for unrelated ones, far below for out-of-phase content.
 - `identical_channels` (boolean): Both channels hold the same samples.
+
+`TextMatchResult`
+
+- `count` (integer)
+- `sounds` (list of SoundMatch): In the order given; sort by a description's score to rank them.
 
 `UserDataEntry`
 
