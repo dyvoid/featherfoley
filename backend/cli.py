@@ -47,6 +47,7 @@ from .commands import (
     RootEntry,
     RootsResult,
     SearchResult,
+    SelectResult,
     SimilarResult,
     SoundDetail,
     StatsResult,
@@ -899,6 +900,61 @@ def cmd_duplicates(
             "max_duration": max_dur,
             "folders": folder_filter or None,
             "offset": offset,
+            "limit": limit,
+        },
+        as_json,
+        config_file,
+        render,
+        server=server,
+    )
+
+
+@app.command("select")
+@_runs("select")
+def cmd_select(
+    query: Annotated[
+        str | None, typer.Option("--query", "-q", help="A search: take its top results.")
+    ] = None,
+    favorites: Favorites = False,
+    user_tag: UserTag = None,
+    root_filter: RootFilter = None,
+    format_filter: FormatFilter = None,
+    min_dur: MinDur = None,
+    max_dur: MaxDur = None,
+    min_loop: MinLoop = None,
+    folder_filter: FolderFilter = None,
+    limit: Annotated[
+        int,
+        typer.Option(
+            "--limit",
+            "-n",
+            help="At most this many; filters alone that match more fail instead.",
+        ),
+    ] = 100,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Pick sounds by a search or filters and print their file_ids, one per line, to pipe into
+    tag, export or fx apply ('-' reads them): the dry run of a batch change."""
+
+    def render(res: SelectResult) -> None:
+        err_console.print(f"{res.count} sound(s) picked ({res.total} matched).")
+        for s in res.sounds:
+            console.print(s.file_id, highlight=False)
+
+    _execute(
+        "select",
+        {
+            "query": query,
+            "favorites_only": favorites,
+            "user_tag": user_tag,
+            "root": root_filter,
+            "format": format_filter,
+            "min_duration": min_dur,
+            "max_duration": max_dur,
+            "min_loop_score": min_loop,
+            "folders": folder_filter or None,
             "limit": limit,
         },
         as_json,

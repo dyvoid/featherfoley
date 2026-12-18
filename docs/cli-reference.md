@@ -228,6 +228,27 @@ Runs `duplicates` (a running server answers when there is one, else it runs here
 | `--offset` INT | Skip this many (paging). Default: `0`. |
 | `--limit` / `-n` INT | At most this many groups. Default: `50`. |
 
+### `select`
+
+`featherfoley select [OPTIONS]`
+
+Pick sounds by a search or filters and print their file_ids, one per line, to pipe into tag, export or fx apply ('-' reads them): the dry run of a batch change.
+
+Runs `select` (a running server answers when there is one, else it runs here). JSON result: `SelectResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `--query` / `-q` STR | A search: take its top results. |
+| `--favorites` | Only favorites. |
+| `--user-tag` STR | Only sounds with this user tag. |
+| `--root` STR | Only files under this library root. |
+| `--format` STR | Only this format (wav, flac, ...). |
+| `--min-dur` FLOAT | Minimum seconds. |
+| `--max-dur` FLOAT | Maximum seconds. |
+| `--min-loop` FLOAT | Minimum loop score (0 to 1). |
+| `--folder` STR (repeatable) | Only files under this folder; given more than once, under any of them. |
+| `--limit` / `-n` INT | At most this many; filters alone that match more fail instead. Default: `100`. |
+
 ### `problems`
 
 `featherfoley problems [OPTIONS]`
@@ -1128,6 +1149,19 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `mode` ("hybrid" \| "audio_only" \| "keyword_only")
 - `sort` ("relevance" \| "name_asc" \| "name_desc" \| "duration_asc" \| "duration_desc" \| "lufs_desc" \| "lufs_asc")
 - `searches` (list of QueryResults): One entry per query, in the order given.
+
+`SelectResult`
+
+- `total` (integer): Sounds that match before the limit (a search: all hits).
+- `count` (integer): Sounds the selection picks.
+- `sounds` (list of SelectedSound)
+
+`SelectedSound`
+
+- `file_id` (string)
+- `path` (string)
+- `filename` (string)
+- `duration_s` (number)
 
 `SilenceInfo`
 

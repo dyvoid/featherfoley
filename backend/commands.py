@@ -1043,6 +1043,117 @@ def _resolve_sounds(ctx: CommandContext, refs: list[str]) -> list[dict[str, Any]
     return rows
 
 
+# --- selections: a search or filters in place of a list of sounds -------------------------------
+
+
+class Selection(FilterParams):
+    """Sounds picked by a search or by filters, for a command that takes many sounds, so a
+    caller need not list every id. Run the `select` command with the same selection first to
+    see what it picks."""
+
+    query: str | None = Field(
+        None,
+        description="A search: its top results, up to limit. Leave out to take every sound the "
+        "filters match (at least one filter then).",
+    )
+    limit: int = Field(
+        100,
+        ge=1,
+        le=MAX_SOUNDS,
+        description=f"At most this many sounds, 1 to {MAX_SOUNDS}. A search takes its top ones; "
+        "filters alone that match more fail instead, so nothing is cut at random.",
+    )
+
+    @field_validator("query")
+    @classmethod
+    def _query_not_blank(cls, v: str | None) -> str | None:
+        return v.strip() or None if v is not None else None
+
+    @model_validator(mode="after")
+    def _picks_something(self) -> Selection:
+        filters = self.model_dump(exclude={"query", "limit"}, exclude_defaults=True)
+        if self.query is None and not filters:
+            raise ValueError("give a query or at least one filter")
+        return self
+
+
+def select_sounds(ctx: CommandContext, sel: Selection) -> tuple[list[str], int]:
+    """The file_ids a selection picks, in order, and how many matched before the limit."""
+    if sel.query is not None:
+        page = SearchPageParams.model_validate(
+            {**sel.model_dump(exclude={"query", "limit"}), "k": sel.limit}
+        )
+        hits, total = search_page(ctx, sel.query, page)
+        ids = [h.file_id for h in hits]
+    else:
+        ids, total = ctx.store.browse_file_ids(
+            filters=sel.to_filters(), sort="name_asc", offset=0, limit=sel.limit
+        )
+        if total > sel.limit:
+            raise CommandError(
+                "invalid_argument",
+                f"The filters match {total} sounds, more than the limit of {sel.limit}: narrow "
+                "them, or raise limit.",
+            )
+    if not ids:
+        raise CommandError("not_found", "The selection picks no sounds.")
+    return ids, total
+
+
+class SelectableSoundsParams(SoundsParams):
+    sounds: list[str] = Field(  # type: ignore[assignment]
+        default_factory=list,
+        max_length=MAX_SOUNDS,
+        description=f"Sounds by file_id or indexed file path, up to {MAX_SOUNDS}; or leave out "
+        "and give select.",
+    )
+    select: Selection | None = Field(
+        None, description="Instead of sounds: a search or filters that pick them."
+    )
+
+    @model_validator(mode="after")
+    def _sounds_or_select(self) -> SelectableSoundsParams:
+        if bool(self.sounds) == (self.select is not None):
+            raise ValueError("give sounds or select, not both")
+        return self
+
+    def refs(self, ctx: CommandContext) -> list[str]:
+        """The sounds given, or those the selection picks."""
+        return self.sounds if self.select is None else select_sounds(ctx, self.select)[0]
+
+
+class SelectedSound(BaseModel):
+    file_id: str
+    path: str
+    filename: str
+    duration_s: float
+
+
+class SelectResult(BaseModel):
+    total: int = Field(description="Sounds that match before the limit (a search: all hits).")
+    count: int = Field(description="Sounds the selection picks.")
+    sounds: list[SelectedSound]
+
+
+@command("select", Selection, SelectResult, server=True, uses_model=True)
+def select(ctx: CommandContext, p: Selection) -> SelectResult:
+    """See which sounds a selection (a search or filters) picks, without doing anything with
+    them: the dry run before passing the same selection to tag, export or fx_apply."""
+    ids, total = select_sounds(ctx, p)
+    rows = ctx.store.get_files_by_ids(ids)
+    sounds = [
+        SelectedSound(
+            file_id=fid,
+            path=str(rows[fid]["path"]),
+            filename=Path(str(rows[fid]["path"])).name,
+            duration_s=round(float(rows[fid].get("duration_s") or 0.0), 3),
+        )
+        for fid in ids
+        if fid in rows
+    ]
+    return SelectResult(total=total, count=len(sounds), sounds=sounds)
+
+
 class UserDataEntry(BaseModel):
     file_id: str
     path: str
@@ -1105,7 +1216,7 @@ def _clean_tags(tags: list[str]) -> list[str]:
     return out
 
 
-class TagParams(SoundsParams):
+class TagParams(SelectableSoundsParams):
     add: list[str] = Field(
         default_factory=list,
         description="User tags to add. A tag the sound has in any letter case is not added twice.",
@@ -1145,7 +1256,7 @@ def tag(ctx: CommandContext, p: TagParams) -> UserDataResult:
                 have.add(t.lower())
         return replace(u, user_tags=tags)
 
-    return _update_user_data(ctx, p.sounds, change)
+    return _update_user_data(ctx, p.refs(ctx), change)
 
 
 # --- note ---------------------------------------------------------------------------------------
@@ -1482,7 +1593,7 @@ def rescan(ctx: CommandContext, p: RescanParams) -> StatusResult:
 # --- export -------------------------------------------------------------------------------------
 
 
-class ExportParams(SoundsParams):
+class ExportParams(SelectableSoundsParams):
     destination: str = Field(
         min_length=1,
         description="A folder to copy the files into (created if needed), or with zip, the "
@@ -1524,7 +1635,7 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
 
     from .scan import indexed_os_path, to_os_path
 
-    rows = _resolve_sounds(ctx, p.sounds)
+    rows = _resolve_sounds(ctx, p.refs(ctx))
     sources = [(str(r["file_id"]), os.path.normpath(str(r["path"]))) for r in rows]
     # Only the file that was indexed: never a link swapped in after the scan.
     gone = [os.path.normpath(str(r["path"])) for r in rows if indexed_os_path(r) is None]

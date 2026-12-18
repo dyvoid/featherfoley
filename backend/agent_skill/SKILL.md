@@ -99,6 +99,13 @@ with the browse filters (`--root`, `--folder`, `--format`, ...); `--max-length-d
 trimmed copies, a lower `--threshold` finds looser matches. It changes nothing: show the groups
 to the user before tagging or exporting any of them.
 
+To change many sounds at once, pick them with `featherfoley select` (`-q "query"` for a
+search's top results, or the browse filters, `-n` for the most it may pick; filters that match
+more than that fail rather than cut) and pipe its ids on: `featherfoley select -q "rain" -n 20
+--no-json | featherfoley tag - --add rain`. Run `select` alone first: it is the dry run, and it
+changes nothing. Over MCP, `tag`, `export` and `fx_apply` take the same selection as `select`
+in place of `sounds`.
+
 `featherfoley problems` lists files the library could not index, with the reason (`error`), and
 indexed files gone from disk (`missing`), with whether each is on disk now. `--kind error` or
 `--kind missing` picks one; `stats` gives only the counts. Every rescan tries them again.

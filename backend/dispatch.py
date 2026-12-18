@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from .commands import COMMANDS, Command, CommandContext, CommandError, run_command
+from .commands import COMMANDS, Command, CommandContext, CommandError, SelectResult, run_command
 from .commands_fx import IndexFilesResult
 from .config import Config
 from .server_client import ServerUnavailable, call_server, probe_server, server_url
@@ -37,6 +37,7 @@ def run(
     the result and where it ran (`server` or `in-process`). `server`: None tries the server
     first, True requires it, False never uses it. Library writes follow `run_write`."""
     cmd = COMMANDS[name]
+    params = _resolve_selection(name, params, ctx, server)
     if cmd.writes:
         return run_write(cmd, params, ctx, server)
     if cmd.server and server is not False:
@@ -66,6 +67,21 @@ def run(
     elif server:
         raise CommandError("usage", f"'{name}' always runs in-process.")
     return run_command(name, ctx, params), "in-process"
+
+
+def _resolve_selection(
+    name: str, params: dict[str, Any], ctx: CommandContext, server: bool | None
+) -> dict[str, Any]:
+    """A command given `select` in place of sounds gets the sounds it picks, from the `select`
+    command: on the server when one runs, so a search uses its model and an in-process command
+    such as fx_apply does not load a second one. The command resolves it itself otherwise."""
+    selection = params.get("select")
+    if name == "select" or not selection or params.get("sounds"):
+        return params
+    picked, _ = run("select", dict(selection), ctx, server, quiet=True)
+    assert isinstance(picked, SelectResult)
+    ctx.log(f"The selection picks {picked.count} sound(s).")
+    return {**params, "select": None, "sounds": [s.file_id for s in picked.sounds]}
 
 
 def library_server(config: Config) -> str | None:

@@ -27,8 +27,10 @@ from .commands import (
     MAX_SOUNDS,
     CommandContext,
     CommandError,
+    Selection,
     SoundRef,
     command,
+    select_sounds,
 )
 from .fx.loop_spec import LoopSpec
 from .fx.split_spec import SplitSpec
@@ -542,9 +544,13 @@ def _peak_warnings(measured: Peaks, name: str = "") -> list[str]:
 class FxApplyParams(OutputParams):
     chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
     sounds: list[str] = Field(
-        min_length=1,
+        default_factory=list,
         max_length=MAX_SOUNDS,
-        description="file_ids, indexed paths, audio files or folders (their audio files).",
+        description="file_ids, indexed paths, audio files or folders (their audio files); or "
+        "leave out and give select.",
+    )
+    select: Selection | None = Field(
+        None, description="Instead of sounds: a search or filters that pick library sounds."
     )
     destination: str = Field(
         min_length=1, description="The folder to write into (created if needed)."
@@ -571,6 +577,8 @@ class FxApplyParams(OutputParams):
     def _no_blank_sounds(self) -> FxApplyParams:
         if any(not s.strip() for s in self.sounds):
             raise ValueError("sounds must not be empty")
+        if bool(self.sounds) == (self.select is not None):
+            raise ValueError("give sounds or select, not both")
         return self
 
 
@@ -633,7 +641,8 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
     os_dest = to_os_path(dest)
     if os.path.exists(os_dest) and not os.path.isdir(os_dest):
         raise CommandError("invalid_argument", f"Not a folder: {dest}")
-    refs = _expand(ctx, p.sounds, p.recursive)
+    picked = p.sounds if p.select is None else select_sounds(ctx, p.select)[0]
+    refs = _expand(ctx, picked, p.recursive)
     taken: set[str] | None = None
 
     files: list[RenderedFile] = []
