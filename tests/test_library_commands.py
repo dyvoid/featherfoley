@@ -1,4 +1,4 @@
-"""Library hygiene commands: `duplicates`."""
+"""Library hygiene commands: `duplicates` and `problems`."""
 
 # ruff: noqa: F811  (test arguments named after the imported fixtures)
 
@@ -74,3 +74,31 @@ def test_duplicates_finds_copies_and_conversions(
     assert compute_file_id(library["wind"]) in {s["file_id"] for s in group["sounds"]}
     assert _ok(run("duplicates", "--offset", "1"))["groups"] == []
     assert run("duplicates", "--threshold", "0.2").exit_code == 2
+
+
+def test_problems_lists_failed_and_missing_files(run: Any, library: dict[str, Any]) -> None:
+    root = library["root"]
+    clean = _ok(run("problems"))
+    assert (clean["errors"], clean["missing"], clean["files"]) == (0, 0, [])
+    broken = root / "broken.wav"
+    broken.write_bytes(b"RIFF this is not audio" * 10)
+    (root / "Ambience" / "rain_roof.wav").unlink()
+    cfg = library["cfg"]
+    run_indexer(config=cfg, store=SfxStore(cfg.db_dir), embedder=FakeEmbedder())
+
+    out = _ok(run("problems"))
+    assert (out["errors"], out["missing"], out["total"]) == (1, 1, 2)
+    by_name = {f["path"].rsplit("/", 1)[-1]: f for f in out["files"]}
+    assert by_name["broken.wav"]["status"] == "error" and by_name["broken.wav"]["error"]
+    assert by_name["broken.wav"]["on_disk"] is True
+    assert by_name["rain_roof.wav"]["status"] == "missing"
+    assert by_name["rain_roof.wav"]["on_disk"] is False
+
+    only_missing = _ok(run("problems", "--kind", "missing"))
+    assert only_missing["total"] == 1 and only_missing["errors"] == 1
+    assert [f["status"] for f in only_missing["files"]] == ["missing"]
+    paged = _ok(run("problems", "--offset", "1", "--limit", "1"))
+    assert paged["count"] == 1 and paged["files"][0]["path"] == out["files"][1]["path"]
+    elsewhere = _ok(run("problems", "--root", str(root / "Nowhere")))
+    assert elsewhere["total"] == 0
+    assert run("problems", "--kind", "broken").exit_code == 2

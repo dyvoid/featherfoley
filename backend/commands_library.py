@@ -1,15 +1,16 @@
 """Library hygiene commands: what in the library needs attention.
 
 `duplicates` groups sounds that sound the same, from the stored whole-file vectors, so an agent
-or a user can clean up copies and conversions. It reads only the index: no audio is decoded and
-nothing changes, so remote (read-only) clients may run it.
+or a user can clean up copies and conversions. `problems` lists files that failed indexing or
+went missing, with the reason. Both read only the index: no audio is decoded and nothing
+changes, so remote (read-only) clients may run them.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -175,4 +176,90 @@ def duplicates(ctx: CommandContext, p: DuplicatesParams) -> DuplicatesResult:
         offset=p.offset,
         count=len(groups),
         groups=groups,
+    )
+
+
+# --- problems -----------------------------------------------------------------------------------
+
+MAX_PROBLEMS = 1000
+
+
+class ProblemsParams(BaseModel):
+    kind: Literal["all", "error", "missing"] = Field(
+        default="all",
+        description="error: indexing failed (unreadable, unsupported, too large); missing: the "
+        "file is gone from disk; all: both.",
+    )
+    root: str | None = Field(None, description="Only files under this library root.")
+    offset: int = Field(0, ge=0, description="Skip this many files (paging).")
+    limit: int = Field(
+        100, ge=1, le=MAX_PROBLEMS, description=f"At most this many files, 1 to {MAX_PROBLEMS}."
+    )
+
+
+class ProblemFile(BaseModel):
+    file_id: str
+    path: str = Field(description="The path as indexed (forward slashes).")
+    native_path: str = Field(description="The same path in this system's form, for a shell.")
+    status: Literal["error", "missing"]
+    error: str | None = Field(
+        description="Why indexing failed (for an error), as the decoder or indexer reported it."
+    )
+    on_disk: bool = Field(
+        description="Whether the file is on disk now. Every rescan tries error and missing "
+        "files again: one that is back or fixed becomes a normal sound."
+    )
+    format: str
+    size_bytes: int
+    indexed_at: str | None = Field(description="When the index last looked at the file (UTC).")
+
+
+class ProblemsResult(BaseModel):
+    errors: int = Field(description="Files whose indexing failed (in the root, if one is given).")
+    missing: int = Field(description="Indexed files gone from disk (in the root, if given).")
+    total: int = Field(description="Files of the kind asked for, before paging.")
+    offset: int
+    count: int
+    files: list[ProblemFile] = Field(description="Sorted by path.")
+
+
+@command("problems", ProblemsParams, ProblemsResult, server=True)
+def problems(ctx: CommandContext, p: ProblemsParams) -> ProblemsResult:
+    """List files the library could not index, with the reason, and indexed files that went
+    missing from disk. Every rescan tries them again; files on an offline drive are not
+    reported missing. Nothing is changed."""
+    import os
+
+    from .scan import to_os_path
+
+    rows = ctx.store.problem_files(["error", "missing"], p.root)
+    errors = sum(1 for r in rows if r.get("status") == "error")
+    missing = len(rows) - errors
+    if p.kind != "all":
+        rows = [r for r in rows if r.get("status") == p.kind]
+    files: list[ProblemFile] = []
+    for row in rows[p.offset : p.offset + p.limit]:
+        raw = str(row["path"])
+        native = os.path.normpath(raw)
+        when = row.get("indexed_at")
+        files.append(
+            ProblemFile(
+                file_id=str(row["file_id"]),
+                path=raw,
+                native_path=native,
+                status="error" if row.get("status") == "error" else "missing",
+                error=str(row["error"]) if row.get("error") else None,
+                on_disk=os.path.isfile(to_os_path(native)),
+                format=str(row.get("format") or ""),
+                size_bytes=int(row.get("size_bytes") or 0),
+                indexed_at=when.isoformat() if hasattr(when, "isoformat") else None,
+            )
+        )
+    return ProblemsResult(
+        errors=errors,
+        missing=missing,
+        total=len(rows),
+        offset=p.offset,
+        count=len(files),
+        files=files,
     )

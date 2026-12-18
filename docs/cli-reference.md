@@ -228,6 +228,21 @@ Runs `duplicates` (a running server answers when there is one, else it runs here
 | `--offset` INT | Skip this many (paging). Default: `0`. |
 | `--limit` / `-n` INT | At most this many groups. Default: `50`. |
 
+### `problems`
+
+`featherfoley problems [OPTIONS]`
+
+List files the library could not index, with the reason, and files gone from disk.
+
+Runs `problems` (a running server answers when there is one, else it runs here). JSON result: `ProblemsResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `--kind` STR | error (indexing failed), missing (gone from disk) or all. Default: `all`. |
+| `--root` STR | Only files under this library root. |
+| `--offset` INT | Skip this many (paging). Default: `0`. |
+| `--limit` / `-n` INT | At most this many files. Default: `100`. |
+
 ### `paths`
 
 `featherfoley paths SOUNDS... [OPTIONS]`
@@ -1054,6 +1069,27 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `pitch_hz` (number or null): The dominant pitch (median of the pitched frames); null when under 20% of the frames are pitched (noise, impacts).
 - `note` (string or null): The nearest note, A4 = 440 Hz.
 - `cents` (number or null): How far the pitch is from that note.
+
+`ProblemFile`
+
+- `file_id` (string)
+- `path` (string): The path as indexed (forward slashes).
+- `native_path` (string): The same path in this system's form, for a shell.
+- `status` ("error" \| "missing")
+- `error` (string or null): Why indexing failed (for an error), as the decoder or indexer reported it.
+- `on_disk` (boolean): Whether the file is on disk now. Every rescan tries error and missing files again: one that is back or fixed becomes a normal sound.
+- `format` (string)
+- `size_bytes` (integer)
+- `indexed_at` (string or null): When the index last looked at the file (UTC).
+
+`ProblemsResult`
+
+- `errors` (integer): Files whose indexing failed (in the root, if one is given).
+- `missing` (integer): Indexed files gone from disk (in the root, if given).
+- `total` (integer): Files of the kind asked for, before paging.
+- `offset` (integer)
+- `count` (integer)
+- `files` (list of ProblemFile): Sorted by path.
 
 `QueryResults`
 

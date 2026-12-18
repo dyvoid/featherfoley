@@ -76,6 +76,7 @@ from .commands_library import (
     DUPLICATE_MAX_LENGTH_DIFF_S,
     DUPLICATE_THRESHOLD,
     DuplicatesResult,
+    ProblemsResult,
 )
 from .config import Config, ConfigNotFoundError, load_config
 from .dispatch import run as _run
@@ -900,6 +901,52 @@ def cmd_duplicates(
             "offset": offset,
             "limit": limit,
         },
+        as_json,
+        config_file,
+        render,
+        server=server,
+    )
+
+
+@app.command("problems")
+@_runs("problems")
+def cmd_problems(
+    kind: Annotated[
+        str,
+        typer.Option("--kind", help="error (indexing failed), missing (gone from disk) or all."),
+    ] = "all",
+    root_filter: RootFilter = None,
+    offset: Offset = 0,
+    limit: Annotated[int, typer.Option("--limit", "-n", help="At most this many files.")] = 100,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """List files the library could not index, with the reason, and files gone from disk."""
+
+    def render(res: ProblemsResult) -> None:
+        console.print(f"{res.errors} failed to index, {res.missing} missing from disk.")
+        if not res.files:
+            return
+        table = Table(title=f"{res.offset + 1}-{res.offset + res.count} of {res.total}")
+        table.add_column("Status")
+        table.add_column("File", style="bold white")
+        table.add_column("Reason")
+        table.add_column("On disk")
+        table.add_column("Path", style="dim")
+        for f in res.files:
+            table.add_row(
+                "[red]error[/red]" if f.status == "error" else "[yellow]missing[/yellow]",
+                escape(Path(f.native_path).name),
+                escape(f.error or ""),
+                "yes" if f.on_disk else "no",
+                escape(f.native_path),
+            )
+        console.print(table)
+
+    _execute(
+        "problems",
+        {"kind": kind, "root": root_filter, "offset": offset, "limit": limit},
         as_json,
         config_file,
         render,

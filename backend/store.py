@@ -982,6 +982,31 @@ class SfxStore:
             vecs, durations = vecs[keep], durations[keep]
         return ids, vecs, durations
 
+    def problem_files(
+        self, statuses: Sequence[str], root: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Files the index holds that are not usable: `error` (indexing failed) and `missing`
+        (gone from disk), with their error text, sorted by path. `root` keeps one library root."""
+        if not statuses or "files" not in self.table_names():
+            return []
+        tbl = self.db.open_table("files")
+        total = tbl.count_rows()
+        if total == 0:
+            return []
+        wanted = ", ".join(f"'{_sql_escape(s)}'" for s in statuses)
+        where = f"status IN ({wanted})"
+        if root:
+            clean = _sql_escape(normalize_path(root).rstrip("/"))
+            like = _sql_like_escape(clean)
+            where += (
+                f" AND (LOWER(root) = LOWER('{clean}') "
+                f"OR LOWER(path) LIKE LOWER('{like}/%') ESCAPE '\\')"
+            )
+        cols = ["file_id", "path", "root", "size_bytes", "format", "status", "error", "indexed_at"]
+        rows = tbl.search().where(where).select(cols).limit(total + 100).to_list()
+        rows.sort(key=lambda r: str(r["path"]).lower())
+        return rows
+
     def search_files_bm25(
         self,
         query_text: str,

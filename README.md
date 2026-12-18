@@ -270,7 +270,7 @@ backend/            Python package `featherfoley`
   commands.py       Shared command layer behind the CLI (and MCP): params, results, errors
   commands_fx.py    The audio commands: fx, variations, split and loop
   commands_analysis.py  The analysis commands: analyze, text_match and picture
-  commands_library.py   Library hygiene commands: duplicates
+  commands_library.py   Library hygiene commands: duplicates and problems
   analysis.py       Measurements of a sound (levels, loudness, spectrum, onsets, pitch)
   picture.py        A sound drawn as a PNG for agents (waveform over spectrogram)
   dispatch.py       Runs a command on the running server, or in this process
