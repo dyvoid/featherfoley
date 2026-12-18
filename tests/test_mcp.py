@@ -68,6 +68,7 @@ async def test_tools_are_the_commands(library: dict[str, Any]) -> None:
 async def test_read_only_serves_only_tools_that_change_nothing() -> None:
     names = set(tool_names(read_only=True))
     assert {"search", "similar", "detail", "browse", "status", "fx_modules", "analyze"} <= names
+    assert {"picture", "text_match", "duplicates"} <= names
     assert not names & {"favorite", "tag", "note", "roots_add", "rescan", "fx_apply", "export"}
 
 

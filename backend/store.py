@@ -943,6 +943,45 @@ class SfxStore:
             rows = [r for r in rows if str(r["file_id"]) in allowed_user_ids][:limit]
         return rows
 
+    def file_vectors(
+        self, filters: SearchFilters | None = None
+    ) -> tuple[list[str], npt.NDArray[np.float32], npt.NDArray[np.float64]]:
+        """Every indexed (`ok`) file matching `filters`: its file_id, its whole-file vector
+        (rows, as stored) and its duration, in one read. For comparing the library with itself."""
+        empty: tuple[list[str], npt.NDArray[np.float32], npt.NDArray[np.float64]] = (
+            [],
+            np.zeros((0, 0), dtype=np.float32),
+            np.zeros(0),
+        )
+        if "files" not in self.table_names():
+            return empty
+        tbl = self.db.open_table("files")
+        total = tbl.count_rows()
+        if total == 0:
+            return empty
+        where_sql, allowed_user_ids = self.build_files_where_clause(filters)
+        if allowed_user_ids is not None and len(allowed_user_ids) == 0:
+            return empty
+        table = (
+            tbl.search()
+            .where(where_sql)
+            .select(["file_id", "file_vec", "duration_s"])
+            .limit(total + 100)
+            .to_arrow()
+        )
+        ids = [str(x) for x in table.column("file_id").to_pylist()]
+        if not ids:
+            return empty
+        vec_col = table.column("file_vec").combine_chunks()
+        vecs = np.asarray(vec_col.flatten().to_numpy(zero_copy_only=False), dtype=np.float32)
+        vecs = vecs.reshape(len(ids), -1)
+        durations = np.asarray(table.column("duration_s").to_pylist(), dtype=np.float64)
+        if allowed_user_ids is not None:
+            keep = np.array([fid in allowed_user_ids for fid in ids], dtype=bool)
+            ids = [fid for fid, k in zip(ids, keep, strict=True) if k]
+            vecs, durations = vecs[keep], durations[keep]
+        return ids, vecs, durations
+
     def search_files_bm25(
         self,
         query_text: str,

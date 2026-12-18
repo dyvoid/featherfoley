@@ -1586,3 +1586,4 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
 # Imported as a module, not by name, so importing `commands_fx` first works too.
 importlib.import_module(f"{__package__}.commands_fx")
 importlib.import_module(f"{__package__}.commands_analysis")
+importlib.import_module(f"{__package__}.commands_library")

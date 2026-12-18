@@ -72,6 +72,11 @@ from .commands_fx import (
     SplitWriteResult,
     VariationsResult,
 )
+from .commands_library import (
+    DUPLICATE_MAX_LENGTH_DIFF_S,
+    DUPLICATE_THRESHOLD,
+    DuplicatesResult,
+)
 from .config import Config, ConfigNotFoundError, load_config
 from .dispatch import run as _run
 from .dispatch import wait_for_index, with_indexed_outputs
@@ -808,6 +813,90 @@ def cmd_browse(
             "min_loop_score": min_loop,
             "folders": folder_filter or None,
             "sort": sort,
+            "offset": offset,
+            "limit": limit,
+        },
+        as_json,
+        config_file,
+        render,
+        server=server,
+    )
+
+
+@app.command("duplicates")
+@_runs("duplicates")
+def cmd_duplicates(
+    threshold: Annotated[
+        float,
+        typer.Option(
+            "--threshold", help="Audio similarity from which sounds count as duplicates, 0.5 to 1."
+        ),
+    ] = DUPLICATE_THRESHOLD,
+    max_length_diff: Annotated[
+        float,
+        typer.Option(
+            "--max-length-diff",
+            help="Most two duplicates may differ in length, in seconds (raise for trimmed copies).",
+        ),
+    ] = DUPLICATE_MAX_LENGTH_DIFF_S,
+    favorites: Favorites = False,
+    user_tag: UserTag = None,
+    root_filter: RootFilter = None,
+    format_filter: FormatFilter = None,
+    min_dur: MinDur = None,
+    max_dur: MaxDur = None,
+    folder_filter: FolderFilter = None,
+    offset: Offset = 0,
+    limit: Annotated[int, typer.Option("--limit", "-n", help="At most this many groups.")] = 50,
+    as_json: JsonFlag = None,
+    server: ServerFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Find near-duplicate sounds: copies, conversions and re-exports that sound the same,
+    grouped. Filters limit what is compared; nothing is changed."""
+
+    def render(res: DuplicatesResult) -> None:
+        if not res.groups:
+            console.print(f"[green]No near-duplicates[/green] among {res.compared} sounds.")
+            return
+        console.print(
+            f"[bold]{res.total_groups}[/bold] groups among {res.compared} sounds "
+            f"(showing {res.offset + 1}-{res.offset + res.count}); first in each group: "
+            "highest sample rate, largest file."
+        )
+        for n, group in enumerate(res.groups, start=res.offset + 1):
+            table = Table(title=f"Group {n}: {group.count} sounds", title_justify="left")
+            table.add_column("File", style="bold white")
+            table.add_column("Dur (s)", justify="right")
+            table.add_column("Format")
+            table.add_column("Rate", justify="right")
+            table.add_column("Ch", justify="right")
+            table.add_column("Alike", justify="right")
+            table.add_column("Path", style="dim")
+            for d in group.sounds:
+                table.add_row(
+                    escape(d.filename),
+                    f"{d.duration_s:.2f}",
+                    escape(d.format),
+                    str(d.sample_rate),
+                    str(d.channels),
+                    f"{d.similarity:.3f}",
+                    escape(d.path),
+                )
+            console.print(table)
+
+    _execute(
+        "duplicates",
+        {
+            "threshold": threshold,
+            "max_length_diff_s": max_length_diff,
+            "favorites_only": favorites,
+            "user_tag": user_tag,
+            "root": root_filter,
+            "format": format_filter,
+            "min_duration": min_dur,
+            "max_duration": max_dur,
+            "folders": folder_filter or None,
             "offset": offset,
             "limit": limit,
         },

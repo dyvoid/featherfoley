@@ -206,6 +206,28 @@ Runs `browse` (a running server answers when there is one, else it runs here). J
 | `--offset` INT | Skip this many (paging). Default: `0`. |
 | `--limit` / `-n` INT | At most this many. Default: `50`. |
 
+### `duplicates`
+
+`featherfoley duplicates [OPTIONS]`
+
+Find near-duplicate sounds: copies, conversions and re-exports that sound the same, grouped. Filters limit what is compared; nothing is changed.
+
+Runs `duplicates` (a running server answers when there is one, else it runs here). JSON result: `DuplicatesResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `--threshold` FLOAT | Audio similarity from which sounds count as duplicates, 0.5 to 1. Default: `0.97`. |
+| `--max-length-diff` FLOAT | Most two duplicates may differ in length, in seconds (raise for trimmed copies). Default: `0.25`. |
+| `--favorites` | Only favorites. |
+| `--user-tag` STR | Only sounds with this user tag. |
+| `--root` STR | Only files under this library root. |
+| `--format` STR | Only this format (wav, flac, ...). |
+| `--min-dur` FLOAT | Minimum seconds. |
+| `--max-dur` FLOAT | Maximum seconds. |
+| `--folder` STR (repeatable) | Only files under this folder; given more than once, under any of them. |
+| `--offset` INT | Skip this many (paging). Default: `0`. |
+| `--limit` / `-n` INT | At most this many groups. Default: `50`. |
+
 ### `paths`
 
 `featherfoley paths SOUNDS... [OPTIONS]`
@@ -701,6 +723,32 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `close_match` (boolean): Strong enough to count as a close match (level 2+).
 - `best_start_s` (number): Start of the best-matching part, in the sound.
 - `best_end_s` (number)
+
+`DuplicateGroup`
+
+- `count` (integer)
+- `sounds` (list of DuplicateSound): Highest sample rate and largest file first: a suggestion of which to keep, not a judgement of quality.
+
+`DuplicateSound`
+
+- `file_id` (string)
+- `path` (string)
+- `filename` (string)
+- `duration_s` (number)
+- `format` (string)
+- `sample_rate` (integer)
+- `channels` (integer)
+- `size_bytes` (integer)
+- `tags_summary` (string): The most descriptive embedded tags on one line.
+- `similarity` (number): Audio similarity to the group's first sound.
+
+`DuplicatesResult`
+
+- `compared` (integer): Sounds compared (the library, or what the filters keep).
+- `total_groups` (integer): Groups found, before paging.
+- `offset` (integer)
+- `count` (integer)
+- `groups` (list of DuplicateGroup): Largest groups first.
 
 `EvalQueryResult`
 
