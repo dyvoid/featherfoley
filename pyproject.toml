@@ -29,6 +29,7 @@ dependencies = [
     "mcp>=2.3,<3",
     "imageio-ffmpeg>=0.6",
     "tinytag>=2.1",
+    "pillow>=11.0",
 ]
 
 [project.optional-dependencies]

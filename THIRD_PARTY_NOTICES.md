@@ -55,6 +55,7 @@ audio-text model (Apache License 2.0), downloaded from Hugging Face on first run
 | [soundfile](https://github.com/bastibe/python-soundfile) | Reading WAV, FLAC and AIFF | BSD-3-Clause; its wheels include [libsndfile](https://libsndfile.github.io/libsndfile/) (LGPL 2.1), loaded as a replaceable shared library |
 | [pyloudnorm](https://github.com/csteinmetz1/pyloudnorm) | Loudness measurement | MIT |
 | [tinytag](https://github.com/tinytag/tinytag) | Reading audio metadata | MIT |
+| [Pillow](https://python-pillow.github.io) | Encoding the PNG pictures of sounds (`picture`) | MIT-CMU; its wheels include image libraries (libpng, zlib, FreeType and others) under their own permissive licenses |
 | [FastAPI](https://fastapi.tiangolo.com), [Uvicorn](https://www.uvicorn.org) | HTTP server | MIT, BSD-3-Clause |
 | [Pydantic](https://docs.pydantic.dev) | Config and API models | MIT |
 | [PyYAML](https://pyyaml.org) | Reading evaluation query files | MIT |
