@@ -71,17 +71,24 @@ def _columns(n: int, width: int) -> npt.NDArray[np.int64]:
     return np.linspace(0, n, width + 1).astype(np.int64)
 
 
+def _lane_height(channels: int, height: int) -> int:
+    """Each channel's lane height; lanes that do not fit in `height` are not drawn."""
+    return max(2, (height - GAP * (channels - 1)) // channels)
+
+
 def waveform_panel(audio: Audio, width: int, height: int) -> RGB:
     """Each channel in its own lane: the peak range per column, and the RMS inside it darker.
     Samples at full scale are marked red."""
     img = np.empty((height, width, 3), dtype=np.uint8)
     img[:] = BACKGROUND
     channels = max(1, audio.shape[0])
-    lane_h = max(2, (height - GAP * (channels - 1)) // channels)
+    lane_h = _lane_height(channels, height)
     edges = _columns(audio.shape[1], width)
     rows = np.arange(lane_h)[:, None]
     for c in range(audio.shape[0]):
         top = c * (lane_h + GAP)
+        if top + lane_h > height:
+            break  # more channels than fit: the rest are left out
         lane = img[top : top + lane_h]
         lane[:] = LANE
         mid = (lane_h - 1) / 2.0
@@ -231,10 +238,12 @@ def render_png(
             draw.text((4, y - 6), text, fill=TEXT, font=font)
     if view in ("both", "waveform"):
         lanes = max(1, audio.shape[0])
-        lane_h = max(2, (wave_h - GAP * (lanes - 1)) // lanes)
+        lane_h = _lane_height(lanes, wave_h)
         names = ["L", "R"] if lanes == 2 else [str(i + 1) for i in range(lanes)]
         if lanes > 1:
             for i, name in enumerate(names):
+                if i * (lane_h + GAP) + lane_h > wave_h:
+                    break
                 draw.text((4, i * (lane_h + GAP) + lane_h // 2 - 6), name, fill=TEXT, font=font)
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)

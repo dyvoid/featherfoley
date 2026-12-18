@@ -430,3 +430,10 @@ def test_picture_of_a_chains_output_and_a_part(
     )
     assert out["chain_applied"] is True and out["start_s"] == 0.5
     assert out["duration_s"] == pytest.approx(1.0, abs=0.001) and target.is_file()
+
+
+def test_render_png_takes_more_channels_than_fit() -> None:
+    from featherfoley.picture import render_png
+
+    surround = np.tile(_sine(440.0, 0.5, 0.5)[None], (6, 1))
+    assert _png_size(render_png(surround, SR, 300, 100)) == (300, 100)

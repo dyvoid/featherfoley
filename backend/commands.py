@@ -1060,7 +1060,8 @@ class Selection(FilterParams):
         100,
         ge=1,
         le=MAX_SOUNDS,
-        description=f"At most this many sounds, 1 to {MAX_SOUNDS}. A search takes its top ones; "
+        description=f"At most this many sounds, 1 to {MAX_SOUNDS} ({MAX_K} with a query). A search "
+        "takes its top ones; "
         "filters alone that match more fail instead, so nothing is cut at random.",
     )
 
@@ -1074,6 +1075,8 @@ class Selection(FilterParams):
         filters = self.model_dump(exclude={"query", "limit"}, exclude_defaults=True)
         if self.query is None and not filters:
             raise ValueError("give a query or at least one filter")
+        if self.query is not None and self.limit > MAX_K:
+            raise ValueError(f"a search picks at most {MAX_K} sounds (limit)")
         return self
 
 

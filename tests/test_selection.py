@@ -98,3 +98,8 @@ async def test_read_only_serves_select_but_not_the_writers(library: dict[str, An
     async with Client(server) as client:
         tools = {t.name for t in (await client.list_tools()).tools}
     assert "select" in tools and not tools & {"tag", "export", "fx_apply"}
+
+
+def test_a_search_selection_is_capped_at_the_search_limit(run: Any) -> None:
+    res = run("select", "-q", "rain", "-n", "800")
+    assert res.exit_code == 2 and "at most" in res.output
