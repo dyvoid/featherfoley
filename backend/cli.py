@@ -53,6 +53,7 @@ from .commands import (
     StatusResult,
     UserDataResult,
 )
+from .commands_analysis import ALL_FIELDS, AnalyzeResult
 from .commands_fx import (
     FxApplyResult,
     FxModulesResult,
@@ -1271,6 +1272,103 @@ def cmd_fx_apply(
         config_file,
         render,
         then=None if no_index else with_indexed_outputs,
+    )
+
+
+# --- Analysis -----------------------------------------------------------------------------------
+
+
+@app.command("analyze")
+@_runs("analyze")
+def cmd_analyze(
+    sound: Annotated[
+        str,
+        typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False),
+    ],
+    chain: Annotated[
+        Path | None,
+        typer.Option(
+            "--chain", help="Measure this chain's output instead, without writing a file."
+        ),
+    ] = None,
+    fields: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--field",
+            help=f"Only these measurements; repeat for several: {', '.join(ALL_FIELDS)}.",
+        ),
+    ] = None,
+    start: StartOpt = None,
+    end: EndOpt = None,
+    trim_silence: TrimSilenceOpt = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Measure a sound, or a chain's output: levels, true peak, loudness, silence, noise floor,
+    stereo image, spectrum, onsets and pitch. Nothing is written."""
+
+    def show(label: str, value: object, unit: str = "") -> None:
+        text = "-" if value is None else f"{value}{unit}"
+        console.print(f"  {label:<22}{escape(text)}")
+
+    def render(res: AnalyzeResult) -> None:
+        what = " (chain output)" if res.chain_applied else ""
+        console.print(
+            f"[bold]{escape(Path(res.source).name)}[/bold]{what}: {res.duration_s:.3f} s, "
+            f"{res.sample_rate} Hz, {res.channels} ch"
+        )
+        if res.format:
+            f = res.format
+            depth = "float" if f.float_samples else f"{f.bit_depth}-bit" if f.bit_depth else "lossy"
+            show("format", f"{f.container} / {f.codec}, {depth}")
+        if res.levels:
+            lv = res.levels
+            show("peak / true peak", f"{lv.peak_dbfs} dBFS / {lv.true_peak_dbtp} dBTP")
+            show("RMS / crest factor", f"{lv.rms_dbfs} dBFS / {lv.crest_factor_db} dB")
+            show("DC offset", lv.dc_offset_percent, " %")
+            show("clipped samples", lv.clipped_samples)
+        if res.loudness:
+            ld = res.loudness
+            show("integrated", ld.integrated_lufs, " LUFS")
+            show("short-term max", ld.short_term_max_lufs, " LUFS")
+            show("loudness range", ld.loudness_range_lu, " LU")
+        if res.silence:
+            si = res.silence
+            show("silence start / end", f"{si.leading_silence_s} s / {si.trailing_silence_s} s")
+            show("noise floor", si.noise_floor_dbfs, " dBFS")
+        if res.stereo:
+            sto = res.stereo
+            show("stereo correlation", sto.correlation)
+            show("balance (L-R)", sto.balance_db, " dB")
+            show("mono fold-down", sto.mono_level_change_db, " dB")
+        if res.spectrum:
+            sp = res.spectrum
+            show("centroid / rolloff", f"{sp.centroid_hz} Hz / {sp.rolloff_hz} Hz")
+            show("flatness", sp.flatness)
+            show("bands", ", ".join(f"{b.name} {b.level_db}" for b in sp.bands))
+        if res.onsets:
+            times = ", ".join(f"{t:.3f}" for t in res.onsets.times_s[:10])
+            more = " ..." if res.onsets.count > 10 else ""
+            show("onsets", f"{res.onsets.count}: {times}{more}" if res.onsets.count else 0)
+        if res.pitch:
+            pt = res.pitch
+            pitched = f"{pt.pitch_hz} Hz ({pt.note} {pt.cents:+} cents)" if pt.pitch_hz else None
+            show("pitch", pitched)
+            show("pitched share", pt.pitched_share)
+
+    _execute(
+        "analyze",
+        {
+            "sound": _absolute_reference(sound),
+            "chain": os.path.abspath(chain) if chain is not None else None,
+            "fields": fields or None,
+            "start": start,
+            "end": end,
+            "trim_silence": trim_silence,
+        },
+        as_json,
+        config_file,
+        render,
     )
 
 

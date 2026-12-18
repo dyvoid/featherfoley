@@ -67,7 +67,7 @@ async def test_tools_are_the_commands(library: dict[str, Any]) -> None:
 
 async def test_read_only_serves_only_tools_that_change_nothing() -> None:
     names = set(tool_names(read_only=True))
-    assert {"search", "similar", "detail", "browse", "status", "fx_modules"} <= names
+    assert {"search", "similar", "detail", "browse", "status", "fx_modules", "analyze"} <= names
     assert not names & {"favorite", "tag", "note", "roots_add", "rescan", "fx_apply", "export"}
 
 
@@ -222,7 +222,7 @@ async def _read_only_reads_only_the_library(library: dict[str, Any], tmp_path: P
     async with Client(_mcp(library, read_only=True)) as client:
         # A file outside the library is not read, whichever tool is asked.
         assert await _error_code(client, "similar", {"reference": str(outside)}) == "not_found"
-        for name in ("split_plan", "loop_find"):
+        for name in ("split_plan", "loop_find", "analyze"):
             assert await _error_code(client, name, {"sound": str(outside)}) == "not_found"
         # Nor is a chain file: chains come as objects.
         code = await _error_code(
@@ -234,6 +234,9 @@ async def _read_only_reads_only_the_library(library: dict[str, Any], tmp_path: P
         assert found["count"] >= 1
         plan = await _call(client, "split_plan", {"sound": wind})
         assert plan["pieces"]
+        measured = await _call(client, "analyze", {"sound": wind, "chain": NORMALIZE})
+        assert measured["chain_applied"] is True
+        assert measured["levels"]["peak_dbfs"] == pytest.approx(-3.0, abs=0.05)
 
 
 async def test_read_only_reads_only_the_library_in_process(

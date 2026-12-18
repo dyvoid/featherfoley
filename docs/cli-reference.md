@@ -253,6 +253,23 @@ Runs `rescan` (changes the library; goes through the server serving it when one 
 | `--reindex` | Re-index every file, not only new and changed. |
 | `--wait` | Wait for the run to end, progress on stderr. |
 
+### `analyze`
+
+`featherfoley analyze SOUND [OPTIONS]`
+
+Measure a sound, or a chain's output: levels, true peak, loudness, silence, noise floor, stereo image, spectrum, onsets and pitch. Nothing is written.
+
+Runs `analyze` (always runs here). JSON result: `AnalyzeResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--chain` PATH | Measure this chain's output instead, without writing a file. |
+| `--field` STR (repeatable) | Only these measurements; repeat for several: format, levels, loudness, silence, stereo, spectrum, onsets, pitch. |
+| `--start` FLOAT | Render from this time (seconds). Default: the start. |
+| `--end` FLOAT | Render up to this time (seconds). Default: the end. |
+| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+
 ### `roots list`
 
 `featherfoley roots list [OPTIONS]`
@@ -533,6 +550,24 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 
 ## Result shapes
 
+`AnalyzeResult`
+
+- `source` (string)
+- `source_file_id` (string or null): Set when the sound is in the library.
+- `chain_applied` (boolean): The measurements are of the chain's output.
+- `start_s` (number): Start of the part measured, in the sound.
+- `duration_s` (number): Length of the part measured.
+- `sample_rate` (integer)
+- `channels` (integer): Channels of the audio measured.
+- `format` (FormatInfo or null)
+- `levels` (LevelsInfo or null)
+- `loudness` (LoudnessInfo or null)
+- `silence` (SilenceInfo or null)
+- `stereo` (StereoInfo or null): Two-channel sounds only.
+- `spectrum` (SpectrumInfo or null)
+- `onsets` (OnsetsInfo or null)
+- `pitch` (PitchInfo or null)
+
 `AvailableFilters`
 
 - `formats` (list of string)
@@ -544,6 +579,13 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `min_lufs` (number)
 - `max_lufs` (number)
 - `user_tags` (list of string)
+
+`BandInfo`
+
+- `name` (string)
+- `low_hz` (number)
+- `high_hz` (number)
+- `level_db` (number): The band's energy against the whole sound's (<= 0).
 
 `BrowseItem`
 
@@ -633,6 +675,16 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `file_id` (string)
 - `source` (string): The original file.
 - `target` (string): The copy: a file path, or the name inside the zip.
+
+`FormatInfo`
+
+- `container` (string): The file's container, as probed.
+- `codec` (string)
+- `sample_rate` (integer)
+- `channels` (integer)
+- `bit_depth` (integer or null): Bits per sample; null for a lossy file.
+- `float_samples` (boolean)
+- `duration_s` (number): The whole file's length.
 
 `FullHit`: A search result with every stored field, including the full embedded tag set.
 
@@ -754,6 +806,15 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `status` (string): ok, or error with the reason in `error`.
 - `error` (string or null)
 
+`LevelsInfo`
+
+- `peak_dbfs` (number): Highest sample level.
+- `true_peak_dbtp` (number): Highest level between samples (oversampled).
+- `rms_dbfs` (number): Average level (RMS over all channels).
+- `crest_factor_db` (number): Peak minus RMS: high for hits, low for drones.
+- `dc_offset_percent` (number): Largest channel offset from zero, % of full scale.
+- `clipped_samples` (integer): Samples in runs of 3 or more at full scale.
+
 `LibraryCounts`
 
 - `total_files` (integer)
@@ -806,6 +867,18 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `in_library` (boolean): The destination is inside a library root, so `index_files` can index it.
 - `indexed` (IndexFilesResult or null): Set when the CLI indexed the outputs right away.
 
+`LoudnessInfo`
+
+- `integrated_lufs` (number or null): Programme loudness (ITU-R BS.1770, gated); null when below -70 LUFS.
+- `momentary_max_lufs` (number or null): Loudest 400 ms.
+- `short_term_max_lufs` (number or null): Loudest 3 s.
+- `loudness_range_lu` (number or null): Loudness range (EBU R 128): how much the loudness varies; null under 3 s.
+
+`OnsetsInfo`
+
+- `count` (integer): Events found (hits, steps, syllables).
+- `times_s` (list of number): Their start times, about 20 ms precise; at most 200.
+
 `OutputFormat`
 
 - `format` (string): The value for `format`.
@@ -833,6 +906,13 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 
 - `count` (integer)
 - `paths` (list of PathEntry)
+
+`PitchInfo`
+
+- `pitched_share` (number): Share of the audible frames with a clear pitch.
+- `pitch_hz` (number or null): The dominant pitch (median of the pitched frames); null when under 20% of the frames are pitched (noise, impacts).
+- `note` (string or null): The nearest note, A4 = 440 Hz.
+- `cents` (number or null): How far the pitch is from that note.
 
 `QueryResults`
 
@@ -870,6 +950,13 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `sort` ("relevance" \| "name_asc" \| "name_desc" \| "duration_asc" \| "duration_desc" \| "lufs_desc" \| "lufs_asc")
 - `searches` (list of QueryResults): One entry per query, in the order given.
 
+`SilenceInfo`
+
+- `silent` (boolean): Nothing reaches -50 dBFS.
+- `leading_silence_s` (number): Time before the first sample over -50 dBFS.
+- `trailing_silence_s` (number): Time after the last sample over -50 dBFS.
+- `noise_floor_dbfs` (number or null): Level of the quietest parts (10th percentile of 50 ms windows, digital silence left out); null when all of it is digital silence.
+
 `SimilarResult`
 
 - `reference` (string)
@@ -899,6 +986,13 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `user_tags` (list of string)
 - `note` (string)
 - `chunks` (list of ChunkInfo): The embedded analysis windows.
+
+`SpectrumInfo`
+
+- `centroid_hz` (number or null): Brightness: the spectrum's centre of mass.
+- `rolloff_hz` (number or null): 85% of the energy lies below this.
+- `flatness` (number or null): 0 for a pure tone up to 1 for white noise.
+- `bands` (list of BandInfo)
 
 `SplitCutInfo`
 
@@ -943,6 +1037,13 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `roots` (list of RootEntry)
 - `indexing` (IndexStatus)
 - `files` (LibraryCounts)
+
+`StereoInfo`
+
+- `correlation` (number or null): 1: the same in both channels; 0: unrelated; below 0: out of phase, which cancels in mono. Null when a channel is silent.
+- `balance_db` (number): Left level minus right level.
+- `mono_level_change_db` (number): Level change when folded to mono: 0 for identical channels, about -3 for unrelated ones, far below for out-of-phase content.
+- `identical_channels` (boolean): Both channels hold the same samples.
 
 `UserDataEntry`
 

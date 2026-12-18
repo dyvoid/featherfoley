@@ -1,0 +1,224 @@
+"""`analyze`: the measurements in `backend/analysis.py` and the command around them."""
+
+# ruff: noqa: F811  (test arguments named after the imported fixtures)
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import soundfile as sf
+from featherfoley import analysis
+from featherfoley.scan import compute_file_id
+
+# The server tests' library and CLI fixtures, shared: pytest finds them by name here.
+from .test_cli_server import library, run  # noqa: F401
+
+SR = 48000
+
+
+def _sine(freq: float, seconds: float, amp: float, sr: int = SR) -> np.ndarray:
+    t = np.arange(round(seconds * sr)) / sr
+    return (amp * np.sin(2 * np.pi * freq * t)).astype(np.float32)
+
+
+def _ok(res: Any) -> Any:
+    assert res.exit_code == 0, res.output
+    return json.loads(res.stdout)
+
+
+# --- Measurements -------------------------------------------------------------------------------
+
+
+def test_a_1k_sine_measures_as_the_standards_say() -> None:
+    # BS.1770: a 1 kHz sine of a given RMS in one channel reads that RMS in LUFS.
+    tone = _sine(1000.0, 10.0, 10 ** (-15 / 20))[None]
+    lv, ld = analysis.levels(tone, SR), analysis.loudness(tone, SR)
+    assert lv.peak_dbfs == pytest.approx(-15.0, abs=0.01)
+    assert lv.rms_dbfs == pytest.approx(-18.01, abs=0.01)
+    assert lv.crest_factor_db == pytest.approx(3.01, abs=0.01)
+    assert ld.integrated_lufs == pytest.approx(-18.0, abs=0.05)
+    assert ld.short_term_max_lufs == pytest.approx(-18.0, abs=0.05)
+    assert ld.loudness_range_lu == pytest.approx(0.0, abs=0.1)
+
+
+def test_true_peak_finds_the_level_between_samples() -> None:
+    n = np.arange(SR)
+    # A quarter-rate sine sampled at 45 degrees: every sample is at 0.707 of the real peak.
+    x = np.sin(2 * np.pi * (SR / 4) * n / SR + np.pi / 4).astype(np.float32)[None]
+    lv = analysis.levels(x, SR)
+    assert lv.peak_dbfs == pytest.approx(-3.01, abs=0.01)
+    assert lv.true_peak_dbtp == pytest.approx(0.0, abs=0.5)
+
+
+def test_clipping_counts_runs_at_full_scale_only() -> None:
+    x = np.zeros((1, 1000), dtype=np.float32)
+    x[0, 10] = 1.0  # one normalized peak: not clipping
+    x[0, 100:105] = 1.0  # a flattened top of five samples
+    x[0, 200:203] = -1.0
+    assert analysis.levels(x, SR).clipped_samples == 8
+
+
+def test_loudness_range_follows_the_level_changes() -> None:
+    quiet, loud = _sine(1000.0, 10.0, 0.05), _sine(1000.0, 10.0, 0.5)
+    ld = analysis.loudness(np.concatenate([quiet, loud])[None], SR)
+    assert ld.loudness_range_lu == pytest.approx(20.0, abs=1.5)
+
+
+def test_silence_at_the_ends_and_the_noise_floor() -> None:
+    rng = np.random.default_rng(1)
+    noise = (rng.standard_normal(SR * 2) * 10 ** (-75 / 20)).astype(np.float32)
+    x = noise.copy()
+    x[SR // 2 : SR] += _sine(440.0, 0.5, 0.5)
+    si = analysis.silence(x[None], SR)
+    assert si.silent is False
+    assert si.leading_silence_s == pytest.approx(0.5, abs=0.01)
+    assert si.trailing_silence_s == pytest.approx(1.0, abs=0.01)
+    assert si.noise_floor_dbfs == pytest.approx(-75.0, abs=1.5)
+    digital = analysis.silence(np.zeros((2, SR), dtype=np.float32), SR)
+    assert digital.silent is True and digital.noise_floor_dbfs is None
+
+
+def test_stereo_alike_unrelated_and_out_of_phase() -> None:
+    rng = np.random.default_rng(2)
+    a = (rng.standard_normal(SR) * 0.1).astype(np.float32)
+    b = (rng.standard_normal(SR) * 0.1).astype(np.float32)
+    same = analysis.stereo(np.stack([a, a]))
+    assert same is not None and same.identical_channels and same.correlation == 1.0
+    assert same.mono_level_change_db == pytest.approx(0.0, abs=0.01)
+    apart = analysis.stereo(np.stack([a, b]))
+    assert apart is not None and abs(apart.correlation or 1) < 0.05
+    assert apart.mono_level_change_db == pytest.approx(-3.0, abs=0.2)
+    flipped = analysis.stereo(np.stack([a, -a]))
+    assert flipped is not None and flipped.correlation == -1.0
+    assert flipped.mono_level_change_db < -60
+    louder_left = analysis.stereo(np.stack([a, a * 0.5]))
+    assert louder_left is not None and louder_left.balance_db == pytest.approx(6.02, abs=0.01)
+    assert analysis.stereo(a[None]) is None
+
+
+def test_spectrum_puts_a_tone_in_its_band() -> None:
+    sp = analysis.spectrum(_sine(1000.0, 2.0, 0.5)[None], SR)
+    assert sp.centroid_hz == pytest.approx(1000.0, rel=0.02)
+    assert sp.flatness is not None and sp.flatness < 0.01
+    bands = {b.name: b.level_db for b in sp.bands}
+    assert bands["mid"] == pytest.approx(0.0, abs=0.1)
+    assert bands["bass"] < -30
+    noise = np.random.default_rng(3).standard_normal(SR * 2).astype(np.float32)[None] * 0.1
+    flat = analysis.spectrum(noise, SR)
+    assert flat.flatness is not None and flat.flatness > 0.5
+    # Bands above Nyquist are left out.
+    low_rate = analysis.spectrum(_sine(1000.0, 1.0, 0.5, sr=16000)[None], 16000)
+    assert {b.name for b in low_rate.bands} == {
+        "infrasonic",
+        "sub",
+        "bass",
+        "low_mid",
+        "mid",
+        "high_mid",
+        "presence",
+        "brilliance",
+    }
+
+
+def test_onsets_find_each_hit() -> None:
+    x = np.zeros(SR * 3, dtype=np.float32)
+    hits = [0.3, 0.8, 1.3, 1.8, 2.3]
+    for i, t in enumerate(hits):
+        burst = np.random.default_rng(i).uniform(-0.5, 0.5, 2000).astype(np.float32)
+        x[round(t * SR) : round(t * SR) + 2000] = burst
+    on = analysis.onsets(x[None], SR)
+    assert on.count == len(hits)
+    assert on.times_s == pytest.approx(hits, abs=0.03)
+    assert analysis.onsets(np.zeros((1, SR), dtype=np.float32), SR).count == 0
+
+
+@pytest.mark.parametrize(("hz", "note"), [(110.0, "A2"), (440.0, "A4"), (261.63, "C4")])
+def test_pitch_names_the_note(hz: float, note: str) -> None:
+    p = analysis.pitch(_sine(hz, 1.0, 0.5)[None], SR)
+    assert p.pitch_hz == pytest.approx(hz, rel=0.005)
+    assert p.note == note and p.pitched_share > 0.9
+
+
+def test_noise_has_no_pitch() -> None:
+    noise = np.random.default_rng(4).standard_normal(SR).astype(np.float32)[None] * 0.1
+    p = analysis.pitch(noise, SR)
+    assert p.pitch_hz is None and p.pitched_share < analysis.MIN_PITCHED_SHARE
+
+
+def test_tiny_and_silent_sounds_do_not_fail() -> None:
+    for x in (np.zeros((1, 10), dtype=np.float32), np.zeros((2, SR), dtype=np.float32)):
+        assert analysis.levels(x, SR).peak_dbfs == analysis.FLOOR_DB
+        assert analysis.loudness(x, SR).integrated_lufs is None
+        assert analysis.spectrum(x, SR).centroid_hz is None
+        assert analysis.onsets(x, SR).count == 0
+        assert analysis.pitch(x, SR).pitch_hz is None
+
+
+# --- The command --------------------------------------------------------------------------------
+
+
+def _chain(tmp_path: Path, gain_db: float) -> Path:
+    path = tmp_path / "chain.json"
+    module = {"id": "g", "type": "gain", "version": 1, "params": {"gain_db": gain_db}}
+    path.write_text(json.dumps({"version": 1, "modules": [module]}), encoding="utf-8")
+    return path
+
+
+def test_analyze_a_library_sound(run: Any, library: dict[str, Any]) -> None:
+    fid = compute_file_id(library["wind"])
+    out = _ok(run("analyze", fid))
+    assert out["source_file_id"] == fid and out["chain_applied"] is False
+    assert out["format"]["codec"].startswith("pcm") and out["format"]["sample_rate"] == 48000
+    assert out["pitch"]["note"] == "D4"  # the fixture is a 300 Hz sine
+    assert set(out) >= {"levels", "loudness", "silence", "spectrum", "onsets", "pitch"}
+    assert out["stereo"] is None  # mono
+
+
+def test_analyze_picks_fields_and_a_region(run: Any, library: dict[str, Any]) -> None:
+    out = _ok(
+        run("analyze", str(library["wind"]), "--field", "levels", "--start", "0.5", "--end", "1")
+    )
+    assert out["levels"] is not None and out["loudness"] is None and out["pitch"] is None
+    assert out["start_s"] == 0.5 and out["duration_s"] == pytest.approx(0.5, abs=0.001)
+    bad = run("analyze", str(library["wind"]), "--field", "colour")
+    assert bad.exit_code == 2
+
+
+def test_analyze_measures_a_chains_output_without_writing(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    before = _ok(run("analyze", str(library["wind"]), "--field", "levels"))
+    files = set(tmp_path.rglob("*"))
+    after = _ok(
+        run(
+            "analyze",
+            str(library["wind"]),
+            "--chain",
+            str(_chain(tmp_path, -6.0)),
+            "--field",
+            "levels",
+        )
+    )
+    assert after["chain_applied"] is True
+    assert after["levels"]["peak_dbfs"] == pytest.approx(
+        before["levels"]["peak_dbfs"] - 6, abs=0.02
+    )
+    assert set(tmp_path.rglob("*")) == files | {tmp_path / "chain.json"}
+
+
+def test_analyze_any_audio_file_and_stereo(run: Any, tmp_path: Path) -> None:
+    src = tmp_path / "stereo.wav"
+    left = _sine(440.0, 1.0, 0.5)
+    sf.write(src, np.stack([left, left * 0.5], axis=1), SR, subtype="PCM_24")
+    out = _ok(run("analyze", str(src), "--field", "stereo", "--field", "format"))
+    assert out["source_file_id"] is None
+    assert out["format"]["bit_depth"] == 24
+    assert out["stereo"]["balance_db"] == pytest.approx(6.02, abs=0.01)
+
+
+def test_analyze_unknown_sound_is_not_found(run: Any, tmp_path: Path) -> None:
+    assert run("analyze", str(tmp_path / "nope.wav")).exit_code == 3
