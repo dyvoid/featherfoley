@@ -399,10 +399,11 @@ const ResultRow = React.memo(function ResultRow({
         actions.openDetail();
       }}
       style={
-        {
-          "--row-idx": Math.min(idx % PAGE_SIZE, 12),
-        } as React.CSSProperties
+        idx < PAGE_SIZE
+          ? ({ "--row-idx": Math.min(idx, 12) } as React.CSSProperties)
+          : undefined
       }
+      data-paginated={idx >= PAGE_SIZE ? "true" : undefined}
       className={`sfx-row ${isSelected ? "selected" : ""} ${
         isRowPlaying ? "is-playing" : ""
       }`}

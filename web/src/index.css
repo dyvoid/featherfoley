@@ -650,12 +650,21 @@ body.sfx-resizing-x {
   cursor: pointer;
   transition: background var(--duration-base) var(--ease-standard);
   position: relative;
+  /* Off-screen rows skip layout and paint; the last measured height is remembered. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
   animation: sfx-row-in 240ms var(--ease-out) both;
   animation-delay: calc(var(--row-idx, 0) * 14ms);
 }
 
+/* Rows added by "load more" appear without the entrance stagger. */
+.sfx-row[data-paginated="true"] {
+  animation: none;
+}
+
 [data-density="compact"] .sfx-row {
   min-height: 46px;
+  contain-intrinsic-size: auto 46px;
   padding: var(--space-2) var(--space-6);
 }
 
@@ -1495,6 +1504,7 @@ body.sfx-resizing-x {
 
   .sfx-row {
     min-height: 60px;
+    contain-intrinsic-size: auto 60px;
   }
 
   .sfx-tp-icon-btn,
