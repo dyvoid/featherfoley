@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, TypeVar
 
 import typer
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
@@ -53,7 +53,13 @@ from .commands import (
     StatusResult,
     UserDataResult,
 )
-from .commands_analysis import ALL_FIELDS, AnalyzeResult, TextMatchResult
+from .commands_analysis import (
+    ALL_FIELDS,
+    AnalyzeResult,
+    PictureInfo,
+    PictureResult,
+    TextMatchResult,
+)
 from .commands_fx import (
     FxApplyResult,
     FxModulesResult,
@@ -1453,6 +1459,94 @@ def cmd_match(
         config_file,
         render,
         server=server,
+    )
+
+
+class PictureFileResult(PictureInfo):
+    """`picture`'s result as the CLI gives it: the PNG goes to a file, not into the JSON."""
+
+    output: str = Field(description="The PNG file written.")
+
+
+@app.command("picture")
+@_runs("picture")
+def cmd_picture(
+    sound: Annotated[
+        str,
+        typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False),
+    ],
+    output: Annotated[
+        Path, typer.Option("--output", "-o", help="The PNG file to write; must not exist.")
+    ],
+    chain: Annotated[
+        Path | None,
+        typer.Option("--chain", help="Draw this chain's output instead."),
+    ] = None,
+    view: Annotated[str, typer.Option("--view", help="both, waveform or spectrogram.")] = "both",
+    width: Annotated[int, typer.Option("--width", help="Pixels, 200 to 4000.")] = 1200,
+    height: Annotated[int, typer.Option("--height", help="Pixels, 100 to 2000.")] = 600,
+    start: StartOpt = None,
+    end: EndOpt = None,
+    trim_silence: TrimSilenceOpt = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Draw a sound, a part of it or a chain's output as a PNG: each channel's waveform above a
+    spectrogram, with time and frequency marks."""
+    import base64
+
+    from .scan import to_os_path
+
+    target = os.path.abspath(output)
+
+    def params() -> dict[str, Any]:
+        # Checked before drawing, so a bad name does not cost a decode.
+        if Path(target).suffix.lower() != ".png":
+            raise CommandError(
+                "invalid_argument", f"The picture is a PNG: name it .png ({target})."
+            )
+        if os.path.exists(to_os_path(target)):
+            raise CommandError("invalid_argument", f"Already exists, not overwritten: {target}")
+        if not os.path.isdir(to_os_path(os.path.dirname(target))):
+            raise CommandError("not_found", f"Folder not found: {os.path.dirname(target)}")
+        return {
+            "sound": _absolute_reference(sound),
+            "chain": os.path.abspath(chain) if chain is not None else None,
+            "view": view,
+            "width": width,
+            "height": height,
+            "start": start,
+            "end": end,
+            "trim_silence": trim_silence,
+        }
+
+    def write(res: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
+        assert isinstance(res, PictureResult)
+        try:
+            with open(to_os_path(target), "xb") as fh:
+                fh.write(base64.b64decode(res.png_base64))
+        except FileExistsError as exc:
+            raise CommandError(
+                "invalid_argument", f"Already exists, not overwritten: {target}"
+            ) from exc
+        except OSError as exc:
+            raise CommandError("failed", f"Could not write {target}: {exc}") from exc
+        fields = res.model_dump(exclude={"png_base64"})
+        return PictureFileResult(output=target, **fields), execution
+
+    def render(res: PictureFileResult) -> None:
+        console.print(
+            f"[bold green]Wrote[/bold green] {escape(res.output)} ({res.width}x{res.height}, "
+            f"{res.duration_s:.2f} s of the sound from {res.start_s:.2f} s)"
+        )
+
+    _execute(
+        "picture",
+        params,
+        as_json,
+        config_file,
+        render,
+        then=write,
     )
 
 

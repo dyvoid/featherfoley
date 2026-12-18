@@ -356,3 +356,77 @@ def test_text_match_ranks_several_sounds_and_any_file(
     assert [s["source_file_id"] is None for s in out["sounds"]] == [False, True]
     assert run("match", str(tmp_path / "nope.wav"), "-d", "x", "--in-process").exit_code == 3
     assert run("match", str(other), "-d", "  ", "--in-process").exit_code == 2
+
+
+# --- picture ------------------------------------------------------------------------------------
+
+
+def _png_size(data: bytes) -> tuple[int, int]:
+    import io
+
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data)) as img:
+        assert img.format == "PNG"
+        return img.size
+
+
+@pytest.mark.parametrize("view", ["both", "waveform", "spectrogram"])
+def test_render_png_draws_every_view_at_its_size(view: Any) -> None:
+    from featherfoley.picture import render_png
+
+    stereo_sound = np.stack([_sine(440.0, 1.0, 0.5), _sine(880.0, 1.0, 0.2)])
+    png = render_png(stereo_sound, SR, 640, 320, view, start_s=2.0)
+    assert _png_size(png) == (640, 320)
+
+
+def test_render_png_takes_tiny_silent_and_low_rate_sounds() -> None:
+    from featherfoley.picture import render_png
+
+    for audio, sr in (
+        (np.zeros((1, 10), dtype=np.float32), SR),
+        (np.zeros((2, SR), dtype=np.float32), SR),
+        (_sine(300.0, 0.5, 0.5, sr=8000)[None], 8000),
+    ):
+        assert _png_size(render_png(audio, sr, 200, 100)) == (200, 100)
+
+
+def test_picture_writes_a_png(run: Any, library: dict[str, Any], tmp_path: Path) -> None:
+    target = tmp_path / "wind.png"
+    out = _ok(run("picture", compute_file_id(library["wind"]), "-o", str(target), "--width", "800"))
+    assert out["output"] == str(target) and "png_base64" not in out
+    assert _png_size(target.read_bytes()) == (800, 600)
+    assert out["source_file_id"] == compute_file_id(library["wind"])
+    again = run("picture", str(library["wind"]), "-o", str(target))
+    assert again.exit_code == 2  # never overwrites
+    assert run("picture", str(library["wind"]), "-o", str(tmp_path / "x.jpg")).exit_code == 2
+    assert (
+        run(
+            "picture", str(library["wind"]), "-o", str(tmp_path / "x.png"), "--width", "5"
+        ).exit_code
+        == 2
+    )
+
+
+def test_picture_of_a_chains_output_and_a_part(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    target = tmp_path / "part.png"
+    out = _ok(
+        run(
+            "picture",
+            str(library["wind"]),
+            "-o",
+            str(target),
+            "--chain",
+            str(_chain(tmp_path, -6.0)),
+            "--start",
+            "0.5",
+            "--end",
+            "1.5",
+            "--view",
+            "spectrogram",
+        )
+    )
+    assert out["chain_applied"] is True and out["start_s"] == 0.5
+    assert out["duration_s"] == pytest.approx(1.0, abs=0.001) and target.is_file()

@@ -288,6 +288,26 @@ Runs `text_match` (a running server answers when there is one, else it runs here
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
 | `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
 
+### `picture`
+
+`featherfoley picture SOUND [OPTIONS]`
+
+Draw a sound, a part of it or a chain's output as a PNG: each channel's waveform above a spectrogram, with time and frequency marks.
+
+Runs `picture` (always runs here). JSON result: `PictureResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `--output` / `-o` PATH (required) | The PNG file to write; must not exist. |
+| `--chain` PATH | Draw this chain's output instead. |
+| `--view` STR | both, waveform or spectrogram. Default: `both`. |
+| `--width` INT | Pixels, 200 to 4000. Default: `1200`. |
+| `--height` INT | Pixels, 100 to 2000. Default: `600`. |
+| `--start` FLOAT | Render from this time (seconds). Default: the start. |
+| `--end` FLOAT | Render up to this time (seconds). Default: the end. |
+| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+
 ### `roots list`
 
 `featherfoley roots list [OPTIONS]`
@@ -965,6 +985,20 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 
 - `count` (integer)
 - `paths` (list of PathEntry)
+
+`PictureResult`
+
+- `source` (string)
+- `source_file_id` (string or null): Set when the sound is in the library.
+- `chain_applied` (boolean): The picture is of the chain's output.
+- `start_s` (number): Start of the part drawn, in the sound.
+- `duration_s` (number): Length of the part drawn.
+- `sample_rate` (integer)
+- `channels` (integer)
+- `view` (string)
+- `width` (integer)
+- `height` (integer)
+- `png_base64` (string): The PNG: waveform lanes (peak range light, RMS darker, red marks at full scale) above a spectrogram (log frequency, 20 Hz at the bottom, loudest brightest, 90 dB range); time marks below in seconds of the sound.
 
 `PitchInfo`
 

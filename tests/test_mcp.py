@@ -257,3 +257,22 @@ async def test_read_only_reads_only_the_library_through_the_server(
     library: dict[str, Any], server: FakeEmbedder, tmp_path: Path
 ) -> None:
     await _read_only_reads_only_the_library(library, tmp_path)
+
+
+async def test_picture_is_image_content(library: dict[str, Any]) -> None:
+    import base64
+
+    from mcp.types import ImageContent
+
+    async with Client(_mcp(library, read_only=True)) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert "png_base64" not in (tools["picture"].output_schema or {}).get("properties", {})
+        res = await client.call_tool(
+            "picture", {"sound": str(library["wind"]), "width": 400, "height": 200}
+        )
+    assert not res.is_error, res.content
+    image = res.content[0]
+    assert isinstance(image, ImageContent) and image.mime_type == "image/png"
+    assert base64.b64decode(image.data).startswith(b"\x89PNG")
+    assert res.structured_content is not None
+    assert res.structured_content["width"] == 400 and "png_base64" not in res.structured_content

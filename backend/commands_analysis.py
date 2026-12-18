@@ -501,3 +501,89 @@ def text_match(ctx: CommandContext, p: TextMatchParams) -> TextMatchResult:
     if all(s.error is not None for s in out):
         raise CommandError("failed", f"No sound could be scored: {out[0].error}")
     return TextMatchResult(count=len(out), sounds=out)
+
+
+# --- picture ------------------------------------------------------------------------------------
+
+
+class PictureParams(RegionParams):
+    sound: SoundRef = Field(
+        min_length=1,
+        description="A file_id, an indexed path or any audio file (a remote client: library "
+        "sounds only).",
+    )
+    chain: str | dict[str, Any] | None = Field(
+        default=None,
+        description="A chain file's path, or the chain itself: draw its output instead, "
+        "without writing an audio file.",
+    )
+    view: Literal["both", "waveform", "spectrogram"] = Field(
+        default="both",
+        description="both: the waveform per channel above a spectrogram; or one of them.",
+    )
+    width: int = Field(default=1200, ge=200, le=4000, description="Pixels, 200 to 4000.")
+    height: int = Field(default=600, ge=100, le=2000, description="Pixels, 100 to 2000.")
+
+
+class PictureInfo(BaseModel):
+    """What a picture shows; `PictureResult` adds the image itself."""
+
+    source: str
+    source_file_id: str | None = Field(description="Set when the sound is in the library.")
+    chain_applied: bool = Field(description="The picture is of the chain's output.")
+    start_s: float = Field(description="Start of the part drawn, in the sound.")
+    duration_s: float = Field(description="Length of the part drawn.")
+    sample_rate: int
+    channels: int
+    view: str
+    width: int
+    height: int
+
+
+class PictureResult(PictureInfo):
+    png_base64: str = Field(
+        description="The PNG: waveform lanes (peak range light, RMS darker, red marks at full "
+        "scale) above a spectrogram (log frequency, 20 Hz at the bottom, loudest brightest, "
+        "90 dB range); time marks below in seconds of the sound."
+    )
+
+
+@command("picture", PictureParams, PictureResult)
+def picture(ctx: CommandContext, p: PictureParams) -> PictureResult:
+    """Draw a sound, a part of it or a chain's output as a PNG image: the waveform of each
+    channel above a spectrogram, with time and frequency marks. For agents that read images;
+    nothing is written."""
+    import base64
+
+    from .fx.chain import clamp_region
+    from .fx.region import resolve_region
+    from .picture import render_png
+
+    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
+    source, fid = _source_path(ctx, p.sound)
+    audio, probe = _decode(ctx, source)
+    sr = probe.sample_rate
+    try:
+        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
+    except ValueError as exc:
+        raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
+    start, end = clamp_region(span, int(audio.shape[1]))
+    if chain is not None:
+        region_chain = chain.model_copy(update={"region": span})
+        audio = _run_chain(ctx, region_chain, audio, sr, Path(source).name)
+    else:
+        audio = audio[:, start:end]
+    png = render_png(audio, sr, p.width, p.height, p.view, start_s=start / sr)
+    return PictureResult(
+        source=source,
+        source_file_id=fid,
+        chain_applied=chain is not None,
+        start_s=round(start / sr, 4),
+        duration_s=round(int(audio.shape[1]) / sr, 4),
+        sample_rate=sr,
+        channels=int(audio.shape[0]),
+        view=p.view,
+        width=p.width,
+        height=p.height,
+        png_base64=base64.b64encode(png).decode("ascii"),
+    )
