@@ -356,3 +356,13 @@ def test_search_pages_sorts_and_filters_by_folder(run: Any, library: dict[str, A
         "rain_roof.wav",
         "forest_wind.wav",
     ]
+
+
+def test_format_eta_two_largest_units() -> None:
+    from backend.commands import format_eta
+
+    assert format_eta(0) == "0s"
+    assert format_eta(45) == "45s"
+    assert format_eta(750) == "12m 30s"
+    assert format_eta(12896) == "3h 34m"
+    assert format_eta(2 * 86400 + 4 * 3600 + 59) == "2d 4h"

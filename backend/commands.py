@@ -217,6 +217,21 @@ def command(
     return register
 
 
+def format_eta(seconds: float) -> str:
+    """Duration as its two largest units: "45s", "12m 30s", "3h 35m", "2d 4h"."""
+    total = max(0, round(seconds))
+    days, rem = divmod(total, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, secs = divmod(rem, 60)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {secs}s"
+    return f"{secs}s"
+
+
 def _validation_message(exc: ValidationError) -> str:
     parts: list[str] = []
     for err in exc.errors():
@@ -842,7 +857,7 @@ def index(ctx: CommandContext, p: IndexParams) -> IndexResult:
         ctx.log(
             f"[{done}/{s.to_index_count}] {s.files_per_min:.1f} files/min | "
             f"{s.audio_hours_per_hour:.1f}x realtime | errors: {s.indexed_errors} | "
-            f"VRAM: {s.gpu_memory_mb:.0f} MB | ETA: {eta_s:.0f}s"
+            f"VRAM: {s.gpu_memory_mb:.0f} MB | ETA: {format_eta(eta_s)}"
         )
 
     s = run_indexer(

@@ -44,6 +44,7 @@ import {
 } from "./api";
 import { DetailPanel } from "./components/DetailPanel";
 import { useHostAccess } from "./hostAccess";
+import { formatEta } from "./formatEta";
 import { DsSelect } from "./components/DsSelect";
 import { FolderTree } from "./components/FolderTree";
 import { folderPath, isInFolder } from "./folderPath";
@@ -2509,9 +2510,7 @@ export const App: React.FC = () => {
                     </span>
                     <span className="ds-progress-pct ds-tnum">
                       {indexing.files_per_min > 0
-                        ? `${indexing.files_per_min.toFixed(0)} files/min · ETA ${indexing.eta_seconds.toFixed(
-                            0
-                          )}s · `
+                        ? `${indexing.files_per_min.toFixed(0)} files/min · ETA ${formatEta(indexing.eta_seconds)} · `
                         : ""}
                       {progressPct}%
                     </span>

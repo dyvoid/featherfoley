@@ -4,6 +4,7 @@ import { AddFolderControl } from "./AddFolderControl";
 import { EmptyState } from "./EmptyState";
 import { IndexingProgress } from "../types";
 import { useHostAccess } from "../hostAccess";
+import { formatEta } from "../formatEta";
 
 interface SetupPanelProps {
   roots: string[];
@@ -14,13 +15,6 @@ interface SetupPanelProps {
   onRetry: () => void;
   /** Open the Folders dialog (remove or rescan folders). */
   onManageFolders: () => void;
-}
-
-function formatEta(seconds: number): string {
-  if (seconds < 90) {
-    return `about ${Math.max(1, Math.round(seconds))} s left`;
-  }
-  return `about ${Math.round(seconds / 60)} min left`;
 }
 
 /**
@@ -93,7 +87,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             {total > 0 && (
               <span className="ds-progress-pct ds-tnum">
                 {indexing.files_per_min > 0 && indexing.eta_seconds > 0
-                  ? `${formatEta(indexing.eta_seconds)} · `
+                  ? `about ${formatEta(indexing.eta_seconds)} left · `
                   : ""}
                 {pct}%
               </span>

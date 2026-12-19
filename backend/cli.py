@@ -53,6 +53,7 @@ from .commands import (
     StatsResult,
     StatusResult,
     UserDataResult,
+    format_eta,
 )
 from .commands_analysis import (
     ALL_FIELDS,
@@ -1088,7 +1089,7 @@ def _render_indexing(ix: IndexStatus) -> None:
         done = ix.indexed_ok + ix.errors
         console.print(
             f"Indexer: [cyan]running[/cyan], {done}/{ix.to_index} files "
-            f"({ix.files_per_min:.1f} files/min, ETA {ix.eta_seconds:.0f} s)"
+            f"({ix.files_per_min:.1f} files/min, ETA {format_eta(ix.eta_seconds)})"
         )
     elif ix.state == "error":
         console.print(f"Indexer: [red]failed[/red]: {escape(ix.error or '')}")
