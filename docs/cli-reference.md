@@ -342,7 +342,7 @@ Runs `hits` (always runs here). JSON result: `HitsResult`.
 | Argument or option | What it does |
 |---|---|
 | `SOUNDS` (required) | Sounds (file_id or path) or audio files; '-' reads them from stdin. |
-| `--min-gap` FLOAT | Hits closer together than this (s) count as one. Default: `0.05`. |
+| `--min-gap` FLOAT | Hits closer together than this (s) count as one (steps: 0.2-0.3). Default: `0.05`. |
 | `--max-hits` / `-n` INT | Only the loudest this many, in time order. |
 
 ### `match`

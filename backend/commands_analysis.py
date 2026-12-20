@@ -419,7 +419,8 @@ class HitsParams(BaseModel):
         default=HITS_MIN_GAP_S,
         ge=0.005,
         le=10.0,
-        description="Hits closer together than this (s) count as one, the louder.",
+        description="Hits closer together than this (s) count as one: it starts at the first and "
+        "peaks at the loudest.",
     )
     max_hits: int | None = Field(
         default=None,

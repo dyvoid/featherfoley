@@ -212,7 +212,9 @@ def find_hits(
         search = min(max(lo_frame, bed_from), peak_frame)
         rise = mag[search : peak_frame + 1]
         over = np.flatnonzero(rise >= thr)
-        first = search + int(over[0]) if over.size else peak_frame
+        # A hit that never clears its bed (a crunch inside a crunch) starts where its level
+        # leaves the bed: a little bed before the attack, never a cut into it.
+        first = search + int(over[0]) if over.size else min(max(bed_end, search), peak_frame)
         starts.append(_zero_back(mono, first, reach))
     tail_floor = (beds[0] if beds else 0.0) * 10.0 ** (TAIL_FLOOR_DB / 20.0)
     for n, p in enumerate(peaks):
@@ -241,7 +243,7 @@ def find_hits(
                 start_s=round(start / sr, 6),
                 peak_s=round(peak_frame / sr, 6),
                 end_s=round(float(end) / sr, 6),
-                peak_dbfs=round(20.0 * math.log10(peak_amp), 2) if peak_amp > 0 else -120.0,
+                peak_dbfs=round(20.0 * math.log10(peak_amp), 2) + 0.0 if peak_amp > 0 else -120.0,
                 attack_s=round((high_i - low_i) * hop_s, 4),
                 tail_s=round(max(0.0, end / sr - float(p + 0.5) * hop_s), 4),
                 tail_cut=bool(tail_cut),

@@ -35,7 +35,9 @@ Format: what, decision, why. Newest last within each section.
   quick succession must not lag behind an animation.
 - **`hits` reads a deep tremolo as a pulse train of hits, and a dense texture (crackle, rain) as
   a few long hits that run into each other** (`tail_cut`). Each pulse is a rise and fall that
-  clears the hit rules; textures have no single onset to cut at.
+  clears the hit rules; textures have no single onset to cut at. Footsteps on gravel split into
+  their crunches at the default gap, a grain inside a crunch starting a few ms into its rise:
+  steps take `--min-gap 0.2`-`0.3` (the skill says so), and then start at the rise.
 
 ## Rejected or deferred findings
 

@@ -99,7 +99,8 @@ the sound beats what it is not.
 `.sounds[i].hits[j]` has `start_s` and `end_s` (cut points on zero crossings, sample-accurate:
 use these, not onsets, to cut), `peak_s`, `peak_dbfs`, `attack_s` and `tail_s`; `tail_cut`
 means the next hit comes before this one has died away. `-n 5` keeps the loudest five (in time
-order; `.count` is all of them), `--min-gap` merges hits closer than that. Cut one out with
+order; `.sounds[i].count` is all of them), `--min-gap` merges hits closer than that into one
+that starts at the first (footsteps on a crunchy surface: 0.2 to 0.3). Cut one out with
 `fx render <chain> <sound> --start <start_s> --end <end_s>` (an empty chain copies it).
 
 If you can read images, `featherfoley picture <file_id or file> -o sound.png` draws the sound:

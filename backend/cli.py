@@ -1649,7 +1649,9 @@ def cmd_hits(
     ],
     min_gap: Annotated[
         float,
-        typer.Option("--min-gap", help="Hits closer together than this (s) count as one."),
+        typer.Option(
+            "--min-gap", help="Hits closer together than this (s) count as one (steps: 0.2-0.3)."
+        ),
     ] = HITS_MIN_GAP_S,
     max_hits: Annotated[
         int | None,
