@@ -429,11 +429,18 @@ class HitsParams(BaseModel):
         description="Only the loudest this many, still in time order. Default: all "
         f"(at most {MAX_HITS}).",
     )
+    start: Literal["first", "peak"] = Field(
+        default="first",
+        description="Where a hit starts: 'first', its first sound (a crack-up or build-up "
+        "included); 'peak', the onset of its loudest transient, for tight one-shots (earlier "
+        "cracks are then in no hit, and attack_s is shorter).",
+    )
 
 
 class HitInfo(BaseModel):
     start_s: float = Field(
-        description="Where to cut in: the zero crossing just before the attack, in the sound."
+        description="Where to cut in: the zero crossing just before the attack (per `start`), "
+        "in the sound."
     )
     peak_s: float = Field(description="The hit's loudest sample.")
     end_s: float = Field(
@@ -441,7 +448,9 @@ class HitInfo(BaseModel):
         "zero crossing), or the next hit's start_s."
     )
     peak_dbfs: float = Field(description="The hit's loudest sample, in dBFS.")
-    attack_s: float = Field(description="Rise from 10% to 90% of its peak level (5 ms RMS).")
+    attack_s: float = Field(
+        description="Rise from 10% to 90% of its peak level (5 ms RMS), from start_s on."
+    )
     tail_s: float = Field(description="From its peak level to end_s.")
     tail_cut: bool = Field(
         description="The next hit (or the end of the sound) comes before this one has died "
@@ -478,7 +487,7 @@ def hits(ctx: CommandContext, p: HitsParams) -> HitsResult:
             source, fid = _source_path(ctx, ref)
             audio, probe = _decode(ctx, source)
             sr = probe.sample_rate
-            found = find_hits(audio, sr, p.min_gap_s, p.max_hits or MAX_HITS)
+            found = find_hits(audio, sr, p.min_gap_s, p.max_hits or MAX_HITS, p.start)
             out.append(
                 SoundHits(
                     source=source,

@@ -1657,6 +1657,13 @@ def cmd_hits(
         int | None,
         typer.Option("--max-hits", "-n", help="Only the loudest this many, in time order."),
     ] = None,
+    start: Annotated[
+        Literal["first", "peak"],
+        typer.Option(
+            "--start",
+            help="first: a hit's first sound; peak: its loudest transient (tight one-shots).",
+        ),
+    ] = "first",
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
@@ -1692,7 +1699,12 @@ def cmd_hits(
 
     _execute(
         "hits",
-        lambda: {"sounds": _sound_refs(sounds), "min_gap_s": min_gap, "max_hits": max_hits},
+        lambda: {
+            "sounds": _sound_refs(sounds),
+            "min_gap_s": min_gap,
+            "max_hits": max_hits,
+            "start": start,
+        },
         as_json,
         config_file,
         render,

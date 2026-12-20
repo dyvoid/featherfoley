@@ -67,6 +67,13 @@ RISE_START_DB = 3.0
 #: ends where it sinks in. The bed is what sounds before the first hit (later ones may stand on
 #: a ring still dying away); a take that starts with its first hit has none.
 TAIL_FLOOR_DB = 6.0
+#: `start="peak"`: walking back from the peak, the loudest transient's rise ends where the level
+#: climbs this far (dB) over the lowest point passed: an earlier crack, not this one's rise.
+#: Lower splits off softer earlier sounds, higher keeps more of a ragged rise.
+PEAK_DIP_DB = 6.0
+#: Which start `find_hits` gives: the first sound of the hit, or its loudest transient's onset.
+START_MODES = ("first", "peak")
+
 #: How far (ms) a start may move back, and an end either way, to land on a zero crossing.
 SNAP_MS = 2.0
 
@@ -116,15 +123,54 @@ def _zero_near(mono: npt.NDArray[np.float32], frame: int, reach: int, limit: int
     return int(found[np.argmin(np.abs(found - frame))])
 
 
+def _peak_onset(
+    mag: npt.NDArray[np.float32],
+    db: npt.NDArray[np.float64],
+    hop: int,
+    peak_frame: int,
+    search: int,
+    thr: float,
+    first: int,
+    sr: int,
+) -> int:
+    """The onset of the transient that holds `peak_frame`: walk the level back from the peak
+    while it keeps falling (within PEAK_DIP_DB); where it climbs again, an earlier sound begins.
+    The start is then the first sample after that dip over what sounds at the dip, as for a
+    hit's own start. `first` (the hit's first sound) when there is no such dip."""
+    top = min(peak_frame // hop, db.shape[0] - 1)
+    floor_hop = max(0, search // hop)
+    low_hop, low = top, float(db[top])
+    for i in range(top - 1, floor_hop - 1, -1):
+        if float(db[i]) < low:
+            low_hop, low = i, float(db[i])
+        elif float(db[i]) > low + PEAK_DIP_DB:
+            break
+    else:
+        return first  # it rises from the bed: the first sound is this transient
+    dip = low_hop * hop
+    if dip <= first:
+        return first
+    half = round(sr * ENVELOPE_WINDOW_S / 2)
+    at_dip = mag[max(0, dip - half) : dip]
+    floor = max(thr, float(np.max(at_dip)) * BACKGROUND_MARGIN if at_dip.size else 0.0)
+    over = np.flatnonzero(mag[dip : peak_frame + 1] >= floor)
+    return dip + int(over[0]) if over.size else dip
+
+
 def find_hits(
     audio: Audio,
     sr: int,
     min_gap_s: float,
     max_hits: int,
+    start: str = "first",
 ) -> Hits:
     """The hits of `audio` in time order, at least `min_gap_s` apart: the loudest `max_hits`
     of them (still in time order); `count` is how many were found. Times are seconds from the start of
-    `audio`; `start_s` and `end_s` are cut points on zero crossings."""
+    `audio`; `start_s` and `end_s` are cut points on zero crossings. `start="peak"` starts each
+    hit at its loudest transient's onset, leaving out earlier cracks of the same hit (they then
+    belong to no hit: ends do not move)."""
+    if start not in START_MODES:
+        raise ValueError(f"start must be one of {START_MODES}, not {start!r}")
     frames = int(audio.shape[1])
     if frames == 0 or audio.shape[0] == 0:
         return Hits(count=0, hits=[])
@@ -180,7 +226,8 @@ def find_hits(
     reach = max(1, round(sr * SNAP_MS / 1000.0))
     tail_ratio = 10.0 ** (-TAIL_DROP_DB / 20.0)
     margin = round(ENVELOPE_WINDOW_S / ENVELOPE_HOP_S) // 2 + 1
-    starts: list[int] = []
+    starts: list[int] = []  # the first sound of each hit: where the hit before ends
+    shown: list[int] = []  # the start reported, per `start`
     beds: list[float] = []
     out: list[Hit] = []
     # Valleys: the quietest hop between consecutive hits bounds each hit's start search.
@@ -224,6 +271,12 @@ def find_hits(
         # leaves the bed: a little bed before the attack, never a cut into it.
         first = search + int(over[0]) if over.size else min(max(bed_end, search), peak_frame)
         starts.append(_zero_back(mono, first, reach))
+        shown.append(
+            _peak_onset(mag, db, hop, peak_frame, search, thr, starts[-1], sr)
+            if start == "peak"
+            else starts[-1]
+        )
+        shown[-1] = max(starts[-1], _zero_back(mono, shown[-1], reach))
     tail_floor = (beds[0] if beds else 0.0) * 10.0 ** (TAIL_FLOOR_DB / 20.0)
     for n, p in enumerate(peaks):
         nxt_start = starts[n + 1] if n + 1 < len(starts) else frames
@@ -238,17 +291,16 @@ def find_hits(
         end = nxt_start if tail_cut else min(nxt_start, (last_hop + 1) * hop)
         if not tail_cut:
             end = _zero_near(mono, end, reach, nxt_start)
-        start = starts[n]
-        lo_frame = start
-        seg = mag[lo_frame : max(lo_frame + 1, min(end, (p + 1) * hop))]
-        peak_frame = lo_frame + int(np.argmax(seg)) if seg.size else start
-        rise = level[max(0, start // hop) : p + 1]
+        cut_in = shown[n]
+        seg = mag[cut_in : max(cut_in + 1, min(end, (p + 1) * hop))]
+        peak_frame = cut_in + int(np.argmax(seg)) if seg.size else cut_in
+        rise = level[max(0, cut_in // hop) : p + 1]
         low_i = int(np.argmax(rise >= ATTACK_LOW_SHARE * level[p])) if rise.size else 0
         high_i = int(np.argmax(rise >= ATTACK_HIGH_SHARE * level[p])) if rise.size else 0
         peak_amp = float(mag[peak_frame]) if frames else 0.0
         out.append(
             Hit(
-                start_s=round(start / sr, 6),
+                start_s=round(cut_in / sr, 6),
                 peak_s=round(peak_frame / sr, 6),
                 end_s=round(float(end) / sr, 6),
                 peak_dbfs=round(20.0 * math.log10(peak_amp), 2) + 0.0 if peak_amp > 0 else -120.0,

@@ -139,6 +139,26 @@ def test_hits_closer_than_the_bed_span_start_on_their_own_onset() -> None:
     assert all(h.start_s <= t + 1 / SR for h, t in zip(found.hits, [0.3, 0.38, 0.45], strict=True))
 
 
+def test_start_peak_leaves_out_an_earlier_crack_of_the_same_hit() -> None:
+    # Two cracks 40 ms apart, inside the gap asked for: one hit. `first` starts at the soft
+    # crack, `peak` at the loud one; ends and peaks do not move.
+    x = _take([0.3, 0.34], [0.2, 0.8], seconds=1.0)
+    first = find_hits(x, SR, 0.05, 500)
+    peak = find_hits(x, SR, 0.05, 500, "peak")
+    assert first == find_hits(x, SR, 0.05, 500, "first")  # the default
+    assert first.count == peak.count == 1
+    (f,), (p,) = first.hits, peak.hits
+    assert f.start_s == pytest.approx(0.3, abs=0.0021)
+    assert p.start_s == pytest.approx(0.34, abs=0.0021) and p.start_s <= 0.34 + 1 / SR
+    assert (p.peak_s, p.end_s, p.peak_dbfs) == (f.peak_s, f.end_s, f.peak_dbfs)
+    assert p.attack_s < f.attack_s
+    # A single clean knock starts in the same place either way.
+    one = _take([0.5], [0.6], seconds=1.0)
+    assert find_hits(one, SR, 0.05, 500, "peak") == find_hits(one, SR, 0.05, 500)
+    with pytest.raises(ValueError):
+        find_hits(one, SR, 0.05, 500, "late")
+
+
 def test_re_hits_on_a_ring_that_has_not_died_away() -> None:
     t = np.arange(2 * SR) / SR
     x = np.zeros(2 * SR)
@@ -187,6 +207,8 @@ def test_hits_command_on_several_sounds_and_one_that_fails(
     assert run("hits", str(gone)).exit_code == 3
     assert run("hits", str(knocks), "--min-gap", "0").exit_code == 2
     assert run("hits", str(knocks), "-n", "0").exit_code == 2
+    assert run("hits", str(knocks), "--start", "late").exit_code == 2
+    assert _ok(run("hits", str(knocks), "--start", "peak"))["sounds"][0]["count"] == 3
     # The human-readable table.
     text = run("hits", str(knocks), "--no-json")
     assert text.exit_code == 0 and "3 hit(s)" in text.output and "Start (s)" in text.output

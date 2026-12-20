@@ -344,6 +344,7 @@ Runs `hits` (always runs here). JSON result: `HitsResult`.
 | `SOUNDS` (required) | Sounds (file_id or path) or audio files; '-' reads them from stdin. |
 | `--min-gap` FLOAT | Hits closer together than this (s) count as one (steps: 0.2-0.3). Default: `0.05`. |
 | `--max-hits` / `-n` INT | Only the loudest this many, in time order. |
+| `--start` first\|peak | first: a hit's first sound; peak: its loudest transient (tight one-shots). Default: `first`. |
 
 ### `match`
 
@@ -923,11 +924,11 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 
 `HitInfo`
 
-- `start_s` (number): Where to cut in: the zero crossing just before the attack, in the sound.
+- `start_s` (number): Where to cut in: the zero crossing just before the attack (per `start`), in the sound.
 - `peak_s` (number): The hit's loudest sample.
 - `end_s` (number): Where to cut out: where the level stays 30 dB under the hit's peak (on a zero crossing), or the next hit's start_s.
 - `peak_dbfs` (number): The hit's loudest sample, in dBFS.
-- `attack_s` (number): Rise from 10% to 90% of its peak level (5 ms RMS).
+- `attack_s` (number): Rise from 10% to 90% of its peak level (5 ms RMS), from start_s on.
 - `tail_s` (number): From its peak level to end_s.
 - `tail_cut` (boolean): The next hit (or the end of the sound) comes before this one has died away: cut at end_s and its tail is shortened.
 

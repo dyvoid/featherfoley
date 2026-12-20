@@ -236,7 +236,9 @@ async def _read_only_reads_only_the_library(library: dict[str, Any], tmp_path: P
             assert await _error_code(client, name, {"sound": str(outside)}) == "not_found"
         for name in ("analyze", "hits"):
             assert await _error_code(client, name, {"sounds": [str(outside)]}) == "not_found"
-        found_hits = await _call(client, "hits", {"sounds": [wind, str(outside)], "max_hits": 3})
+        found_hits = await _call(
+            client, "hits", {"sounds": [wind, str(outside)], "max_hits": 3, "start": "peak"}
+        )
         assert found_hits["sounds"][0]["error"] is None
         assert "Not a sound in the library" in found_hits["sounds"][1]["error"]
         # Nor is a chain file: chains come as objects.
