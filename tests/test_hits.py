@@ -131,6 +131,14 @@ def test_a_bed_under_the_hits_moves_neither_start_nor_end() -> None:
         assert found[0].end_s < 0.8 and found[0].tail_cut is False, name
 
 
+def test_hits_closer_than_the_bed_span_start_on_their_own_onset() -> None:
+    # A dense take (a breaking fence): the hit before is within 100 ms, so its peak must not
+    # count as the bed, or the start falls back to the valley in its ring.
+    found = find_hits(_take([0.3, 0.38, 0.45], [0.5, 0.5, 0.6], seconds=1.0), SR, 0.05, 500)
+    assert [h.start_s for h in found.hits] == pytest.approx([0.3, 0.38, 0.45], abs=0.0021)
+    assert all(h.start_s <= t + 1 / SR for h, t in zip(found.hits, [0.3, 0.38, 0.45], strict=True))
+
+
 def test_re_hits_on_a_ring_that_has_not_died_away() -> None:
     t = np.arange(2 * SR) / SR
     x = np.zeros(2 * SR)

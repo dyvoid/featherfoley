@@ -59,6 +59,9 @@ FLOOR_PERCENTILE = 10.0
 #: valley, so a noise floor, hum, DC offset or the hit before still ringing is not the start.
 BACKGROUND_MARGIN = 1.5
 BACKGROUND_SPAN_S = 0.1
+#: After a hit, the bed reaches back no further than this before the valley: the hit before is
+#: louder earlier on, and in a dense take (a breaking fence) the next hit comes within the span.
+VALLEY_SPAN_S = 0.01
 RISE_START_DB = 3.0
 #: A hit's end is also no lower than the take's bed plus this (dB): over hum or noise the tail
 #: ends where it sinks in. The bed is what sounds before the first hit (later ones may stand on
@@ -201,7 +204,12 @@ def find_hits(
         # The level's window is centred: it hears the attack half a window early.
         bed_end = max(0, bed_end - round(sr * ENVELOPE_WINDOW_S / 2))
         span = max(hop, round(sr * BACKGROUND_SPAN_S))
-        bed_from = max(bed_end - span, int(peaks[n - 1]) * hop if n else 0)
+        if n:
+            bed_from = max(bed_end - span, lo_frame - round(sr * VALLEY_SPAN_S))
+            if bed_end <= bed_from:  # the valley is at the rise: the ring just before it
+                bed_end = lo_frame
+        else:
+            bed_from = max(bed_end - span, 0)
         behind = mag[bed_from:bed_end]
         if n == 0 and float(db[low]) > floor_db + PROMINENCE_DB:
             behind = mag[:0]  # loud from the first sample: the hit starts with the sound
