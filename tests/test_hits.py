@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import soundfile as sf
 from featherfoley.hits import find_hits
@@ -21,7 +22,7 @@ TAU = 0.04  # a decay of e every 40 ms: 30 dB down after TAU * ln(10 ** 1.5) = 0
 TAIL_30DB_S = TAU * np.log(10**1.5)
 
 
-def _take(times: list[float], amps: list[float], seconds: float = 3.0) -> np.ndarray:
+def _take(times: list[float], amps: list[float], seconds: float = 3.0) -> npt.NDArray[np.float32]:
     """Noise bursts starting at `times`, each decaying by TAU, over a -80 dBFS noise floor."""
     rng = np.random.default_rng(1)
     x = (rng.uniform(-1, 1, round(seconds * SR)) * 1e-4).astype(np.float32)
@@ -95,7 +96,7 @@ def test_noise_floor_held_tones_and_a_hit_at_the_first_sample() -> None:
     # Knocks over a loud noise floor: no hit for the floor, starts not pulled into it.
     for floor in (1e-3, 1e-2, 3e-2):
         x = _take([0.5, 1.2], [0.6, 0.6], seconds=2.0)
-        x[0] += (rng.standard_normal(x.shape[1]) * floor).astype(np.float32)
+        x[0] += (rng.standard_normal((x.shape[1],)) * floor).astype(np.float32)
         found = find_hits(x, SR, 0.05, 500)
         assert [round(h.start_s, 2) for h in found.hits] == [0.5, 1.2], floor
     assert (
