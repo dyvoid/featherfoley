@@ -4683,11 +4683,11 @@ button.ds-check:focus-visible {
 }
 
 /* One fixed width for the value and its type-in field, so a card keeps its size as values
-   and units change ("-120.0 dB", "20.0 kHz", "10000 ms" fit). */
+   and units change ("-120.0 dB", "-24.0 dBFS", "-16.0 LUFS", "10000 ms" fit). */
 .ds-knob-value-text,
 .ds-knob-input {
   box-sizing: border-box;
-  width: calc(9ch + 10px);
+  width: calc(10ch + 10px);
   max-width: 100%;
   padding: 0 4px;
   border: 1px solid transparent;
