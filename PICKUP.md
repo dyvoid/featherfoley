@@ -28,6 +28,10 @@ After v1:
   Try them on impacts, footsteps and a ringing sound; Timing and Tail are the likeliest to need
   smaller defaults.
 
+- Hits ([ADR 0038](docs/adr/0038-hit-finder-is-a-read-only-command.md)) and `analyze`'s
+  envelope were tuned on synthetic takes, not recordings: run `featherfoley hits` on real
+  knocks, footsteps and ringing metal and check the cuts; the constants top `backend/hits.py`.
+
 - Loop search ([ADR 0030](docs/adr/0030-loop-search-on-the-backend.md)) still gives one-shots
   with a long decaying tail (low-scoring) suggestions.
 
