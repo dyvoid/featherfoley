@@ -54,10 +54,16 @@ START_DROP_DB = 30.0
 #: either side counts). The first hit must rise PROMINENCE_DB above it, so a noise floor, hum
 #: or a held tone is not a hit.
 FLOOR_PERCENTILE = 10.0
-#: A hit's start must pass the loudest sample of the BACKGROUND_SPAN_S before its valley times
-#: this: a noise floor, or the hit before still ringing, is not the new hit's start.
+#: A hit's start must pass the loudest sample of the bed times BACKGROUND_MARGIN: the bed is
+#: the BACKGROUND_SPAN_S before the averaged level starts to rise RISE_START_DB over its
+#: valley, so a noise floor, hum, DC offset or the hit before still ringing is not the start.
 BACKGROUND_MARGIN = 1.5
-BACKGROUND_SPAN_S = 0.01
+BACKGROUND_SPAN_S = 0.1
+RISE_START_DB = 3.0
+#: A hit's end is also no lower than the take's bed plus this (dB): over hum or noise the tail
+#: ends where it sinks in. The bed is what sounds before the first hit (later ones may stand on
+#: a ring still dying away); a take that starts with its first hit has none.
+TAIL_FLOOR_DB = 6.0
 #: How far (ms) a start may move back, and an end either way, to land on a zero crossing.
 SNAP_MS = 2.0
 
@@ -135,7 +141,9 @@ def find_hits(
     width = max(1, round(RISE_WINDOW_S / hop_s))
     power = np.maximum(uniform_filter1d(level * level, size=width, mode="nearest"), 0.0)
     smooth = _db(np.sqrt(power))
-    floor_db = float(np.percentile(np.concatenate(([-200.0], smooth, [-200.0])), FLOOR_PERCENTILE))
+    # Silence either side, a rise window long: a sound trimmed to the hit is measured against it.
+    silence = np.full(width, -200.0)
+    floor_db = float(np.percentile(np.concatenate((silence, smooth, silence)), FLOOR_PERCENTILE))
     reach_rise = width // 2 + 1
     jump_hops = max(1, round(JUMP_WINDOW_S / hop_s))
     kept: list[int] = []
@@ -170,6 +178,7 @@ def find_hits(
     tail_ratio = 10.0 ** (-TAIL_DROP_DB / 20.0)
     margin = round(ENVELOPE_WINDOW_S / ENVELOPE_HOP_S) // 2 + 1
     starts: list[int] = []
+    beds: list[float] = []
     out: list[Hit] = []
     # Valleys: the quietest hop between consecutive hits bounds each hit's start search.
     for n, p in enumerate(peaks):
@@ -180,22 +189,40 @@ def find_hits(
         seg = mag[lo_frame:hi_frame]
         peak_frame = lo_frame + int(np.argmax(seg)) if seg.size else p * hop
         # The start: the first sample on the way up over START_DROP_DB under the peak sample,
-        # and over what was already sounding at the valley (noise, or the hit before ringing).
+        # and over the bed before it rises (noise, hum, or the hit before still ringing): back
+        # from the peak to the last hop the averaged level is near its valley's.
+        between = smooth[prev + 1 : p + 1]
+        bed_top = float(np.min(between)) + RISE_START_DB
+        near = np.flatnonzero(between <= bed_top)
+        bed_end = (prev + 1 + int(near[-1])) * hop if near.size else lo_frame
+        # ... and never past where the 5 ms level rises over it (the average is wider).
+        quiet = np.flatnonzero(db[prev + 1 : p + 1] <= bed_top)
+        bed_end = min(bed_end, (prev + 1 + int(quiet[-1])) * hop) if quiet.size else bed_end
+        # The level's window is centred: it hears the attack half a window early.
+        bed_end = max(0, bed_end - round(sr * ENVELOPE_WINDOW_S / 2))
         span = max(hop, round(sr * BACKGROUND_SPAN_S))
-        behind = mag[max(0, lo_frame + hop - span) : lo_frame + hop] if lo_frame else mag[:0]
+        bed_from = max(bed_end - span, int(peaks[n - 1]) * hop if n else 0)
+        behind = mag[bed_from:bed_end]
+        if n == 0 and float(db[low]) > floor_db + PROMINENCE_DB:
+            behind = mag[:0]  # loud from the first sample: the hit starts with the sound
         background = float(np.max(behind)) * BACKGROUND_MARGIN if behind.size else 0.0
+        beds.append(float(np.sqrt(np.mean(np.square(behind)))) if behind.size else 0.0)
         thr = max(mag[peak_frame] * 10.0 ** (-START_DROP_DB / 20.0), background)
-        rise = mag[lo_frame : peak_frame + 1]
+        # Searched from the bed on: before it, the background was not measured.
+        search = min(max(lo_frame, bed_from), peak_frame)
+        rise = mag[search : peak_frame + 1]
         over = np.flatnonzero(rise >= thr)
-        first = lo_frame + int(over[0]) if over.size else peak_frame
+        first = search + int(over[0]) if over.size else peak_frame
         starts.append(_zero_back(mono, first, reach))
+    tail_floor = (beds[0] if beds else 0.0) * 10.0 ** (TAIL_FLOOR_DB / 20.0)
     for n, p in enumerate(peaks):
         nxt_start = starts[n + 1] if n + 1 < len(starts) else frames
         # Up to half a window before the hop the next hit starts in: the centred window sees
         # its attack that early, and its attack is not this tail.
         nxt_hop = min(level.shape[0], max(p + 1, nxt_start // hop - margin))
         after = level[p:nxt_hop]
-        above = np.flatnonzero(after >= level[p] * tail_ratio)
+        tail_level = min(float(level[p]), max(float(level[p]) * tail_ratio, tail_floor))
+        above = np.flatnonzero(after >= tail_level)
         last_hop = p + int(above[-1]) if above.size else p
         tail_cut = last_hop + 1 >= nxt_hop and (nxt_hop < level.shape[0] or nxt_start >= frames)
         end = nxt_start if tail_cut else min(nxt_start, (last_hop + 1) * hop)

@@ -114,6 +114,22 @@ def test_noise_floor_held_tones_and_a_hit_at_the_first_sample() -> None:
     assert find_hits(z, SR, 0.05, 500).hits[0].start_s == 0.0
 
 
+def test_a_bed_under_the_hits_moves_neither_start_nor_end() -> None:
+    # Hum, a DC offset or noise 25-40 dB under the hits: starts on the onset, tails end in the bed.
+    rng = np.random.default_rng(4)
+    t = np.arange(2 * SR) / SR
+    beds = {
+        "hum": 0.03 * np.sin(2 * np.pi * 50 * t),
+        "dc": np.full(t.size, 0.1),
+        "noise": rng.standard_normal(t.size) * 10 ** (-30 / 20),
+    }
+    for name, bed in beds.items():
+        x = _take([0.5, 1.2], [0.6, 0.6], seconds=2.0) + bed.astype(np.float32)
+        found = find_hits(x, SR, 0.05, 500).hits
+        assert [h.start_s for h in found] == pytest.approx([0.5, 1.2], abs=0.0021), name
+        assert found[0].end_s < 0.8 and found[0].tail_cut is False, name
+
+
 def test_re_hits_on_a_ring_that_has_not_died_away() -> None:
     t = np.arange(2 * SR) / SR
     x = np.zeros(2 * SR)
@@ -127,7 +143,8 @@ def test_re_hits_on_a_ring_that_has_not_died_away() -> None:
 def test_silence_bleed_and_tiny_sounds_have_no_false_hits() -> None:
     assert find_hits(np.zeros((2, SR), dtype=np.float32), SR, 0.05, 500).count == 0
     assert find_hits(np.zeros((1, 0), dtype=np.float32), SR, 0.05, 500).count == 0
-    assert find_hits(np.full((1, 3), 0.5, dtype=np.float32), SR, 0.05, 500).count == 1
+    for frames in (3, round(0.03 * SR)):  # a sound trimmed to one hit is that hit
+        assert find_hits(np.full((1, frames), 0.5, dtype=np.float32), SR, 0.05, 500).count == 1
     # A hit 50 dB under the loudest is bleed, left out.
     assert find_hits(_take([0.3, 1.0], [0.6, 0.002]), SR, 0.05, 500).count == 1
     # Stereo: a hit in one channel is found where it is.

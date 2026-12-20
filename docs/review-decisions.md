@@ -33,6 +33,9 @@ Format: what, decision, why. Newest last within each section.
 - **The module picker scrolls the highlighted row into view with the native
   `scrollIntoView({ block: "nearest" })`**, not the chain's smooth helper: arrow presses in
   quick succession must not lag behind an animation.
+- **`hits` reads a deep tremolo as a pulse train of hits, and a dense texture (crackle, rain) as
+  a few long hits that run into each other** (`tail_cut`). Each pulse is a rise and fall that
+  clears the hit rules; textures have no single onset to cut at.
 
 ## Rejected or deferred findings
 
@@ -170,3 +173,7 @@ Format: what, decision, why. Newest last within each section.
 - **Result-row action icons are faint (about 1.6:1) until the row is hovered, selected or
   focused.** Rejected (user decision): the quiet rows are intended; the icons come up to full
   strength on the row in use.
+- **`hits` over a bed the first hit leaves no time to measure** (a hit in the first few ms over
+  hum or noise) gets a tail that runs on into the bed. Deferred: the bed is measured before the
+  first hit, and a real take has lead-in. **A DC offset near a third of full scale hides hits**
+  (they rise under 8 dB over it in RMS): remove the offset first; 0.1 and under work.
