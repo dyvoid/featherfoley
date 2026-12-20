@@ -347,7 +347,7 @@ def _analyze_one(
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate
     try:
-        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
+        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence, p.silence_threshold_db)
     except ValueError as exc:
         raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
     start, end = clamp_region(span, int(audio.shape[1]))
@@ -485,7 +485,7 @@ def _embedded_windows(
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate
     try:
-        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
+        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence, p.silence_threshold_db)
     except ValueError as exc:
         raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
     start, end = clamp_region(span, int(audio.shape[1]))
@@ -633,7 +633,7 @@ def picture(ctx: CommandContext, p: PictureParams) -> PictureResult:
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate
     try:
-        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
+        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence, p.silence_threshold_db)
     except ValueError as exc:
         raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
     start, end = clamp_region(span, int(audio.shape[1]))

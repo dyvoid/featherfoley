@@ -45,9 +45,11 @@ def resolve_region(
     start_s: float | None = None,
     end_s: float | None = None,
     trim_silence: bool = False,
+    silence_db: float | None = None,
 ) -> tuple[int, int] | None:
     """The chain `region` for a sound, or None for all of it. `start_s`/`end_s` (seconds) pick
-    a window; with `trim_silence` the silence is then cut from inside that window."""
+    a window; with `trim_silence` the silence (quieter than `silence_db`, default
+    `SILENCE_THRESHOLD_DB`) is then cut from inside that window."""
     frames = int(audio.shape[1])
     start = 0 if start_s is None else max(0, round(start_s * sample_rate))
     end = frames if end_s is None else min(frames, round(end_s * sample_rate))
@@ -59,7 +61,8 @@ def resolve_region(
             f"(the sound is {frames / sample_rate:.3f} s)."
         )
     if trim_silence:
-        inner = detect_silence(audio[:, start:end], sample_rate)
+        threshold = SILENCE_THRESHOLD_DB if silence_db is None else silence_db
+        inner = detect_silence(audio[:, start:end], sample_rate, threshold)
         start, end = start + inner[0], start + inner[1]
     if (start, end) == (0, frames):
         return None

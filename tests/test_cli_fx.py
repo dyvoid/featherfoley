@@ -376,6 +376,41 @@ def test_fx_apply_trim_silence(run: Any, tmp_path: Path) -> None:
     assert res["files"][0]["duration_s"] == pytest.approx(1.012, abs=0.002)
 
 
+def test_silence_threshold_sets_what_trim_silence_cuts(run: Any, tmp_path: Path) -> None:
+    # A tone at -20 dBFS between two seconds of -45 dBFS noise: above the default -50 (kept),
+    # below a -40 threshold (cut).
+    sr = 48000
+    rng = np.random.default_rng(5)
+    hiss = (rng.uniform(-1, 1, sr * 2) * 10 ** (-45 / 20)).astype(np.float32)
+    tone = (0.1 * np.sin(2 * np.pi * 440 * np.arange(sr) / sr)).astype(np.float32)
+    src = tmp_path / "hiss.wav"
+    sf.write(str(src), np.concatenate([hiss, tone, hiss]), sr, subtype="FLOAT")
+    chain = str(_chain(tmp_path, []))
+
+    def trimmed(*extra: str) -> float:
+        out = tmp_path / f"t{len(list(tmp_path.glob('t*.wav')))}.wav"
+        res = _ok(run("fx", "render", chain, str(src), "-o", str(out), "--trim-silence", *extra))
+        return float(res["file"]["duration_s"])
+
+    assert trimmed() == pytest.approx(5.0, abs=0.002)  # the hiss is not silence at -50
+    assert trimmed("--silence-threshold", "-40") == pytest.approx(1.012, abs=0.002)
+    measured = _ok(run("analyze", str(src), "--trim-silence", "--silence-threshold", "-40"))
+    assert measured["sounds"][0]["duration_s"] == pytest.approx(1.012, abs=0.002)
+    applied = _ok(
+        run(
+            "fx", "apply", chain, str(src), "--to", str(tmp_path / "out"),
+            "--trim-silence", "--silence-threshold", "-40",
+        )  # fmt: skip
+    )
+    assert applied["files"][0]["duration_s"] == pytest.approx(1.012, abs=0.002)
+    # Without --trim-silence it would do nothing, so it is refused; and it stays below 0 dBFS.
+    alone = run("fx", "render", chain, str(src), "-o", str(tmp_path / "x.wav"),
+                "--silence-threshold", "-40")  # fmt: skip
+    assert alone.exit_code == 2 and "needs trim_silence" in alone.output
+    loud = run("analyze", str(src), "--trim-silence", "--silence-threshold", "3")
+    assert loud.exit_code == 2
+
+
 def test_detect_silence_leaves_silent_and_tiny_sounds_whole() -> None:
     from featherfoley.fx.region import detect_silence
 

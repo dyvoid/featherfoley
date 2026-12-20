@@ -150,6 +150,19 @@ def test_export_copies_originals_without_overwriting(
     assert out["total_bytes"] == library["wind"].stat().st_size
 
 
+def test_export_puts_a_prefix_on_each_name(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    out = _ok(run("export", _fid(library["wind"]), "--to", str(tmp_path), "--prefix", "amb_"))
+    assert Path(out["files"][0]["target"]).name == "amb_forest_wind.wav"
+    zipped = _ok(
+        run("export", _fid(library["wind"]), "--zip", str(tmp_path / "p.zip"), "--prefix", "z_")
+    )
+    assert zipped["files"][0]["target"] == "z_forest_wind.wav"
+    bad = run("export", _fid(library["wind"]), "--to", str(tmp_path), "--prefix", "a/b")
+    assert bad.exit_code == 2
+
+
 def test_export_zip_and_same_names(run: Any, library: dict[str, Any], tmp_path: Path) -> None:
     other = write_sine_wav(library["root"] / "Other" / "forest_wind.wav", 400.0, 1.0)
     _ok(run("index"))

@@ -1618,6 +1618,18 @@ class ExportParams(SelectableSoundsParams):
         ".zip file to write (must not exist).",
     )
     zip: bool = Field(False, description="Write one .zip (stored, no compression) instead.")
+    prefix: str = Field(
+        default="",
+        max_length=64,
+        description='Put in front of each file\'s name ("ui_" makes "click.wav" "ui_click.wav").',
+    )
+
+    @field_validator("prefix")
+    @classmethod
+    def _plain_prefix(cls, v: str) -> str:
+        if any(c in v for c in '<>:"/\\|?*') or v != v.strip():
+            raise ValueError("prefix must be usable in a file name")
+        return v
 
 
 class ExportedFile(BaseModel):
@@ -1675,7 +1687,7 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
         try:
             with zipfile.ZipFile(to_os_path(partial), "w", zipfile.ZIP_STORED) as zf:
                 for fid, src in sources:
-                    arc = _unique_name(Path(src).name, taken)
+                    arc = _unique_name(p.prefix + Path(src).name, taken)
                     zf.write(to_os_path(src), arcname=arc)
                     total += os.path.getsize(to_os_path(src))
                     files.append(ExportedFile(file_id=fid, source=src, target=arc))
@@ -1693,7 +1705,7 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
         taken = {n.lower() for n in os.listdir(to_os_path(dest))}
         try:
             for fid, src in sources:
-                target = os.path.join(dest, _unique_name(Path(src).name, taken))
+                target = os.path.join(dest, _unique_name(p.prefix + Path(src).name, taken))
                 files.append(ExportedFile(file_id=fid, source=src, target=target))
                 shutil.copy2(to_os_path(src), to_os_path(target))
                 total += os.path.getsize(to_os_path(target))

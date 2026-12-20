@@ -33,6 +33,7 @@ from .commands import (
     select_sounds,
 )
 from .fx.loop_spec import LoopSpec
+from .fx.region import SILENCE_THRESHOLD_DB
 from .fx.split_spec import SplitSpec
 from .fx.variation_spec import VariationSpec
 
@@ -241,6 +242,27 @@ def _encode_spec(p: OutputParams, default_format: str) -> EncodeSpec:
         raise CommandError("invalid_argument", str(exc)) from exc
 
 
+#: What `silence_threshold_db` may be: from almost nothing to just under full scale.
+SILENCE_THRESHOLD_RANGE_DB = (-120.0, -1.0)
+
+
+def _silence_threshold_field() -> Any:
+    low, high = SILENCE_THRESHOLD_RANGE_DB
+    return Field(
+        default=None,
+        ge=low,
+        le=high,
+        description=f"With trim_silence: quieter than this counts as silence, in dBFS ({low:g} "
+        f"to {high:g}). Default {SILENCE_THRESHOLD_DB:g}. Lower it for quiet recordings, raise "
+        "it to cut a noise floor.",
+    )
+
+
+def _check_threshold(trim_silence: bool, threshold: float | None) -> None:
+    if threshold is not None and not trim_silence:
+        raise ValueError("silence_threshold_db needs trim_silence")
+
+
 class RegionParams(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
@@ -252,13 +274,16 @@ class RegionParams(BaseModel):
     )
     trim_silence: bool = Field(
         default=False,
-        description="Cut the silence (below -50 dBFS) from the start and end of the part.",
+        description="Cut the silence (below -50 dBFS, or silence_threshold_db) from the start "
+        "and end of the part.",
     )
+    silence_threshold_db: float | None = _silence_threshold_field()
 
     @model_validator(mode="after")
     def _ordered(self) -> RegionParams:
         if self.start is not None and self.end is not None and self.end <= self.start:
             raise ValueError("end must be after start")
+        _check_threshold(self.trim_silence, self.silence_threshold_db)
         return self
 
 
@@ -392,7 +417,14 @@ def _render_to(
     sr = probe.sample_rate
     spec = _source_depth(spec, probe, depth_from_source)
     try:
-        span = resolve_region(audio, sr, region.start, region.end, region.trim_silence)
+        span = resolve_region(
+            audio,
+            sr,
+            region.start,
+            region.end,
+            region.trim_silence,
+            region.silence_threshold_db,
+        )
     except ValueError as exc:
         raise CommandError("invalid_argument", f"{Path(source_path).name}: {exc}") from exc
     if span is not None:
@@ -563,8 +595,10 @@ class FxApplyParams(OutputParams):
     )
     trim_silence: bool = Field(
         default=False,
-        description="Cut the silence (below -50 dBFS) from the start and end of each sound.",
+        description="Cut the silence (below -50 dBFS, or silence_threshold_db) from the start "
+        "and end of each sound.",
     )
+    silence_threshold_db: float | None = _silence_threshold_field()
 
     @field_validator("suffix")
     @classmethod
@@ -579,6 +613,7 @@ class FxApplyParams(OutputParams):
             raise ValueError("sounds must not be empty")
         if bool(self.sounds) == (self.select is not None):
             raise ValueError("give sounds or select, not both")
+        _check_threshold(self.trim_silence, self.silence_threshold_db)
         return self
 
 
@@ -661,7 +696,9 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
                 source,
                 target,
                 spec,
-                RegionParams(trim_silence=p.trim_silence),
+                RegionParams(
+                    trim_silence=p.trim_silence, silence_threshold_db=p.silence_threshold_db
+                ),
                 p.bit_depth is None,
             )
             files.append(
@@ -1366,7 +1403,7 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate
     try:
-        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence)
+        span = resolve_region(audio, sr, p.start, p.end, p.trim_silence, p.silence_threshold_db)
     except ValueError as exc:
         raise CommandError("invalid_argument", f"{Path(source).name}: {exc}") from exc
     chain = chain.model_copy(update={"region": span, "stop_after": p.module})

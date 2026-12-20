@@ -76,7 +76,7 @@ peak, tail until 30 dB below it; `tail_cut` means the tail runs past the end) an
 (dominant pitch and note). Give several sounds (or `-` for stdin) to compare them in one call:
 `.sounds[i]` holds each, in order, and one that fails carries `.error` while the rest are
 measured. `--field <name>` (repeatable) returns only some; `--start`/`--end`/`--trim-silence`
-measure part of each.
+measure part of each (`--silence-threshold <dBFS>` sets what counts as silence, default -50).
 `--chain chain.json` measures the chain's output without writing a file: check a chain this way
 before `fx render` or `fx apply`, and adjust it until the numbers are right. Add `--compare` to
 measure the sound before the chain too (`.before`) and get what the chain changed (`.change`:
@@ -161,7 +161,8 @@ unknown sound fails the whole command and changes nothing.
    entry's `error`.
 5. Part of a sound: `fx render ... --start 1.2 --end 3.5` (seconds; a search hit's
    `best_offset_s` and `best_end_s` fit). `--trim-silence` (on `render` and `apply`) cuts the
-   silence from both ends, inside `--start`/`--end` when given.
+   silence from both ends, inside `--start`/`--end` when given; `--silence-threshold -60`
+   keeps quieter tails, `-40` cuts a noise floor (default -50 dBFS).
 6. Check a compressor, gate, de-esser or limiter: `featherfoley fx trace chain.json <sound> -m <module id>
    --json` gives the most it turns the sound down and where, and the reduction over time
    (`reduction_db`, one value per `step_s`). Same `--start`/`--end` as `render`.
@@ -212,7 +213,8 @@ featherfoley export <file_id> ... --zip picks.zip --json
 featherfoley paths <file_id> ... --json
 ```
 
-`export` copies the original files, keeping existing ones (it adds " (2)"). `paths` gives each
+`export` copies the original files, keeping existing ones (it adds " (2)"); `--prefix ui_`
+puts a prefix in front of each copy's name. `paths` gives each
 sound's file on disk and whether it exists.
 
 ## The library itself

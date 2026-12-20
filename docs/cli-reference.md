@@ -289,6 +289,7 @@ Runs `export` (always runs here). JSON result: `ExportResult`.
 | `SOUNDS` (required) | Sounds by file_id or indexed path; '-' reads them from stdin, one per line. |
 | `--to` PATH | Copy the original files into this folder (created if needed). |
 | `--zip` PATH | Write them into this new .zip file instead. |
+| `--prefix` STR | Put this in front of each file's name. Default: `""`. |
 
 ### `status`
 
@@ -327,7 +328,8 @@ Runs `analyze` (always runs here). JSON result: `AnalyzeResult`.
 | `--compare` | With --chain: also measure the sound before it and what it changed. |
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
-| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+| `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
 
 ### `match`
 
@@ -344,7 +346,8 @@ Runs `text_match` (a running server answers when there is one, else it runs here
 | `--chain` PATH | Score this chain's output instead, without writing a file. |
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
-| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+| `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
 
 ### `picture`
 
@@ -364,7 +367,8 @@ Runs `picture` (always runs here). JSON result: `PictureResult`.
 | `--height` INT | Pixels, 100 to 2000. Default: `600`. |
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
-| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+| `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
 
 ### `roots list`
 
@@ -433,7 +437,8 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--output` / `-o` PATH (required) | The file to write; must not exist. |
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
-| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+| `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
@@ -456,7 +461,8 @@ Runs `fx_trace` (always runs here). JSON result: `FxTraceResult`.
 | `--step` FLOAT | Milliseconds per value in the series (--json). Default: `10.0`. |
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
-| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+| `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
 
 ### `fx apply`
 
@@ -475,7 +481,8 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--to` PATH (required) | The folder to write into. |
 | `--recursive` / `-r` | Include subfolders of folders. |
 | `--suffix` STR | Added to each name before the extension. Default: `""`. |
-| `--trim-silence` | Cut the silence (below -50 dBFS) from the start and end of the sound. |
+| `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |

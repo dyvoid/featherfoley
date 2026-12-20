@@ -1048,6 +1048,9 @@ def cmd_export(
     zip_file: Annotated[
         Path | None, typer.Option("--zip", help="Write them into this new .zip file instead.")
     ] = None,
+    prefix: Annotated[
+        str, typer.Option("--prefix", help="Put this in front of each file's name.")
+    ] = "",
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
@@ -1068,6 +1071,7 @@ def cmd_export(
             "sounds": _sound_refs(sounds),
             "destination": str(dest),
             "zip": zip_file is not None,
+            "prefix": prefix,
         },
         as_json,
         config_file,
@@ -1252,7 +1256,16 @@ TrimSilenceOpt = Annotated[
     bool,
     typer.Option(
         "--trim-silence",
-        help="Cut the silence (below -50 dBFS) from the start and end of the sound.",
+        help="Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end "
+        "of the sound.",
+    ),
+]
+SilenceThresholdOpt = Annotated[
+    float | None,
+    typer.Option(
+        "--silence-threshold",
+        help="With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; "
+        "default -50).",
     ),
 ]
 
@@ -1327,6 +1340,7 @@ def cmd_fx_render(
     start: StartOpt = None,
     end: EndOpt = None,
     trim_silence: TrimSilenceOpt = False,
+    silence_threshold: SilenceThresholdOpt = None,
     fmt: FormatOpt = None,
     bit_depth: BitDepthOpt = None,
     bitrate: BitrateOpt = None,
@@ -1353,6 +1367,7 @@ def cmd_fx_render(
             "start": start,
             "end": end,
             "trim_silence": trim_silence,
+            "silence_threshold_db": silence_threshold,
             "format": fmt,
             "bit_depth": bit_depth,
             "bitrate_kbps": bitrate,
@@ -1386,6 +1401,7 @@ def cmd_fx_trace(
     start: StartOpt = None,
     end: EndOpt = None,
     trim_silence: TrimSilenceOpt = False,
+    silence_threshold: SilenceThresholdOpt = None,
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
@@ -1409,6 +1425,7 @@ def cmd_fx_trace(
             "start": start,
             "end": end,
             "trim_silence": trim_silence,
+            "silence_threshold_db": silence_threshold,
         },
         as_json,
         config_file,
@@ -1435,6 +1452,7 @@ def cmd_fx_apply(
         str, typer.Option("--suffix", help="Added to each name before the extension.")
     ] = "",
     trim_silence: TrimSilenceOpt = False,
+    silence_threshold: SilenceThresholdOpt = None,
     fmt: FormatOpt = None,
     bit_depth: BitDepthOpt = None,
     bitrate: BitrateOpt = None,
@@ -1463,6 +1481,7 @@ def cmd_fx_apply(
             "recursive": recursive,
             "suffix": suffix,
             "trim_silence": trim_silence,
+            "silence_threshold_db": silence_threshold,
             "format": fmt,
             "bit_depth": bit_depth,
             "bitrate_kbps": bitrate,
@@ -1510,6 +1529,7 @@ def cmd_analyze(
     start: StartOpt = None,
     end: EndOpt = None,
     trim_silence: TrimSilenceOpt = False,
+    silence_threshold: SilenceThresholdOpt = None,
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
@@ -1607,6 +1627,7 @@ def cmd_analyze(
             "start": start,
             "end": end,
             "trim_silence": trim_silence,
+            "silence_threshold_db": silence_threshold,
         },
         as_json,
         config_file,
@@ -1635,6 +1656,7 @@ def cmd_match(
     start: StartOpt = None,
     end: EndOpt = None,
     trim_silence: TrimSilenceOpt = False,
+    silence_threshold: SilenceThresholdOpt = None,
     as_json: JsonFlag = None,
     server: ServerFlag = None,
     config_file: ConfigFile = None,
@@ -1674,6 +1696,7 @@ def cmd_match(
             "start": start,
             "end": end,
             "trim_silence": trim_silence,
+            "silence_threshold_db": silence_threshold,
         },
         as_json,
         config_file,
@@ -1708,6 +1731,7 @@ def cmd_picture(
     start: StartOpt = None,
     end: EndOpt = None,
     trim_silence: TrimSilenceOpt = False,
+    silence_threshold: SilenceThresholdOpt = None,
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
@@ -1738,6 +1762,7 @@ def cmd_picture(
             "start": start,
             "end": end,
             "trim_silence": trim_silence,
+            "silence_threshold_db": silence_threshold,
         }
 
     def write(res: Any, execution: str, ctx: CommandContext) -> tuple[Any, str]:
