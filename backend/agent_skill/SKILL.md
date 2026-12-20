@@ -102,7 +102,8 @@ means the next hit comes before this one has died away. `-n 5` keeps the loudest
 order; `.sounds[i].count` is all of them), `--min-gap` merges hits closer than that into one
 that starts at the first (footsteps on a crunchy surface: 0.2 to 0.3). A hit starts at its
 first sound, a crack-up included; for tight game one-shots add `--start peak` to start at its
-loudest transient instead (`attack_s` shrinks; earlier cracks are then in no hit). Cut one out with
+loudest transient instead (`attack_s` shrinks; an earlier crack the level dips 6 dB after is
+then in no hit). Cut one out with
 `fx render <chain> <sound> --start <start_s> --end <end_s>` (an empty chain copies it).
 
 If you can read images, `featherfoley picture <file_id or file> -o sound.png` draws the sound:

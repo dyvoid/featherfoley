@@ -71,6 +71,9 @@ TAIL_FLOOR_DB = 6.0
 #: climbs this far (dB) over the lowest point passed: an earlier crack, not this one's rise.
 #: Lower splits off softer earlier sounds, higher keeps more of a ragged rise.
 PEAK_DIP_DB = 6.0
+#: ... and its start moves back over a soft ramp in steps this long (s), while they are still
+#: louder than at the dip.
+RAMP_STEP_S = 0.0005
 #: Which start `find_hits` gives: the first sound of the hit, or its loudest transient's onset.
 START_MODES = ("first", "peak")
 
@@ -133,10 +136,11 @@ def _peak_onset(
     first: int,
     sr: int,
 ) -> int:
-    """The onset of the transient that holds `peak_frame`: walk the level back from the peak
-    while it keeps falling (within PEAK_DIP_DB); where it climbs again, an earlier sound begins.
-    The start is then the first sample after that dip over what sounds at the dip, as for a
-    hit's own start. `first` (the hit's first sound) when there is no such dip."""
+    """The onset of the transient that holds `peak_frame`, the hit's loudest sample (of two near
+    equal cracks, whichever holds it): walk the level back while it keeps falling (within PEAK_DIP_DB); where it climbs again, an earlier sound begins.
+    The start is then the first sample after that dip over what sounds at the dip, moved back
+    over a soft ramp (while the samples are still louder than at the dip, at most half a
+    window), never before the dip. `first` (the hit's first sound) when there is no such dip."""
     top = min(peak_frame // hop, db.shape[0] - 1)
     floor_hop = max(0, search // hop)
     low_hop, low = top, float(db[top])
@@ -152,9 +156,16 @@ def _peak_onset(
         return first
     half = round(sr * ENVELOPE_WINDOW_S / 2)
     at_dip = mag[max(0, dip - half) : dip]
-    floor = max(thr, float(np.max(at_dip)) * BACKGROUND_MARGIN if at_dip.size else 0.0)
+    tail = float(np.max(at_dip)) if at_dip.size else 0.0
+    floor = max(thr, tail * BACKGROUND_MARGIN)
     over = np.flatnonzero(mag[dip : peak_frame + 1] >= floor)
-    return dip + int(over[0]) if over.size else dip
+    if not over.size:
+        return dip
+    cut = dip + int(over[0])
+    step, limit = max(1, round(sr * RAMP_STEP_S)), max(dip, cut - half)
+    while cut - step >= limit and float(np.max(mag[cut - step : cut])) > tail:
+        cut -= step
+    return cut
 
 
 def find_hits(
@@ -165,8 +176,8 @@ def find_hits(
     start: str = "first",
 ) -> Hits:
     """The hits of `audio` in time order, at least `min_gap_s` apart: the loudest `max_hits`
-    of them (still in time order); `count` is how many were found. Times are seconds from the start of
-    `audio`; `start_s` and `end_s` are cut points on zero crossings. `start="peak"` starts each
+    of them (still in time order); `count` is how many were found. Times are seconds from the
+    start of `audio`; `start_s` and `end_s` are cut points on zero crossings. `start="peak"` starts each
     hit at its loudest transient's onset, leaving out earlier cracks of the same hit (they then
     belong to no hit: ends do not move)."""
     if start not in START_MODES:
@@ -276,6 +287,7 @@ def find_hits(
             if start == "peak"
             else starts[-1]
         )
+        # On a zero crossing, and never before the hit's first sound.
         shown[-1] = max(starts[-1], _zero_back(mono, shown[-1], reach))
     tail_floor = (beds[0] if beds else 0.0) * 10.0 ** (TAIL_FLOOR_DB / 20.0)
     for n, p in enumerate(peaks):
