@@ -80,13 +80,48 @@ def test_min_gap_merges_close_hits_and_ripple_is_not_a_hit() -> None:
     assert find_hits(x, SR, 0.05, 500).count == 2
     merged = find_hits(x, SR, 0.2, 500)
     assert merged.count == 1 and merged.hits[0].peak_dbfs == pytest.approx(-4.4, abs=1.0)
-    # A flam (the second 20 ms after, before the first has fallen 12 dB) is one hit.
+    # A flam (the second 20 ms after, inside the shortest gap asked for) is one hit.
     assert find_hits(_take([0.3, 0.32], [0.4, 0.6], seconds=1.0), SR, 0.01, 500).count == 1
     # A swell then a held tone: one hit, however the 5 ms level ripples on it.
     t = np.arange(SR * 2) / SR
     swell = (0.5 * np.sin(2 * np.pi * 110 * t) * np.minimum(1, t / 0.5)).astype(np.float32)
     held = find_hits(swell[None], SR, 0.05, 500)
     assert held.count == 1 and held.hits[0].attack_s > 0.3
+
+
+def test_noise_floor_held_tones_and_a_hit_at_the_first_sample() -> None:
+    rng = np.random.default_rng(2)
+    t = np.arange(2 * SR) / SR
+    # Knocks over a loud noise floor: no hit for the floor, starts not pulled into it.
+    for floor in (1e-3, 1e-2, 3e-2):
+        x = _take([0.5, 1.2], [0.6, 0.6], seconds=2.0)
+        x[0] += (rng.standard_normal(x.shape[1]) * floor).astype(np.float32)
+        found = find_hits(x, SR, 0.05, 500)
+        assert [round(h.start_s, 2) for h in found.hits] == [0.5, 1.2], floor
+    assert (
+        find_hits((rng.standard_normal((1, SR)) * 0.03).astype(np.float32), SR, 0.05, 500).count
+        == 0
+    )
+    # A held tone, however low, is no hit; one that decays is one.
+    for f in (50.0, 110.0, 440.0):
+        tone = (0.5 * np.sin(2 * np.pi * f * t)).astype(np.float32)[None]
+        assert find_hits(tone, SR, 0.05, 500).count == 0, f
+        assert find_hits(tone * np.exp(-t / 0.6).astype(np.float32), SR, 0.05, 500).count == 1, f
+    # A burst at the very first sample keeps its start there.
+    z = np.zeros((1, SR), dtype=np.float32)
+    n = round(0.3 * SR)
+    z[0, :n] = rng.uniform(-1, 1, n) * 0.5 * np.exp(-np.arange(n) / SR / 0.05)
+    assert find_hits(z, SR, 0.05, 500).hits[0].start_s == 0.0
+
+
+def test_re_hits_on_a_ring_that_has_not_died_away() -> None:
+    t = np.arange(2 * SR) / SR
+    x = np.zeros(2 * SR)
+    for at, f in ((0.1, 220.0), (0.5, 330.0), (0.9, 150.0)):
+        a = round(at * SR)
+        x[a:] += 0.5 * np.sin(2 * np.pi * f * t[: x.size - a]) * np.exp(-t[: x.size - a] / 0.5)
+    found = find_hits(x.astype(np.float32)[None], SR, 0.05, 500)
+    assert [round(h.start_s, 2) for h in found.hits] == [0.1, 0.5, 0.9]
 
 
 def test_silence_bleed_and_tiny_sounds_have_no_false_hits() -> None:

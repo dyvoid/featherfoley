@@ -1680,8 +1680,8 @@ def cmd_hits(
             for h in s.hits:
                 tail = f"{h.tail_s:.3f}{' cut' if h.tail_cut else ''}"
                 table.add_row(
-                    f"{h.start_s:.4f}",
-                    f"{h.end_s:.4f}",
+                    f"{h.start_s:.6f}",
+                    f"{h.end_s:.6f}",
                     f"{h.peak_dbfs:.1f}",
                     f"{h.attack_s:.3f}",
                     tail,

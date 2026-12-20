@@ -2,7 +2,8 @@
 
 One detector on the level curve `envelope` uses (`analysis.level_curve`), so the two agree. A
 hit is a peak of that curve that rises at least `PROMINENCE_DB` above the quietest point since
-the hit before it; peaks closer than the minimum gap keep the louder. Its start is found on the
+the hit before it (the first: above the sound's floor), or jumps `JUMP_DB` on a ring that is
+falling; peaks closer than the minimum gap keep the louder. Its start is found on the
 samples and moved back to a zero crossing; its end is where the level stays `TAIL_DROP_DB` below
 its peak, or the next hit's start. Pure functions of planar float32 audio and its rate.
 
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import numpy.typing as npt
+from scipy.ndimage import uniform_filter1d
 from scipy.signal import find_peaks
 
 from .analysis import (
@@ -31,7 +33,16 @@ from .analysis import (
 #: A peak of the level curve must rise this far (dB) above the quietest point between it and
 #: the hit before to count as a hit of its own: lower finds softer re-hits and bounces, higher
 #: keeps only clear hits.
-PROMINENCE_DB = 12.0
+PROMINENCE_DB = 8.0
+#: Or a peak that jumps this far (dB) within JUMP_WINDOW_S, once the level has fallen FALL_DB
+#: since the hit before: a hit on a ring that has not died away (a swell never falls). Lower
+#: finds softer re-hits, higher only clear ones.
+JUMP_DB = 6.0
+JUMP_WINDOW_S = 0.03
+FALL_DB = 3.0
+#: Both rises are judged on the level averaged over this long, so the ripple of a low tone in the
+#: 5 ms curve is not a rise; the times still come from the 5 ms curve.
+RISE_WINDOW_S = 0.02
 #: Hits more than this far (dB) under the loudest are left out: bleed, room tone, a far step.
 RANGE_DB = 40.0
 #: Nothing quieter than this (dBFS, level curve) is a hit.
@@ -39,9 +50,14 @@ MIN_LEVEL_DBFS = -60.0
 #: The start is the first sample over this far (dB) under the hit's peak sample, searched back
 #: from the peak to the quietest point before it.
 START_DROP_DB = 30.0
-#: A start must also pass the loudest sample at the valley before it times this: what still
-#: rings from the hit before is not the new hit's start.
+#: The sound's floor: this percentile of its level curve (its quietest stretches; silence
+#: either side counts). The first hit must rise PROMINENCE_DB above it, so a noise floor, hum
+#: or a held tone is not a hit.
+FLOOR_PERCENTILE = 10.0
+#: A hit's start must pass the loudest sample of the BACKGROUND_SPAN_S before its valley times
+#: this: a noise floor, or the hit before still ringing, is not the new hit's start.
 BACKGROUND_MARGIN = 1.5
+BACKGROUND_SPAN_S = 0.01
 #: How far (ms) a start may move back, and an end either way, to land on a zero crossing.
 SNAP_MS = 2.0
 
@@ -116,13 +132,33 @@ def find_hits(
     # A hit rises PROMINENCE_DB above the quietest point since the hit before (only the left
     # side counts: the next hit may come before this one has died away). A higher peak that
     # does not is the same hit still rising, so it takes the place of the one before.
+    width = max(1, round(RISE_WINDOW_S / hop_s))
+    power = np.maximum(uniform_filter1d(level * level, size=width, mode="nearest"), 0.0)
+    smooth = _db(np.sqrt(power))
+    floor_db = float(np.percentile(np.concatenate(([-200.0], smooth, [-200.0])), FLOOR_PERCENTILE))
+    reach_rise = width // 2 + 1
+    jump_hops = max(1, round(JUMP_WINDOW_S / hop_s))
     kept: list[int] = []
+    tops: list[float] = []
     for c in cands - 1:
-        valley = float(np.min(db[kept[-1] + 1 : c + 1])) if kept else -200.0
-        if db[c] - valley >= PROMINENCE_DB:
+        top = float(np.max(smooth[max(0, c - reach_rise) : c + reach_rise + 1]))
+        if kept:
+            valley = float(np.min(smooth[kept[-1] + 1 : c + 1]))
+        else:
+            # The first rises from the floor, or from whatever is quieter before it.
+            valley = min(float(np.min(smooth[: c + 1])), floor_db)
+        jumped = False
+        if kept:
+            # Only on a ring that has been falling: a swell still rising is the same hit.
+            before = float(smooth[max(c - jump_hops, kept[-1])])
+            fell = tops[-1] - valley >= FALL_DB
+            jumped = fell and top - before >= JUMP_DB
+        if top - valley >= PROMINENCE_DB or jumped:
             kept.append(int(c))
+            tops.append(top)
         elif kept and db[c] > db[kept[-1]]:
             kept[-1] = int(c)
+            tops[-1] = max(tops[-1], top)
     # Every hit is placed before any is dropped: a hit's start and end depend on its
     # neighbours, also the ones `max_hits` leaves out.
     peaks = np.asarray(kept, dtype=np.int64)
@@ -144,8 +180,10 @@ def find_hits(
         seg = mag[lo_frame:hi_frame]
         peak_frame = lo_frame + int(np.argmax(seg)) if seg.size else p * hop
         # The start: the first sample on the way up over START_DROP_DB under the peak sample,
-        # and over what was already sounding at the valley (the hit before still ringing).
-        background = float(mag[lo_frame : lo_frame + hop].max()) * BACKGROUND_MARGIN
+        # and over what was already sounding at the valley (noise, or the hit before ringing).
+        span = max(hop, round(sr * BACKGROUND_SPAN_S))
+        behind = mag[max(0, lo_frame + hop - span) : lo_frame + hop] if lo_frame else mag[:0]
+        background = float(np.max(behind)) * BACKGROUND_MARGIN if behind.size else 0.0
         thr = max(mag[peak_frame] * 10.0 ** (-START_DROP_DB / 20.0), background)
         rise = mag[lo_frame : peak_frame + 1]
         over = np.flatnonzero(rise >= thr)
@@ -175,7 +213,7 @@ def find_hits(
             Hit(
                 start_s=round(start / sr, 6),
                 peak_s=round(peak_frame / sr, 6),
-                end_s=round(end / sr, 6),
+                end_s=round(float(end) / sr, 6),
                 peak_dbfs=round(20.0 * math.log10(peak_amp), 2) if peak_amp > 0 else -120.0,
                 attack_s=round((high_i - low_i) * hop_s, 4),
                 tail_s=round(max(0.0, end / sr - float(p + 0.5) * hop_s), 4),

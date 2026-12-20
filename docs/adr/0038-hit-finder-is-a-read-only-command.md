@@ -24,7 +24,9 @@ would leave most of its settings without meaning for hits and tie a measurement 
    It writes nothing; a hit is cut out with `fx render --start/--end`, which already exists.
 2. **One detector, on the envelope `analyze` reports.** Hits are found on the same RMS level
    curve as `envelope` (`analysis.level_curve`): a hit is a peak that rises far enough above the
-   quietest point since the previous one (prominence, in dB), at least a minimum gap after it.
+   quietest point since the previous one (the first: above the sound's floor), or that jumps
+   sharply on a ring that is still falling, at least a minimum gap after the one before. Only
+   the rise before a peak counts, so the next hit may land before this one has died away.
    Its end is where its level stays the tail drop below its own peak, or the next hit's start.
    The detector lives in `backend/hits.py`; its tunables are the constants at its top.
 3. **Times are sample-accurate cut points.** The envelope gives a hit's place to the hop; the
