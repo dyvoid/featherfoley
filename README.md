@@ -242,17 +242,13 @@ sounds).
 
 ### Verification and testing
 
-```powershell
-# Python lint, format, type check, and test suite
-uv run --extra dev ruff check backend tests
-uv run --extra dev black --check backend tests
-uv run --extra dev mypy backend tests
-uv run --extra dev pytest -v -p no:cacheprovider
+The checks CI runs, with its own commands: lint, format and type checks for Python and the web UI,
+the production build, and with `-Full` the pytest and e2e suites. `scripts/check.sh` is the same
+for sh.
 
-# Frontend TypeScript check and production bundle build, then the e2e suite
-cd web
-npm run build
-npm run test:e2e
+```powershell
+powershell -File scripts\check.ps1
+powershell -File scripts\check.ps1 -Full
 ```
 
 ### Troubleshooting

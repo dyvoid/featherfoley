@@ -55,8 +55,9 @@ Never claim a runtime, audio or visual result you did not observe; say what you 
 - Add a row to `docs/ROADMAP.md` without the user's explicit permission
 
 ## Python (`backend/`)
-- Python 3.11+ with `uv` only (commit `uv.lock`). Type hints on every function; run `ruff`, `black`
-  and `mypy` before calling Python changes done.
+- Python 3.11+ with `uv` only (commit `uv.lock`). Type hints on every function; run
+  `scripts/check.sh` (or `check.ps1`) before calling changes done: CI's own static checks, mypy
+  also as on Linux. `--full` adds pytest and e2e; run the tests you touched instead while building.
 - Baseline hardware is in the [overview's Constraints](docs/architecture/overview.md#constraints) (8 GB VRAM, batch 32, `fp16` under `inference_mode`). The
   user's machines vary; ask before changing VRAM budgets, batch sizes or model checkpoints.
 - Windows paths: handle Unicode, extended-length (>260 chars) and case-insensitive forward-slash
@@ -70,8 +71,9 @@ Never claim a runtime, audio or visual result you did not observe; say what you 
   `ds-segmented`, `DsKnob`). One audio stream plays at a time.
 - Accents by category, never per element: `--primary` user intent, `--accent-2` live audio signal,
   `--accent-1` processing, `--accent-3` machine-proposed, `--success/--danger/--warning` status only.
-- Verify with `npm run build`; for keyboard, focus or dialog changes also `typecheck:e2e` and the
-  e2e specs for the area you touched plus `smoke.spec.ts` (`npx playwright test <files>`). CI runs
+- Verify with `scripts/check.sh` (or `check.ps1`), as for Python; for keyboard, focus or dialog
+  changes also the e2e specs for the area you touched plus `smoke.spec.ts`
+  (`npx playwright test <files>`). CI runs
   the full e2e suite on every push, so run it locally (`npm run test:e2e`) only when you change
   shared code: `web/e2e/fixtures.ts`, the app shell or keyboard routing. A new keyboard rule still
   needs a Keyboard Contract row and a test. Browser checks reuse `web/e2e/fixtures.ts` (typed mock

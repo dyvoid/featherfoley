@@ -143,12 +143,14 @@ CI is load-bearing for this strategy -- slow or weak pipelines break the entire 
 
 Before anything lands on `develop` or `main` (CI runs on pushes to both and on pull requests targeting them):
 
-- Linting, formatting, and type checks must pass (`ruff`, `black --check`, `mypy` for Python; `npm run build`, which type-checks with `tsc -b`, and `npm run typecheck:e2e` for Web)
+- `scripts/check.sh` passes: CI's jobs call it, so it holds the exact commands (lint, format and type
+  checks for Python and Web; with `--full`, pytest and the e2e suite). Run it before handing off;
+  `scripts/check.ps1` is the same for PowerShell.
 - All existing `pytest` tests must pass (including window determinism, manifest diffing, and path normalization)
-- The web e2e suite (`npm run test:e2e`, Playwright against a mocked API) must pass; it encodes the [Keyboard Contract](testing/keyboard-contract.md)
+- The web e2e suite (Playwright against a mocked API) must pass; it encodes the [Keyboard Contract](testing/keyboard-contract.md)
 - New code must be covered by tests -- AI optimizes for code that *looks* correct, not code that *is* correct
 - Build must succeed
-- `PICKUP.md` stays within its cap and allowed sections (`scripts/check-pickup.sh`)
+- `PICKUP.md` stays within its cap and allowed sections (`scripts/check-pickup.sh`, also run by `scripts/check.sh`)
 
 ---
 

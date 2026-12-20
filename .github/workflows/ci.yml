@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check PICKUP.md
-        run: sh scripts/check-pickup.sh
+        run: sh scripts/check.sh pickup
 
   backend:
     name: Backend (Python 3.12 · Ruff · Black · Mypy · Pytest)
@@ -51,17 +51,8 @@ jobs:
           uv sync --extra dev --no-install-package torch
           uv pip install --torch-backend=cpu torch
 
-      - name: Lint with Ruff
-        run: uv run ruff check backend tests
-
-      - name: Format check with Black
-        run: uv run black --check backend tests
-
-      - name: Type check with Mypy
-        run: uv run mypy backend tests
-
-      - name: Run Pytest suite
-        run: uv run pytest -v -p no:cacheprovider
+      - name: Ruff, Black, Mypy and Pytest (scripts/check.sh, as run locally)
+        run: sh scripts/check.sh --full backend
 
   web:
     name: Web UI (Node 20 · TypeScript · Vite Build)
@@ -83,8 +74,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Type check & build production bundle
-        run: npm run build
+      - name: Type check & build production bundle (scripts/check.sh)
+        working-directory: .
+        run: sh scripts/check.sh web
 
   web-e2e:
     name: Web E2E (Playwright · mocked API)
@@ -112,11 +104,9 @@ jobs:
       - name: Set up uv (the mock's Split route runs the real Python planner)
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
 
-      - name: Type check e2e specs
-        run: npm run typecheck:e2e
-
-      - name: Run e2e suite
-        run: npm run test:e2e
+      - name: Type check e2e specs and run the suite (scripts/check.sh)
+        working-directory: .
+        run: sh scripts/check.sh --full e2e
 
       - name: Upload Playwright report on failure
         if: failure()
