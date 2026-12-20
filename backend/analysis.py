@@ -557,7 +557,8 @@ def _level_curve(audio: Audio, sr: int) -> tuple[F64, int]:
             if part.shape[0] % hop:
                 sums[first + whole] += float(np.square(part[whole * hop :]).sum())
     width = max(1, round(ENVELOPE_WINDOW_S / ENVELOPE_HOP_S))
-    power = uniform_filter1d(sums, size=width, mode="constant") / (hop * audio.shape[0])
+    # "nearest": a sound loud from its first sample reads loud there, not as a rise from silence.
+    power = uniform_filter1d(sums, size=width, mode="nearest") / (hop * audio.shape[0])
     return np.sqrt(np.maximum(power, 0.0)), hop
 
 

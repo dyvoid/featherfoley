@@ -773,7 +773,7 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 `EnvelopeInfo`
 
 - `time_to_peak_s` (number or null): When the level peaks (5 ms RMS), from the start of the part measured.
-- `attack_s` (number or null): Rise from 10% to 90% of the peak level: about 0.005 for a hit (the shortest it reads), longer for a swell. Precise to 1 ms.
+- `attack_s` (number or null): Rise from 10% to 90% of the peak level: a few ms or less for a hit, longer for a swell. Read every 1 ms; noise-like sounds jitter by a few ms.
 - `tail_s` (number or null): From the peak until the level falls 30 dB below it and stays there: how long it rings out.
 - `tail_cut` (boolean): The level is still within 30 dB of the peak at the end: the tail is cut off or the sound sustains, so tail_s is a minimum.
 

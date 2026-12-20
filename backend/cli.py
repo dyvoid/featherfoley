@@ -1530,7 +1530,8 @@ def cmd_analyze(
     def render_one(res: SoundAnalysis) -> None:
         if res.error is not None:
             console.print(
-                f"[bold]{escape(Path(res.source).name)}[/bold]: [red]{escape(res.error)}[/red]"
+                f"[bold]{escape(Path(res.source).name)}[/bold]: [red]{escape(res.error)}[/red]",
+                soft_wrap=True,
             )
             return
         what = " (chain output)" if res.chain_applied else ""

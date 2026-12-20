@@ -277,7 +277,8 @@ def test_analyze_several_sounds_and_one_that_fails(
     assert other["error"] is None and other["source_file_id"] is None
     assert other["envelope"]["tail_cut"] is True and other["levels"] is None
     # Every sound failing fails the call, with the first one's exit code.
-    assert run("analyze", str(gone), str(tmp_path / "nope2.wav")).exit_code == 3
+    failed = run("analyze", str(gone), str(tmp_path / "nope2.wav"))
+    assert failed.exit_code == 3 and "and 1 more failed" in failed.output
 
 
 # --- Compare and the render peak report ---------------------------------------------------------
@@ -318,6 +319,10 @@ def test_a_clipping_chain_is_reported(run: Any, library: dict[str, Any], tmp_pat
     assert out["levels"]["peak_dbfs"] > 0
     assert out["warnings"] and "above full scale" in out["warnings"][0]
     assert out["change"]["peak_change_db"] == pytest.approx(24.0, abs=0.05)
+    # Each sound's warnings reach stderr, named when there are several.
+    two = run("analyze", str(library["wind"]), str(library["wind"]), "--chain", str(hot))
+    assert two.exit_code == 0
+    assert two.stderr.count(f"Warning: {library['wind'].name}: Peak") == 2
 
     target = tmp_path / "hot.wav"
     res = _ok(run("fx", "render", str(hot), str(library["wind"]), "-o", str(target)))

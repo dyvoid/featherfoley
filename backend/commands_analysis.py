@@ -147,8 +147,8 @@ class EnvelopeInfo(BaseModel):
         description="When the level peaks (5 ms RMS), from the start of the part measured."
     )
     attack_s: float | None = Field(
-        description="Rise from 10% to 90% of the peak level: about 0.005 for a hit (the "
-        "shortest it reads), longer for a swell. Precise to 1 ms."
+        description="Rise from 10% to 90% of the peak level: a few ms or less for a hit, "
+        "longer for a swell. Read every 1 ms; noise-like sounds jitter by a few ms."
     )
     tail_s: float | None = Field(
         description="From the peak until the level falls 30 dB below it and stays there: how "
@@ -237,6 +237,15 @@ class AnalyzeResult(BaseModel):
     count: int = Field(description="Sounds measured or failed: one entry each.")
     sounds: list[SoundAnalysis] = Field(description="In the order given.")
 
+    @property
+    def warnings(self) -> list[str]:
+        """Every sound's warnings, named when there are several: what the CLI prints to stderr.
+        Not part of the result (each sound carries its own)."""
+        many = len(self.sounds) > 1
+        return [
+            f"{Path(s.source).name}: {w}" if many else w for s in self.sounds for w in s.warnings
+        ]
+
 
 def _measure(audio: Any, sr: int, want: set[str]) -> Measurements:
     from .analysis import envelope, levels, loudness, onsets, pitch, silence, spectrum, stereo
@@ -323,7 +332,8 @@ def analyze(ctx: CommandContext, p: AnalyzeParams) -> AnalyzeResult:
             out.append(SoundAnalysis(source=source, source_file_id=fid, error=exc.message))
     if first_error is not None and all(s.error is not None for s in out):
         # Nothing measured: fail the call with the first sound's error (and its exit code).
-        raise first_error
+        more = f" (and {len(out) - 1} more failed)" if len(out) > 1 else ""
+        raise CommandError(first_error.code, first_error.message + more) from first_error
     return AnalyzeResult(count=len(out), sounds=out)
 
 
