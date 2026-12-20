@@ -128,11 +128,11 @@ function renderModule(
     }
     case "normalize": {
       if (p.mode === "loudness") {
-        // Close enough for the UI: mean power as loudness, without the K-weighting or gating.
+        // Close enough for the UI: power summed over channels (as BS.1770 does), without the
+        // K-weighting or gating.
         let sum = 0;
-        let n = 0;
-        for (const ch of chs) for (const v of ch) (sum += v * v), n++;
-        const lufs = -0.691 + 10 * Math.log10(sum / Math.max(1, n) || 1e-30);
+        for (const ch of chs) for (const v of ch) sum += v * v;
+        const lufs = -0.691 + 10 * Math.log10(sum / Math.max(1, chs[0]?.length ?? 0) || 1e-30);
         const k = lufs > -70 ? Math.pow(10, (num(p, "target_lufs", -16) - lufs) / 20) : 1;
         info[m.id] = { scale: k };
         return scaled(chs, k);
