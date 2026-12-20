@@ -350,7 +350,7 @@ def cmd_search(
             "favorites_only": favorites,
             "user_tag": user_tag,
             "min_loop_score": min_loop,
-            "folders": folder_filter or None,
+            "folders": _absolute_folders(folder_filter),
             "sort": sort,
             "offset": offset,
             "detail": detail,
@@ -815,7 +815,7 @@ def cmd_browse(
             "min_duration": min_dur,
             "max_duration": max_dur,
             "min_loop_score": min_loop,
-            "folders": folder_filter or None,
+            "folders": _absolute_folders(folder_filter),
             "sort": sort,
             "offset": offset,
             "limit": limit,
@@ -900,7 +900,7 @@ def cmd_duplicates(
             "format": format_filter,
             "min_duration": min_dur,
             "max_duration": max_dur,
-            "folders": folder_filter or None,
+            "folders": _absolute_folders(folder_filter),
             "offset": offset,
             "limit": limit,
         },
@@ -956,7 +956,7 @@ def cmd_select(
             "min_duration": min_dur,
             "max_duration": max_dur,
             "min_loop_score": min_loop,
-            "folders": folder_filter or None,
+            "folders": _absolute_folders(folder_filter),
             "limit": limit,
         },
         as_json,
@@ -2405,6 +2405,15 @@ def cmd_skill_show(
 
 
 _FILE_ID = re.compile(r"[0-9a-f]{24}")
+
+
+def _absolute_folders(folders: list[str] | None) -> list[str] | None:
+    """`--folder` values made absolute against this shell's working directory, as sound
+    references are: the filter matches indexed (absolute) paths, so a relative one matched
+    nothing. Blank values are left for the command to refuse."""
+    if not folders:
+        return None
+    return [os.path.abspath(f) if f.strip() else f for f in folders]
 
 
 def _absolute_reference(reference: str) -> str:

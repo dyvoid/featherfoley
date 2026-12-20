@@ -358,6 +358,15 @@ def test_search_pages_sorts_and_filters_by_folder(run: Any, library: dict[str, A
     ]
 
 
+def test_folder_filter_takes_a_relative_path(
+    run: Any, library: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Made absolute against the working folder, as sound references are.
+    monkeypatch.chdir(library["root"])
+    found = _json(run("search", "fmt:wav", "--folder", "Ambience"))["searches"][0]
+    assert found["total"] == 2
+
+
 def test_format_eta_two_largest_units() -> None:
     assert commands.format_eta(0) == "0s"
     assert commands.format_eta(45) == "45s"
