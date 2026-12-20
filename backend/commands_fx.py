@@ -254,7 +254,8 @@ def _silence_threshold_field() -> Any:
         le=high,
         description=f"With trim_silence: quieter than this counts as silence, in dBFS ({low:g} "
         f"to {high:g}). Default {SILENCE_THRESHOLD_DB:g}. Lower it for quiet recordings, raise "
-        "it to cut a noise floor.",
+        "it to cut a noise floor; a sound that never gets louder is left whole. analyze's "
+        "silence measurement stays at the default.",
     )
 
 
@@ -603,7 +604,9 @@ class FxApplyParams(OutputParams):
     @field_validator("suffix")
     @classmethod
     def _plain_suffix(cls, v: str) -> str:
-        if any(c in v for c in '<>:"/\\|?*') or v != v.strip():
+        from .filenames import usable_in_name
+
+        if not usable_in_name(v):
             raise ValueError("suffix must be usable in a file name")
         return v
 

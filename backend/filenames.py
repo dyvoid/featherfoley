@@ -13,6 +13,14 @@ _WINDOWS_RESERVED_NAMES = frozenset(
 
 #: Longest stem kept.
 MAX_STEM = 120
+#: Longest file name (one path component) Windows and most other file systems take.
+MAX_NAME = 255
+
+
+def usable_in_name(part: str) -> bool:
+    """`part` (a prefix or suffix added to file names) has nothing a Windows file name refuses:
+    no `<>:"/\\|?*`, no control characters, no surrounding spaces."""
+    return part == part.strip() and not any(c in '<>:"/\\|?*' or ord(c) < 32 for c in part)
 
 
 def strip_known_extension(name: str) -> str:

@@ -159,8 +159,24 @@ def test_export_puts_a_prefix_on_each_name(
         run("export", _fid(library["wind"]), "--zip", str(tmp_path / "p.zip"), "--prefix", "z_")
     )
     assert zipped["files"][0]["target"] == "z_forest_wind.wav"
-    bad = run("export", _fid(library["wind"]), "--to", str(tmp_path), "--prefix", "a/b")
-    assert bad.exit_code == 2
+    for bad in ("a/b", "a\x01b", " a"):
+        assert (
+            run("export", _fid(library["wind"]), "--to", str(tmp_path), "--prefix", bad).exit_code
+            == 2
+        )
+
+
+def test_export_refuses_a_prefix_that_makes_a_name_too_long(
+    run: Any, library: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from featherfoley import filenames
+
+    monkeypatch.setattr(filenames, "MAX_NAME", len("forest_wind.wav") + 3)
+    ok = run("export", _fid(library["wind"]), "--to", str(tmp_path / "a"), "--prefix", "ab_")
+    assert ok.exit_code == 0, ok.output
+    res = run("export", _fid(library["wind"]), "--to", str(tmp_path / "b"), "--prefix", "abc_")
+    assert res.exit_code == 2 and "longer than" in res.output
+    assert not (tmp_path / "b").exists()
 
 
 def test_export_zip_and_same_names(run: Any, library: dict[str, Any], tmp_path: Path) -> None:

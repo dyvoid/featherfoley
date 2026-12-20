@@ -51,8 +51,8 @@ featherfoley search "whoosh" -q "swish" -q "swoosh" --format wav --json
   description.
 - `-k` sets how many results each query returns; each search also gives `.total`, so page on
   with `--offset`. `--sort` orders by name, duration or loudness instead of relevance, and
-  `--folder` keeps to one folder and everything under it (repeat it for several); give an
-  absolute path, as the sounds are indexed.
+  `--folder` keeps to one folder and everything under it (repeat it for several); the CLI
+  takes a relative path, MCP needs an absolute one, as the sounds are indexed.
 - `featherfoley similar <file_id or any audio file> -k 10 --json` finds sounds that sound like
   it, best first, without the reference itself. Each hit's `scores.clap_score` is how alike
   the two sound (audio against audio), and `match_level` grades it.

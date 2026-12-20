@@ -1265,7 +1265,7 @@ SilenceThresholdOpt = Annotated[
     typer.Option(
         "--silence-threshold",
         help="With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; "
-        "default -50).",
+        "default -50). A sound that never gets louder than it is left whole.",
     ),
 ]
 

@@ -1627,7 +1627,9 @@ class ExportParams(SelectableSoundsParams):
     @field_validator("prefix")
     @classmethod
     def _plain_prefix(cls, v: str) -> str:
-        if any(c in v for c in '<>:"/\\|?*') or v != v.strip():
+        from .filenames import usable_in_name
+
+        if not usable_in_name(v):
             raise ValueError("prefix must be usable in a file name")
         return v
 
@@ -1673,6 +1675,14 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
         more = f" and {len(gone) - 5} more" if len(gone) > 5 else ""
         raise CommandError("not_found", f"Not on disk: {', '.join(gone[:5])}{more}")
 
+    from .filenames import MAX_NAME
+
+    too_long = [src for _, src in sources if len(p.prefix + Path(src).name) > MAX_NAME]
+    if too_long:
+        raise CommandError(
+            "invalid_argument",
+            f"With the prefix, the name is longer than {MAX_NAME} characters: {too_long[0]}",
+        )
     dest = os.path.abspath(p.destination)
     files: list[ExportedFile] = []
     total = 0

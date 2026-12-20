@@ -329,7 +329,7 @@ Runs `analyze` (always runs here). JSON result: `AnalyzeResult`.
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
 | `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
-| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). A sound that never gets louder than it is left whole. |
 
 ### `match`
 
@@ -347,7 +347,7 @@ Runs `text_match` (a running server answers when there is one, else it runs here
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
 | `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
-| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). A sound that never gets louder than it is left whole. |
 
 ### `picture`
 
@@ -368,7 +368,7 @@ Runs `picture` (always runs here). JSON result: `PictureResult`.
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
 | `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
-| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). A sound that never gets louder than it is left whole. |
 
 ### `roots list`
 
@@ -438,7 +438,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
 | `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
-| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). A sound that never gets louder than it is left whole. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
@@ -462,7 +462,7 @@ Runs `fx_trace` (always runs here). JSON result: `FxTraceResult`.
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
 | `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
-| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). A sound that never gets louder than it is left whole. |
 
 ### `fx apply`
 
@@ -482,7 +482,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--recursive` / `-r` | Include subfolders of folders. |
 | `--suffix` STR | Added to each name before the extension. Default: `""`. |
 | `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
-| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). |
+| `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). A sound that never gets louder than it is left whole. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default: from the name. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
