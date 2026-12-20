@@ -155,6 +155,29 @@ def test_normalize_hits_target_peak() -> None:
     assert np.array_equal(_render(silent, _chain(_mod("n", "normalize"))), silent)
 
 
+def test_normalize_to_loudness_hits_the_target_and_keeps_the_length() -> None:
+    from featherfoley.analysis import integrated_lufs
+
+    chain = _chain(
+        ModuleSpec(
+            id="n",
+            type="normalize",
+            version=2,
+            params={"mode": "loudness", "target_lufs": -20.0},
+        )
+    )
+    for x in (_noise(frames=SR * 3), _sine(1000.0, SR * 2, 0.05), _noise(1, frames=SR // 10)):
+        y = _render(x, chain)
+        assert y.shape == x.shape
+        assert integrated_lufs(y, SR) == pytest.approx(-20.0, abs=0.01)
+    # Silence (below the loudness gate) is left alone, as in peak mode.
+    quiet = (_noise(frames=SR) * 1e-5).astype(np.float32)
+    assert np.array_equal(_render(quiet, chain), quiet)
+    # A version-1 chain still normalizes the peak.
+    v1 = _render(_noise(), _chain(_mod("n", "normalize", peak_dbfs=-3.0)))
+    assert dsp.peak_of(v1) == pytest.approx(10 ** (-3 / 20), rel=1e-6)
+
+
 def test_fades_shape_the_ends_only() -> None:
     x = np.ones((1, SR), dtype=np.float32)
     y = _render(x, _chain(_mod("f", "fades", fade_in_ms=100, fade_out_ms=200, curve="linear")))
@@ -228,6 +251,8 @@ def test_clipper_below_knee_is_untouched() -> None:
     [
         ("gain", {"gain_db": 30.0}),
         ("normalize", {"peak_dbfs": 1.0}),
+        ("normalize", {"mode": "lufs"}),
+        ("normalize", {"target_lufs": 0.0}),
         ("clipper", {"reduction_db": 13.0}),
         ("fades", {"curve": "exponential"}),
         ("eq", {"low": {"type": "shelf", "q": 3.0}}),

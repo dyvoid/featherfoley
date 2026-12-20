@@ -41,9 +41,9 @@
     },
     {
       "type": "normalize",
-      "version": 1,
+      "version": 2,
       "label": "Normalize",
-      "description": "Scale so the highest peak lands on a target level.",
+      "description": "Scale so the highest peak, or the loudness, lands on a target level.",
       "category": "Level",
       "changes_length": false,
       "delta": false,
@@ -53,6 +53,20 @@
       "params": {
         "additionalProperties": false,
         "properties": {
+          "mode": {
+            "default": "peak",
+            "description": "Peak lines up the loudest sample; Loudness lines up how loud the sound sounds (integrated LUFS), so sounds normalized this way play at an even level.",
+            "enum": [
+              "peak",
+              "loudness"
+            ],
+            "labels": {
+              "loudness": "Loudness",
+              "peak": "Peak"
+            },
+            "title": "Normalize to",
+            "type": "string"
+          },
           "peak_dbfs": {
             "default": -1.0,
             "description": "Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room for MP3 and Ogg encoding, which can push peaks up a little.",
@@ -67,10 +81,35 @@
               -6.0
             ],
             "scale": "linear",
+            "shown_when": {
+              "mode": "peak"
+            },
             "step": 0.1,
             "title": "Peak",
             "type": "number",
             "unit": "dBFS"
+          },
+          "target_lufs": {
+            "default": -16.0,
+            "description": "Scales the sound so its integrated loudness lands here; the length stays the same. Peaks can pass 0 dBFS on a quiet, peaky sound: put a Limiter after it. A sound shorter than 0.4 s is measured whole, without gating, so treat it as approximate. Silence is left alone.",
+            "maximum": -5.0,
+            "minimum": -40.0,
+            "quick_values": [
+              -12.0,
+              -14.0,
+              -16.0,
+              -18.0,
+              -20.0,
+              -23.0
+            ],
+            "scale": "linear",
+            "shown_when": {
+              "mode": "loudness"
+            },
+            "step": 0.5,
+            "title": "Loudness",
+            "type": "number",
+            "unit": "LUFS"
           }
         },
         "title": "NormalizeParams",

@@ -38,7 +38,11 @@ function summarizeSettings(m: ChainModule, def: ModuleDef | undefined): string {
     case "gain":
       return `Gain ${signed(num(m, "gain_db"))} dB`;
     case "normalize":
-      return `Peak normalized to ${num(m, "peak_dbfs").toFixed(1)} dB`;
+      return m.params.mode === "loudness"
+        ? `Loudness normalized to ${Number(
+            m.params.target_lufs ?? def?.params.properties.target_lufs?.default ?? 0
+          ).toFixed(1)} LUFS`
+        : `Peak normalized to ${num(m, "peak_dbfs").toFixed(1)} dB`;
     case "clipper": {
       const knee = num(m, "knee");
       return `Clipper: peaks ${num(m, "reduction_db").toFixed(1)} dB down (${

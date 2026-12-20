@@ -316,6 +316,24 @@ def _rounded_lufs(power: float | None) -> float | None:
     return round(val, 2) if val > ABSOLUTE_GATE_LUFS else None
 
 
+def _integrated_power(momentary: F64, whole: float) -> float | None:
+    """The gated mean power over the momentary windows; a sound shorter than one window is
+    measured whole, ungated."""
+    return _gated_mean(momentary, RELATIVE_GATE_LU) if momentary.size else whole
+
+
+def integrated_lufs(audio: Audio, sr: int) -> float | None:
+    """Integrated loudness (BS.1770, gated), unrounded; None below the absolute gate. What
+    Normalize's loudness mode aims at; `loudness` reports the same figure, rounded."""
+    sums, whole = _block_powers(audio, sr)
+    hop = max(1, round(sr * LOUDNESS_HOP_S))
+    power = _integrated_power(_windows(sums, MOMENTARY_BLOCKS, hop), whole)
+    if power is None:
+        return None
+    val = _lufs(power)
+    return val if val > ABSOLUTE_GATE_LUFS else None
+
+
 def loudness(audio: Audio, sr: int) -> Loudness:
     """Integrated, momentary-max and short-term-max loudness and the loudness range. A sound
     shorter than a window is measured whole for it; the range needs one short-term window."""
@@ -323,7 +341,7 @@ def loudness(audio: Audio, sr: int) -> Loudness:
     hop = max(1, round(sr * LOUDNESS_HOP_S))
     momentary = _windows(sums, MOMENTARY_BLOCKS, hop)
     short_term = _windows(sums, SHORT_TERM_BLOCKS, hop)
-    integrated = _gated_mean(momentary, RELATIVE_GATE_LU) if momentary.size else whole
+    integrated = _integrated_power(momentary, whole)
     lra: float | None = None
     if short_term.size:
         kept = short_term[_loudness_of(short_term) > ABSOLUTE_GATE_LUFS]

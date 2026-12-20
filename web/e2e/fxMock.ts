@@ -127,6 +127,16 @@ function renderModule(
       return scaled(chs, k);
     }
     case "normalize": {
+      if (p.mode === "loudness") {
+        // Close enough for the UI: mean power as loudness, without the K-weighting or gating.
+        let sum = 0;
+        let n = 0;
+        for (const ch of chs) for (const v of ch) (sum += v * v), n++;
+        const lufs = -0.691 + 10 * Math.log10(sum / Math.max(1, n) || 1e-30);
+        const k = lufs > -70 ? Math.pow(10, (num(p, "target_lufs", -16) - lufs) / 20) : 1;
+        info[m.id] = { scale: k };
+        return scaled(chs, k);
+      }
       const peak = peakOf(chs);
       const k = peak > 1e-6 ? Math.pow(10, num(p, "peak_dbfs", -1) / 20) / peak : 1;
       info[m.id] = { scale: k };

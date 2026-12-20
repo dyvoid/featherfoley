@@ -45,6 +45,13 @@ def _gain(x: dsp.Audio, sr: int, p: GainParams) -> Processed:
 
 
 class NormalizeParams(Params):
+    mode: Literal["peak", "loudness"] = Field(
+        default="peak",
+        title="Normalize to",
+        description="Peak lines up the loudest sample; Loudness lines up how loud the sound"
+        " sounds (integrated LUFS), so sounds normalized this way play at an even level.",
+        json_schema_extra={"labels": {"peak": "Peak", "loudness": "Loudness"}},
+    )
     peak_dbfs: float = _num(
         -1.0,
         -24.0,
@@ -55,11 +62,31 @@ class NormalizeParams(Params):
         quick_values=[0.0, -0.1, -0.3, -1.0, -3.0, -6.0],
         tip="Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room"
         " for MP3 and Ogg encoding, which can push peaks up a little.",
+        shown_when={"mode": "peak"},
+    )
+    target_lufs: float = _num(
+        -16.0,
+        -40.0,
+        -5.0,
+        "Loudness",
+        "LUFS",
+        step=0.5,
+        quick_values=[-12.0, -14.0, -16.0, -18.0, -20.0, -23.0],
+        tip="Scales the sound so its integrated loudness lands here; the length stays the same."
+        " Peaks can pass 0 dBFS on a quiet, peaky sound: put a Limiter after it. A sound"
+        " shorter than 0.4 s is measured whole, without gating, so treat it as approximate."
+        " Silence is left alone.",
+        shown_when={"mode": "loudness"},
     )
 
 
 def _normalize(x: dsp.Audio, sr: int, p: NormalizeParams) -> Processed:
-    return _scaled(x, dsp.normalize_factor(x, p.peak_dbfs))
+    if p.mode == "peak":
+        return _scaled(x, dsp.normalize_factor(x, p.peak_dbfs))
+    from ..analysis import integrated_lufs
+
+    lufs = integrated_lufs(x, sr)
+    return _scaled(x, 1.0 if lufs is None else dsp.db_to_factor(p.target_lufs - lufs))
 
 
 class ClipperParams(MixParams):
@@ -349,12 +376,14 @@ MODULES: dict[str, ModuleDef] = {
         ),
         ModuleDef(
             "normalize",
-            1,
+            2,
             "Normalize",
-            "Scale so the highest peak lands on a target level.",
+            "Scale so the highest peak, or the loudness, lands on a target level.",
             NormalizeParams,
             _normalize,
             category="Level",
+            # 2: a loudness mode; version-1 chains are peak mode, which the default fills in.
+            migrations={1: dict},
         ),
         ModuleDef(
             "clipper",

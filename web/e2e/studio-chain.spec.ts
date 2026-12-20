@@ -142,7 +142,7 @@ test.describe("Studio chain", () => {
     await expect(app.getByRole("tooltip")).toHaveCount(0);
     await tip.hover();
     await expect(app.getByRole("tooltip")).toHaveText(
-      "Scale so the highest peak lands on a target level."
+      "Scale so the highest peak, or the loudness, lands on a target level."
     );
     await app.mouse.move(0, 0);
     await expect(app.getByRole("tooltip")).toHaveCount(0);
@@ -549,6 +549,24 @@ test.describe("Studio chain", () => {
     // The mocked sine peaks at -12.2 dBFS; Normalize lifts it to -1.0.
     await expect(card).toContainText("Applied +11.2 dB");
     await expect(card.locator(".sfx-mix-strip")).toHaveCount(0);
+  });
+
+  test("P13 Normalize to loudness: the mode swaps the knob and its presets", async ({ app }) => {
+    await addModule(app, "Normalize");
+    const card = moduleCard(app, "Normalize");
+    const mode = card.getByRole("group", { name: "Normalize to" });
+    await expect(mode.getByRole("button", { name: "Peak" })).toHaveAttribute("aria-pressed", "true");
+    await mode.getByRole("button", { name: "Loudness" }).click();
+    await expect(mode.getByRole("button", { name: "Loudness" })).toHaveAttribute("aria-pressed", "true");
+    await expect(card.getByRole("slider", { name: "Peak" })).toHaveCount(0);
+    const knob = card.getByRole("slider", { name: "Loudness" });
+    await expect(knob).toHaveAttribute("aria-valuenow", "-16");
+    const presets = card.getByRole("group", { name: "Loudness presets" });
+    await presets.getByRole("button", { name: "-23.0 LUFS" }).click();
+    await expect(knob).toHaveAttribute("aria-valuenow", "-23");
+    // The mocked sine is long enough to gate, so no short-sound note; the gain applied shows.
+    await expect(card).toContainText(/Applied [+\u2212-]\d+\.\d dB/);
+    await expect(card).not.toContainText("Under 0.4 s");
   });
 
   test("P13 the edge strip: Mix and the level change on processing modules only", async ({ app }) => {

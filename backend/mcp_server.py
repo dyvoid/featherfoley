@@ -88,7 +88,7 @@ file_id: use it with the other tools. You cannot hear the sounds, so choose by d
 loudness (lufs_integrated), loop_score, tags_summary and filename, and offer the user a short
 list. `favorite`, `tag` and `note` change the user's library data: only when asked. `fx_modules`
 lists the effect modules; `fx_render` and `fx_apply` take a chain as a JSON object (`{"version":
-1, "modules": [{"id": "a", "type": "normalize", "version": 1, "params": {"peak_dbfs": -1}}]}`)
+1, "modules": [{"id": "a", "type": "normalize", "version": 2, "params": {"peak_dbfs": -1}}]}`)
 and write new files, never over existing ones; `variations_generate` writes round-robin takes of
 one sound; `split_plan` finds where a long recording splits into pieces at its pauses and
 `split_write` writes them; `loop_find` suggests where a sound loops cleanly and `loop_write`

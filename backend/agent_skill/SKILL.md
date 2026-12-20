@@ -156,11 +156,15 @@ unknown sound fails the whole command and changes nothing.
    ```json
    {"version": 1, "modules": [
      {"id": "clean", "type": "eq", "version": 1, "params": {"hp": {"on": true, "freq_hz": 100, "slope": 24}}},
-     {"id": "level", "type": "normalize", "version": 1, "params": {"peak_dbfs": -1}}
+     {"id": "level", "type": "normalize", "version": 2, "params": {"peak_dbfs": -1}}
    ]}
    ```
 
-   Leave out parameters you do not change. Use each module's current `version`.
+   Leave out parameters you do not change. Use each module's current `version`. To even out
+   how loud sounds play, use Normalize's loudness mode: `{"mode": "loudness", "target_lufs":
+   -16}` sets each sound's integrated loudness and keeps its length; check the peaks with
+   `analyze --chain` (a Limiter after it holds them), and treat sounds under 0.4 s as
+   approximate.
 3. One sound: `featherfoley fx render chain.json <file_id or file> -o out.wav --json`
 4. Many: `featherfoley fx apply chain.json <sounds, files or folders> --to <folder> --suffix _proc --format flac --json`.
    Add `-r` for subfolders. One failing file does not stop the rest: check `.failed` and each

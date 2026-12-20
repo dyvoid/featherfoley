@@ -1363,13 +1363,15 @@ Raise or lower the level.
 |---|---|---|---|---|---|
 | `gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers the level by this many dB. Past 0 dBFS the result clips when it is saved; the Output meter shows it. |
 
-### `normalize` (version 1, Level): Normalize
+### `normalize` (version 2, Level): Normalize
 
-Scale so the highest peak lands on a target level.
+Scale so the highest peak, or the loudness, lands on a target level.
 
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
+| `mode` | "peak" \| "loudness" | "peak", "loudness" | "peak" |  | Peak lines up the loudest sample; Loudness lines up how loud the sound sounds (integrated LUFS), so sounds normalized this way play at an even level. |
 | `peak_dbfs` | number | -24.0 to 0.0 | -1.0 | dBFS | Scales the sound so its loudest peak lands exactly here. Around -1 dBFS leaves room for MP3 and Ogg encoding, which can push peaks up a little. |
+| `target_lufs` | number | -40.0 to -5.0 | -16.0 | LUFS | Scales the sound so its integrated loudness lands here; the length stays the same. Peaks can pass 0 dBFS on a quiet, peaky sound: put a Limiter after it. A sound shorter than 0.4 s is measured whole, without gating, so treat it as approximate. Silence is left alone. |
 
 ### `clipper` (version 2, Dynamics): Clipper
 
