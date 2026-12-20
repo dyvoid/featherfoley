@@ -1,5 +1,5 @@
 """Measurements of a sound for the `analyze` command: levels, loudness, silence, stereo image,
-spectrum, onsets and pitch.
+spectrum, onsets, envelope and pitch.
 
 One implementation for every front end (ADR 0029): the CLI and MCP call it through the command
 layer, and a Studio loudness meter or spectral view would read the same numbers. Everything here
@@ -93,6 +93,17 @@ PITCH_MAX_HZ = 2000.0
 PITCH_THRESHOLD = 0.15
 MAX_PITCH_FRAMES = 2000
 MIN_PITCHED_SHARE = 0.2
+
+#: Envelope: the level curve is the RMS (all channels) over a centred window this long, read every
+#: hop. A shorter window resolves faster attacks but ripples on low tones; the hop is the precision
+#: of every envelope time.
+ENVELOPE_WINDOW_S = 0.005
+ENVELOPE_HOP_S = 0.001
+#: Attack: from this share of the peak level to that one (amplitude, not dB).
+ATTACK_LOW_SHARE = 0.1
+ATTACK_HIGH_SHARE = 0.9
+#: Tail: the level counts as died away once it stays this far below the peak.
+TAIL_DROP_DB = 30.0
 
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
@@ -514,6 +525,70 @@ def onsets(audio: Audio, sr: int) -> Onsets:
         if not times or t - times[-1] >= ONSET_MIN_GAP_S:
             times.append(t)
     return Onsets(count=len(times), times_s=[round(t, 3) for t in times[:MAX_ONSETS]])
+
+
+# --- Envelope -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Envelope:
+    time_to_peak_s: float | None
+    attack_s: float | None
+    tail_s: float | None
+    tail_cut: bool
+
+
+def _level_curve(audio: Audio, sr: int) -> tuple[F64, int]:
+    """The RMS level per `ENVELOPE_HOP_S` hop over a centred `ENVELOPE_WINDOW_S` window (power
+    averaged over the channels), and the hop in frames. The last, partial hop is zero-padded."""
+    hop = max(1, round(sr * ENVELOPE_HOP_S))
+    frames = int(audio.shape[1])
+    n_hops = -(-frames // hop)
+    sums = np.zeros(n_hops, dtype=np.float64)
+    block = max(1, BLOCK_FRAMES // hop) * hop
+    for ch in audio:
+        for start in range(0, frames, block):
+            part = ch[start : start + block].astype(np.float64)
+            whole = part.shape[0] // hop
+            first = start // hop
+            if whole:
+                sq = np.square(part[: whole * hop]).reshape(whole, hop).sum(axis=1)
+                sums[first : first + whole] += sq
+            if part.shape[0] % hop:
+                sums[first + whole] += float(np.square(part[whole * hop :]).sum())
+    width = max(1, round(ENVELOPE_WINDOW_S / ENVELOPE_HOP_S))
+    power = uniform_filter1d(sums, size=width, mode="constant") / (hop * audio.shape[0])
+    return np.sqrt(np.maximum(power, 0.0)), hop
+
+
+def envelope(audio: Audio, sr: int) -> Envelope:
+    """How the level moves: when it peaks, how fast it rises (`ATTACK_LOW_SHARE` to
+    `ATTACK_HIGH_SHARE` of the peak) and how long it takes after the peak to fall `TAIL_DROP_DB`
+    below it for good. `tail_cut`: still above that at the end, so `tail_s` is a minimum. Times
+    are seconds from the start of the audio given; null for silence."""
+    if audio.shape[1] == 0:
+        return Envelope(time_to_peak_s=None, attack_s=None, tail_s=None, tail_cut=False)
+    level, hop = _level_curve(audio, sr)
+    peak_i = int(np.argmax(level))
+    peak = float(level[peak_i])
+    if peak <= 10.0 ** (FLOOR_DB / 20.0):
+        return Envelope(time_to_peak_s=None, attack_s=None, tail_s=None, tail_cut=False)
+    hop_s = hop / sr
+    rise = level[: peak_i + 1]
+    # The first hops to reach each share on the way to the peak (the peak hop reaches both).
+    low_i = int(np.argmax(rise >= ATTACK_LOW_SHARE * peak))
+    high_i = int(np.argmax(rise >= ATTACK_HIGH_SHARE * peak))
+    above = np.flatnonzero(level[peak_i:] >= peak * 10.0 ** (-TAIL_DROP_DB / 20.0))
+    last = peak_i + int(above[-1])  # never empty: the peak hop itself is above
+    tail_cut = last == level.shape[0] - 1
+    peak_s = (peak_i + 0.5) * hop_s
+    tail_end_s = audio.shape[1] / sr if tail_cut else (last + 1) * hop_s
+    return Envelope(
+        time_to_peak_s=round(peak_s, 4),
+        attack_s=round((high_i - low_i) * hop_s, 4),
+        tail_s=round(max(0.0, tail_end_s - peak_s), 4),
+        tail_cut=tail_cut,
+    )
 
 
 # --- Pitch --------------------------------------------------------------------------------------

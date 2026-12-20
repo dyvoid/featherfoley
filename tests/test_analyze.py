@@ -30,6 +30,13 @@ def _ok(res: Any) -> Any:
     return json.loads(res.stdout)
 
 
+def _one(res: Any) -> Any:
+    """The one sound's entry of an `analyze` result."""
+    out = _ok(res)
+    assert out["count"] == 1 and out["sounds"][0]["error"] is None
+    return out["sounds"][0]
+
+
 # --- Measurements -------------------------------------------------------------------------------
 
 
@@ -149,6 +156,30 @@ def test_noise_has_no_pitch() -> None:
     assert p.pitch_hz is None and p.pitched_share < analysis.MIN_PITCHED_SHARE
 
 
+def test_envelope_of_a_hit_a_swell_and_a_sustain() -> None:
+    # A hit: instant rise at 0.2 s, then an exponential decay of 60 dB per second.
+    x = np.zeros(SR * 2, dtype=np.float32)
+    t = np.arange(SR * 2 - SR // 5) / SR
+    x[SR // 5 :] = _sine(1000.0, t.size / SR, 0.8)[: t.size] * (10 ** (-60 * t / 20))
+    hit = analysis.envelope(x[None], SR)
+    assert hit.time_to_peak_s == pytest.approx(0.2, abs=0.006)
+    assert hit.attack_s is not None and hit.attack_s <= 0.006  # the window's shortest reading
+    assert hit.tail_s == pytest.approx(0.5, abs=0.01) and hit.tail_cut is False  # 30 dB at 60/s
+
+    # A swell: a linear rise over 1 s, then a hold: attack from 10% to 90% is 0.8 s.
+    ramp = np.concatenate([np.linspace(0, 1, SR), np.ones(SR // 2)])
+    swell = analysis.envelope((_sine(1000.0, 1.5, 0.5) * ramp).astype(np.float32)[None], SR)
+    assert swell.attack_s == pytest.approx(0.8, abs=0.01)
+    assert swell.tail_cut is True  # still loud at the end: the tail is a minimum
+    assert swell.tail_s is not None and swell.tail_s < 0.6
+
+    # Several channels: the level of either counts; silence measures nothing.
+    stereo = np.stack([np.zeros(SR // 2, dtype=np.float32), x[: SR // 2]])
+    assert analysis.envelope(stereo, SR).time_to_peak_s == hit.time_to_peak_s
+    quiet = analysis.envelope(np.zeros((2, SR), dtype=np.float32), SR)
+    assert quiet.time_to_peak_s is None and quiet.tail_s is None and not quiet.tail_cut
+
+
 def test_tiny_and_silent_sounds_do_not_fail() -> None:
     for x in (np.zeros((1, 10), dtype=np.float32), np.zeros((2, SR), dtype=np.float32)):
         assert analysis.levels(x, SR).peak_dbfs == analysis.FLOOR_DB
@@ -156,6 +187,9 @@ def test_tiny_and_silent_sounds_do_not_fail() -> None:
         assert analysis.spectrum(x, SR).centroid_hz is None
         assert analysis.onsets(x, SR).count == 0
         assert analysis.pitch(x, SR).pitch_hz is None
+        assert analysis.envelope(x, SR).attack_s is None
+    blip = analysis.envelope(np.full((1, 3), 0.5, dtype=np.float32), SR)  # under one hop
+    assert blip.time_to_peak_s is not None and blip.tail_cut is True
 
 
 # --- The command --------------------------------------------------------------------------------
@@ -170,16 +204,16 @@ def _chain(tmp_path: Path, gain_db: float) -> Path:
 
 def test_analyze_a_library_sound(run: Any, library: dict[str, Any]) -> None:
     fid = compute_file_id(library["wind"])
-    out = _ok(run("analyze", fid))
+    out = _one(run("analyze", fid))
     assert out["source_file_id"] == fid and out["chain_applied"] is False
     assert out["format"]["codec"].startswith("pcm") and out["format"]["sample_rate"] == 48000
     assert out["pitch"]["note"] == "D4"  # the fixture is a 300 Hz sine
-    assert set(out) >= {"levels", "loudness", "silence", "spectrum", "onsets", "pitch"}
+    assert set(out) >= {"levels", "loudness", "silence", "spectrum", "onsets", "envelope", "pitch"}
     assert out["stereo"] is None  # mono
 
 
 def test_analyze_picks_fields_and_a_region(run: Any, library: dict[str, Any]) -> None:
-    out = _ok(
+    out = _one(
         run("analyze", str(library["wind"]), "--field", "levels", "--start", "0.5", "--end", "1")
     )
     assert out["levels"] is not None and out["loudness"] is None and out["pitch"] is None
@@ -191,9 +225,9 @@ def test_analyze_picks_fields_and_a_region(run: Any, library: dict[str, Any]) ->
 def test_analyze_measures_a_chains_output_without_writing(
     run: Any, library: dict[str, Any], tmp_path: Path
 ) -> None:
-    before = _ok(run("analyze", str(library["wind"]), "--field", "levels"))
+    before = _one(run("analyze", str(library["wind"]), "--field", "levels"))
     files = set(tmp_path.rglob("*"))
-    after = _ok(
+    after = _one(
         run(
             "analyze",
             str(library["wind"]),
@@ -214,7 +248,7 @@ def test_analyze_any_audio_file_and_stereo(run: Any, tmp_path: Path) -> None:
     src = tmp_path / "stereo.wav"
     left = _sine(440.0, 1.0, 0.5)
     sf.write(src, np.stack([left, left * 0.5], axis=1), SR, subtype="PCM_24")
-    out = _ok(run("analyze", str(src), "--field", "stereo", "--field", "format"))
+    out = _one(run("analyze", str(src), "--field", "stereo", "--field", "format"))
     assert out["source_file_id"] is None
     assert out["format"]["bit_depth"] == 24
     assert out["stereo"]["balance_db"] == pytest.approx(6.02, abs=0.01)
@@ -224,13 +258,35 @@ def test_analyze_unknown_sound_is_not_found(run: Any, tmp_path: Path) -> None:
     assert run("analyze", str(tmp_path / "nope.wav")).exit_code == 3
 
 
+def test_analyze_several_sounds_and_one_that_fails(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    beep = tmp_path / "beep.wav"
+    sf.write(beep, _sine(2000.0, 0.5, 0.3), SR)
+    gone = tmp_path / "nope.wav"
+    out = _ok(run("analyze", str(library["wind"]), str(gone), str(beep), "--field", "envelope"))
+    assert out["count"] == 3
+    wind, missing, other = out["sounds"]
+    assert [wind["source"], missing["source"], other["source"]] == [
+        str(library["wind"]),
+        str(gone),
+        str(beep),
+    ]
+    assert wind["source_file_id"] == compute_file_id(library["wind"])
+    assert missing["error"] and missing["envelope"] is None and missing["duration_s"] is None
+    assert other["error"] is None and other["source_file_id"] is None
+    assert other["envelope"]["tail_cut"] is True and other["levels"] is None
+    # Every sound failing fails the call, with the first one's exit code.
+    assert run("analyze", str(gone), str(tmp_path / "nope2.wav")).exit_code == 3
+
+
 # --- Compare and the render peak report ---------------------------------------------------------
 
 
 def test_compare_reports_what_the_chain_changed(
     run: Any, library: dict[str, Any], tmp_path: Path
 ) -> None:
-    out = _ok(
+    out = _one(
         run(
             "analyze",
             str(library["wind"]),
@@ -258,7 +314,7 @@ def test_compare_needs_a_chain(run: Any, library: dict[str, Any]) -> None:
 
 def test_a_clipping_chain_is_reported(run: Any, library: dict[str, Any], tmp_path: Path) -> None:
     hot = _chain(tmp_path, 24.0)
-    out = _ok(run("analyze", str(library["wind"]), "--chain", str(hot), "--compare"))
+    out = _one(run("analyze", str(library["wind"]), "--chain", str(hot), "--compare"))
     assert out["levels"]["peak_dbfs"] > 0
     assert out["warnings"] and "above full scale" in out["warnings"][0]
     assert out["change"]["peak_change_db"] == pytest.approx(24.0, abs=0.05)

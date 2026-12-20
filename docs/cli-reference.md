@@ -313,17 +313,17 @@ Runs `rescan` (changes the library; goes through the server serving it when one 
 
 ### `analyze`
 
-`featherfoley analyze SOUND [OPTIONS]`
+`featherfoley analyze SOUNDS... [OPTIONS]`
 
-Measure a sound, or a chain's output: levels, true peak, loudness, silence, noise floor, stereo image, spectrum, onsets and pitch. Nothing is written.
+Measure sounds, or a chain's output: levels, true peak, loudness, silence, noise floor, stereo image, spectrum, onsets, envelope and pitch. One entry per sound; nothing is written.
 
 Runs `analyze` (always runs here). JSON result: `AnalyzeResult`.
 
 | Argument or option | What it does |
 |---|---|
-| `SOUND` (required) | A file_id, an indexed path or any audio file. |
+| `SOUNDS` (required) | Sounds (file_id or path) or audio files; '-' reads them from stdin. |
 | `--chain` PATH | Measure this chain's output instead, without writing a file. |
-| `--field` STR (repeatable) | Only these measurements; repeat for several: format, levels, loudness, silence, stereo, spectrum, onsets, pitch. |
+| `--field` STR (repeatable) | Only these measurements; repeat for several: format, levels, loudness, silence, stereo, spectrum, onsets, envelope, pitch. |
 | `--compare` | With --chain: also measure the sound before it and what it changed. |
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
 | `--end` FLOAT | Render up to this time (seconds). Default: the end. |
@@ -648,24 +648,8 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 
 `AnalyzeResult`
 
-- `levels` (LevelsInfo or null)
-- `loudness` (LoudnessInfo or null)
-- `silence` (SilenceInfo or null)
-- `stereo` (StereoInfo or null): Two-channel sounds only.
-- `spectrum` (SpectrumInfo or null)
-- `onsets` (OnsetsInfo or null)
-- `pitch` (PitchInfo or null)
-- `source` (string)
-- `source_file_id` (string or null): Set when the sound is in the library.
-- `chain_applied` (boolean): The measurements are of the chain's output.
-- `start_s` (number): Start of the part measured, in the sound.
-- `duration_s` (number): Length of the part measured.
-- `sample_rate` (integer)
-- `channels` (integer): Channels of the audio measured.
-- `format` (FormatInfo or null): The sound's file.
-- `before` (Measurements or null): With compare: the same measurements before the chain.
-- `change` (ChainChange or null): With compare: what the chain changed.
-- `warnings` (list of string): Clipping and other problems with the audio measured.
+- `count` (integer): Sounds measured or failed: one entry each.
+- `sounds` (list of SoundAnalysis): In the order given.
 
 `AvailableFilters`
 
@@ -785,6 +769,13 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `offset` (integer)
 - `count` (integer)
 - `groups` (list of DuplicateGroup): Largest groups first.
+
+`EnvelopeInfo`
+
+- `time_to_peak_s` (number or null): When the level peaks (5 ms RMS), from the start of the part measured.
+- `attack_s` (number or null): Rise from 10% to 90% of the peak level: about 0.005 for a hit (the shortest it reads), longer for a swell. Precise to 1 ms.
+- `tail_s` (number or null): From the peak until the level falls 30 dB below it and stays there: how long it rings out.
+- `tail_cut` (boolean): The level is still within 30 dB of the peak at the end: the tail is cut off or the sound sustains, so tail_s is a minimum.
 
 `EvalQueryResult`
 
@@ -1035,6 +1026,7 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `stereo` (StereoInfo or null): Two-channel sounds only.
 - `spectrum` (SpectrumInfo or null)
 - `onsets` (OnsetsInfo or null)
+- `envelope` (EnvelopeInfo or null)
 - `pitch` (PitchInfo or null)
 
 `OnsetsInfo`
@@ -1175,6 +1167,29 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `reference` (string)
 - `count` (integer)
 - `results` (list of FullHit or CompactHit): Compact hits, or full hits when detail is set.
+
+`SoundAnalysis`: One sound's measurements. When `error` is set, only `source` and `source_file_id` are.
+
+- `levels` (LevelsInfo or null)
+- `loudness` (LoudnessInfo or null)
+- `silence` (SilenceInfo or null)
+- `stereo` (StereoInfo or null): Two-channel sounds only.
+- `spectrum` (SpectrumInfo or null)
+- `onsets` (OnsetsInfo or null)
+- `envelope` (EnvelopeInfo or null)
+- `pitch` (PitchInfo or null)
+- `source` (string)
+- `source_file_id` (string or null): Set when the sound is in the library.
+- `error` (string or null): Why this sound could not be measured.
+- `chain_applied` (boolean): The measurements are of the chain's output.
+- `start_s` (number or null): Start of the part measured, in the sound.
+- `duration_s` (number or null): Length of the part measured.
+- `sample_rate` (integer or null)
+- `channels` (integer or null): Channels of the audio measured.
+- `format` (FormatInfo or null): The sound's file.
+- `before` (Measurements or null): With compare: the same measurements before the chain.
+- `change` (ChainChange or null): With compare: what the chain changed.
+- `warnings` (list of string): Clipping and other problems with the audio measured.
 
 `SoundDetail`: Everything stored about one sound.
 

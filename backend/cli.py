@@ -60,6 +60,7 @@ from .commands_analysis import (
     AnalyzeResult,
     PictureInfo,
     PictureResult,
+    SoundAnalysis,
     TextMatchResult,
 )
 from .commands_fx import (
@@ -1480,9 +1481,12 @@ def cmd_fx_apply(
 @app.command("analyze")
 @_runs("analyze")
 def cmd_analyze(
-    sound: Annotated[
-        str,
-        typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False),
+    sounds: Annotated[
+        list[str],
+        typer.Argument(
+            help="Sounds (file_id or path) or audio files; '-' reads them from stdin.",
+            show_default=False,
+        ),
     ],
     chain: Annotated[
         Path | None,
@@ -1509,14 +1513,26 @@ def cmd_analyze(
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
-    """Measure a sound, or a chain's output: levels, true peak, loudness, silence, noise floor,
-    stereo image, spectrum, onsets and pitch. Nothing is written."""
+    """Measure sounds, or a chain's output: levels, true peak, loudness, silence, noise floor,
+    stereo image, spectrum, onsets, envelope and pitch. One entry per sound; nothing is
+    written."""
 
     def show(label: str, value: object, unit: str = "") -> None:
         text = "-" if value is None else f"{value}{unit}"
         console.print(f"  {label:<22}{escape(text)}")
 
-    def render(res: AnalyzeResult) -> None:
+    def render(result: AnalyzeResult) -> None:
+        for i, res in enumerate(result.sounds):
+            if i:
+                console.print()
+            render_one(res)
+
+    def render_one(res: SoundAnalysis) -> None:
+        if res.error is not None:
+            console.print(
+                f"[bold]{escape(Path(res.source).name)}[/bold]: [red]{escape(res.error)}[/red]"
+            )
+            return
         what = " (chain output)" if res.chain_applied else ""
         console.print(
             f"[bold]{escape(Path(res.source).name)}[/bold]{what}: {res.duration_s:.3f} s, "
@@ -1555,6 +1571,16 @@ def cmd_analyze(
             times = ", ".join(f"{t:.3f}" for t in res.onsets.times_s[:10])
             more = " ..." if res.onsets.count > 10 else ""
             show("onsets", f"{res.onsets.count}: {times}{more}" if res.onsets.count else 0)
+        if res.envelope:
+            ev = res.envelope
+            tail = (
+                f"{ev.tail_s} s{' (cut off)' if ev.tail_cut else ''}"
+                if ev.tail_s is not None
+                else None
+            )
+            rise = f"{ev.time_to_peak_s} s / {ev.attack_s} s" if ev.attack_s is not None else None
+            show("time to peak / attack", rise)
+            show("tail (-30 dB)", tail)
         if res.pitch:
             pt = res.pitch
             pitched = f"{pt.pitch_hz} Hz ({pt.note} {pt.cents:+} cents)" if pt.pitch_hz else None
@@ -1572,8 +1598,8 @@ def cmd_analyze(
 
     _execute(
         "analyze",
-        {
-            "sound": _absolute_reference(sound),
+        lambda: {
+            "sounds": _sound_refs(sounds),
             "chain": os.path.abspath(chain) if chain is not None else None,
             "fields": fields or None,
             "compare": compare,

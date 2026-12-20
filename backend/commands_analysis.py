@@ -1,6 +1,6 @@
 """Analysis commands: what a sound measures, for agents that cannot hear it.
 
-`analyze` measures a sound, or a chain's output without writing a file, with the measurements
+`analyze` measures sounds, or a chain's output without writing a file, with the measurements
 in `backend/analysis.py`. It reads only: no file is written and the library is not changed, so a
 remote (read-only) client may run it, on library sounds only.
 """
@@ -17,7 +17,7 @@ from .commands import CommandContext, CommandError, NonBlank, SoundRef, command
 from .commands_fx import RegionParams, _decode, _run_chain, _source_path, load_chain
 
 AnalysisField = Literal[
-    "format", "levels", "loudness", "silence", "stereo", "spectrum", "onsets", "pitch"
+    "format", "levels", "loudness", "silence", "stereo", "spectrum", "onsets", "envelope", "pitch"
 ]
 ALL_FIELDS: tuple[AnalysisField, ...] = (
     "format",
@@ -27,15 +27,22 @@ ALL_FIELDS: tuple[AnalysisField, ...] = (
     "stereo",
     "spectrum",
     "onsets",
+    "envelope",
     "pitch",
 )
 
+#: Most sounds one `analyze` call measures. They are measured one after another, so this bounds
+#: the call's time, not its memory.
+MAX_ANALYZE_SOUNDS = 100
+
 
 class AnalyzeParams(RegionParams):
-    sound: SoundRef = Field(
+    sounds: list[SoundRef] = Field(
         min_length=1,
-        description="A file_id, an indexed path or any audio file (a remote client: library "
-        "sounds only).",
+        max_length=MAX_ANALYZE_SOUNDS,
+        description=f"Sounds to measure, 1 to {MAX_ANALYZE_SOUNDS}: file_ids, indexed paths or "
+        "audio files (a remote client: library sounds only). Each gets its own entry; one that "
+        "fails gets an error and the rest are still measured.",
     )
     chain: str | dict[str, Any] | None = Field(
         default=None,
@@ -46,7 +53,7 @@ class AnalyzeParams(RegionParams):
         default=None,
         min_length=1,
         description="Which measurements to return: format, levels, loudness, silence, stereo, "
-        "spectrum, onsets, pitch. Default: all.",
+        "spectrum, onsets, envelope, pitch. Default: all.",
     )
     compare: bool = Field(
         default=False,
@@ -135,6 +142,24 @@ class OnsetsInfo(BaseModel):
     times_s: list[float] = Field(description="Their start times, about 20 ms precise; at most 200.")
 
 
+class EnvelopeInfo(BaseModel):
+    time_to_peak_s: float | None = Field(
+        description="When the level peaks (5 ms RMS), from the start of the part measured."
+    )
+    attack_s: float | None = Field(
+        description="Rise from 10% to 90% of the peak level: about 0.005 for a hit (the "
+        "shortest it reads), longer for a swell. Precise to 1 ms."
+    )
+    tail_s: float | None = Field(
+        description="From the peak until the level falls 30 dB below it and stays there: how "
+        "long it rings out."
+    )
+    tail_cut: bool = Field(
+        description="The level is still within 30 dB of the peak at the end: the tail is cut "
+        "off or the sound sustains, so tail_s is a minimum."
+    )
+
+
 class PitchInfo(BaseModel):
     pitched_share: float = Field(description="Share of the audible frames with a clear pitch.")
     pitch_hz: float | None = Field(
@@ -154,6 +179,7 @@ class Measurements(BaseModel):
     stereo: StereoInfo | None = Field(default=None, description="Two-channel sounds only.")
     spectrum: SpectrumInfo | None = None
     onsets: OnsetsInfo | None = None
+    envelope: EnvelopeInfo | None = None
     pitch: PitchInfo | None = None
 
 
@@ -180,14 +206,21 @@ class ChainChange(BaseModel):
     bands: list[BandChange]
 
 
-class AnalyzeResult(Measurements):
+class SoundAnalysis(Measurements):
+    """One sound's measurements. When `error` is set, only `source` and `source_file_id` are."""
+
     source: str
     source_file_id: str | None = Field(description="Set when the sound is in the library.")
-    chain_applied: bool = Field(description="The measurements are of the chain's output.")
-    start_s: float = Field(description="Start of the part measured, in the sound.")
-    duration_s: float = Field(description="Length of the part measured.")
-    sample_rate: int
-    channels: int = Field(description="Channels of the audio measured.")
+    error: str | None = Field(default=None, description="Why this sound could not be measured.")
+    chain_applied: bool = Field(
+        default=False, description="The measurements are of the chain's output."
+    )
+    start_s: float | None = Field(
+        default=None, description="Start of the part measured, in the sound."
+    )
+    duration_s: float | None = Field(default=None, description="Length of the part measured.")
+    sample_rate: int | None = None
+    channels: int | None = Field(default=None, description="Channels of the audio measured.")
     format: FormatInfo | None = Field(default=None, description="The sound's file.")
     before: Measurements | None = Field(
         default=None, description="With compare: the same measurements before the chain."
@@ -200,8 +233,13 @@ class AnalyzeResult(Measurements):
     )
 
 
+class AnalyzeResult(BaseModel):
+    count: int = Field(description="Sounds measured or failed: one entry each.")
+    sounds: list[SoundAnalysis] = Field(description="In the order given.")
+
+
 def _measure(audio: Any, sr: int, want: set[str]) -> Measurements:
-    from .analysis import levels, loudness, onsets, pitch, silence, spectrum, stereo
+    from .analysis import envelope, levels, loudness, onsets, pitch, silence, spectrum, stereo
 
     out = Measurements()
     if "levels" in want:
@@ -217,6 +255,8 @@ def _measure(audio: Any, sr: int, want: set[str]) -> Measurements:
         out.spectrum = SpectrumInfo.model_validate(asdict(spectrum(audio, sr)))
     if "onsets" in want:
         out.onsets = OnsetsInfo.model_validate(asdict(onsets(audio, sr)))
+    if "envelope" in want:
+        out.envelope = EnvelopeInfo.model_validate(asdict(envelope(audio, sr)))
     if "pitch" in want:
         out.pitch = PitchInfo.model_validate(asdict(pitch(audio, sr)))
     return out
@@ -264,17 +304,36 @@ def _keep(m: Measurements, want: set[str]) -> Measurements:
 
 @command("analyze", AnalyzeParams, AnalyzeResult)
 def analyze(ctx: CommandContext, p: AnalyzeParams) -> AnalyzeResult:
-    """Measure a sound, or a chain's output without writing a file: format, peak and true peak,
+    """Measure sounds, or a chain's output without writing a file: format, peak and true peak,
     RMS, loudness (integrated, short-term, range), silence at the ends, noise floor, stereo
-    image, spectrum and bands, onsets and pitch. Pick some with `fields`. With a chain and
-    `compare`, also what the chain changed: try a chain this way before writing with fx_render
-    or fx_apply."""
+    image, spectrum and bands, onsets, envelope (time to peak, attack, tail) and pitch. Pick
+    some with `fields`. With a chain and `compare`, also what the chain changed: try a chain
+    this way before writing with fx_render or fx_apply. One entry per sound; a sound that
+    fails gets an `error` and the rest are still measured."""
+    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
+    out: list[SoundAnalysis] = []
+    first_error: CommandError | None = None
+    for ref in p.sounds:
+        source, fid = ref, None
+        try:
+            source, fid = _source_path(ctx, ref)
+            out.append(_analyze_one(ctx, p, chain, source, fid))
+        except CommandError as exc:
+            first_error = first_error or exc
+            out.append(SoundAnalysis(source=source, source_file_id=fid, error=exc.message))
+    if first_error is not None and all(s.error is not None for s in out):
+        # Nothing measured: fail the call with the first sound's error (and its exit code).
+        raise first_error
+    return AnalyzeResult(count=len(out), sounds=out)
+
+
+def _analyze_one(
+    ctx: CommandContext, p: AnalyzeParams, chain: Any, source: str, fid: str | None
+) -> SoundAnalysis:
     from .analysis import level_warnings
     from .fx.chain import clamp_region
     from .fx.region import resolve_region
 
-    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
-    source, fid = _source_path(ctx, p.sound)
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate
     try:
@@ -301,7 +360,7 @@ def analyze(ctx: CommandContext, p: AnalyzeParams) -> AnalyzeResult:
         lv = after.levels
         warnings = level_warnings(lv.peak_dbfs, lv.true_peak_dbtp, lv.clipped_samples)
 
-    return AnalyzeResult(
+    return SoundAnalysis(
         **_keep(after, want).model_dump(),
         source=source,
         source_file_id=fid,

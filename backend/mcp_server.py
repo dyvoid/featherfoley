@@ -93,8 +93,9 @@ and write new files, never over existing ones; `variations_generate` writes roun
 one sound; `split_plan` finds where a long recording splits into pieces at its pauses and
 `split_write` writes them; `loop_find` suggests where a sound loops cleanly and `loop_write`
 writes a seamless loop of it; `fx_trace` measures how much a dynamics module in a chain turns a
-sound down; `analyze` measures a sound, or a chain's output without writing a file (levels,
-loudness, silence, stereo, spectrum, onsets, pitch): use it to check a chain before writing;
+sound down; `analyze` measures sounds, or a chain's output without writing a file (levels,
+loudness, silence, stereo, spectrum, onsets, envelope, pitch), one entry per sound: use it to
+check a chain before writing;
 `text_match` scores sounds, or a chain's output, against descriptions with the search model;
 `picture` returns an image of a sound (waveform per channel above a spectrogram) for you to look at.
 `duplicates` groups sounds in the library that sound the same (copies, conversions);

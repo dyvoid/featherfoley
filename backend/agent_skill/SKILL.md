@@ -67,12 +67,16 @@ You cannot hear the sounds, so choose from the metadata and say so to the user:
 
 ## Measure a sound
 
-`featherfoley analyze <file_id or file> --json` measures what you cannot hear: `format`, `levels`
+`featherfoley analyze <sounds> --json` measures what you cannot hear: `format`, `levels`
 (peak, true peak, RMS, crest factor, DC offset, clipped samples), `loudness` (integrated,
 short-term max, loudness range), `silence` (at the start and end, noise floor), `stereo`
 (correlation, balance, level change in mono), `spectrum` (centroid, rolloff, flatness, band
-levels), `onsets` (event start times) and `pitch` (dominant pitch and note). `--field <name>`
-(repeatable) returns only some; `--start`/`--end`/`--trim-silence` measure part of it.
+levels), `onsets` (event start times), `envelope` (time to peak, attack from 10% to 90% of the
+peak, tail until 30 dB below it; `tail_cut` means the tail runs past the end) and `pitch`
+(dominant pitch and note). Give several sounds (or `-` for stdin) to compare them in one call:
+`.sounds[i]` holds each, in order, and one that fails carries `.error` while the rest are
+measured. `--field <name>` (repeatable) returns only some; `--start`/`--end`/`--trim-silence`
+measure part of each.
 `--chain chain.json` measures the chain's output without writing a file: check a chain this way
 before `fx render` or `fx apply`, and adjust it until the numbers are right. Add `--compare` to
 measure the sound before the chain too (`.before`) and get what the chain changed (`.change`:

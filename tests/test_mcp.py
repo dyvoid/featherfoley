@@ -223,8 +223,9 @@ async def _read_only_reads_only_the_library(library: dict[str, Any], tmp_path: P
     async with Client(_mcp(library, read_only=True)) as client:
         # A file outside the library is not read, whichever tool is asked.
         assert await _error_code(client, "similar", {"reference": str(outside)}) == "not_found"
-        for name in ("split_plan", "loop_find", "analyze"):
+        for name in ("split_plan", "loop_find"):
             assert await _error_code(client, name, {"sound": str(outside)}) == "not_found"
+        assert await _error_code(client, "analyze", {"sounds": [str(outside)]}) == "not_found"
         # Nor is a chain file: chains come as objects.
         code = await _error_code(
             client, "fx_trace", {"sound": wind, "chain": str(chain_file), "module": "n"}
@@ -243,9 +244,14 @@ async def _read_only_reads_only_the_library(library: dict[str, Any], tmp_path: P
             )
             == "not_found"
         )
-        measured = await _call(client, "analyze", {"sound": wind, "chain": NORMALIZE})
-        assert measured["chain_applied"] is True
-        assert measured["levels"]["peak_dbfs"] == pytest.approx(-3.0, abs=0.05)
+        measured = await _call(
+            client, "analyze", {"sounds": [wind, str(outside)], "chain": NORMALIZE}
+        )
+        inside, refused = measured["sounds"]
+        assert inside["chain_applied"] is True
+        assert inside["levels"]["peak_dbfs"] == pytest.approx(-3.0, abs=0.05)
+        assert inside["envelope"]["attack_s"] is not None
+        assert "Not a sound in the library" in refused["error"] and refused["levels"] is None
 
 
 async def test_read_only_reads_only_the_library_in_process(
