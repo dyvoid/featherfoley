@@ -57,7 +57,9 @@ from .commands import (
 )
 from .commands_analysis import (
     ALL_FIELDS,
+    HITS_MIN_GAP_S,
     AnalyzeResult,
+    HitsResult,
     PictureInfo,
     PictureResult,
     SoundAnalysis,
@@ -1629,6 +1631,66 @@ def cmd_analyze(
             "trim_silence": trim_silence,
             "silence_threshold_db": silence_threshold,
         },
+        as_json,
+        config_file,
+        render,
+    )
+
+
+@app.command("hits")
+@_runs("hits")
+def cmd_hits(
+    sounds: Annotated[
+        list[str],
+        typer.Argument(
+            help="Sounds (file_id or path) or audio files; '-' reads them from stdin.",
+            show_default=False,
+        ),
+    ],
+    min_gap: Annotated[
+        float,
+        typer.Option("--min-gap", help="Hits closer together than this (s) count as one."),
+    ] = HITS_MIN_GAP_S,
+    max_hits: Annotated[
+        int | None,
+        typer.Option("--max-hits", "-n", help="Only the loudest this many, in time order."),
+    ] = None,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Find each hit in sounds (steps, knocks, impacts): where to cut it in and out on zero
+    crossings, its peak and envelope. Nothing is written; cut one out with fx render
+    --start/--end."""
+
+    def render(res: HitsResult) -> None:
+        for i, s in enumerate(res.sounds):
+            if i:
+                console.print()
+            name = escape(Path(s.source).name)
+            if s.error is not None:
+                console.print(f"[bold]{name}[/bold]: [red]{escape(s.error)}[/red]", soft_wrap=True)
+                continue
+            shown = f" (loudest {len(s.hits)} shown)" if len(s.hits) < s.count else ""
+            console.print(f"[bold]{name}[/bold]: {s.count} hit(s){shown}")
+            if not s.hits:
+                continue
+            table = Table(show_edge=False)
+            for col in ("Start (s)", "End (s)", "Peak (dBFS)", "Attack (s)", "Tail (s)"):
+                table.add_column(col, justify="right")
+            for h in s.hits:
+                tail = f"{h.tail_s:.3f}{' cut' if h.tail_cut else ''}"
+                table.add_row(
+                    f"{h.start_s:.4f}",
+                    f"{h.end_s:.4f}",
+                    f"{h.peak_dbfs:.1f}",
+                    f"{h.attack_s:.3f}",
+                    tail,
+                )
+            console.print(table)
+
+    _execute(
+        "hits",
+        lambda: {"sounds": _sound_refs(sounds), "min_gap_s": min_gap, "max_hits": max_hits},
         as_json,
         config_file,
         render,

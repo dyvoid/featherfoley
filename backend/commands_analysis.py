@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .commands import CommandContext, CommandError, NonBlank, SoundRef, command
 from .commands_fx import RegionParams, _decode, _run_chain, _source_path, load_chain
@@ -396,6 +396,104 @@ def _analyze_one(
         change=change,
         warnings=warnings,
     )
+
+
+# --- hits ---------------------------------------------------------------------------------------
+
+#: `hits` defaults: hits closer than this (s) are one, and the most listed per sound.
+HITS_MIN_GAP_S = 0.05
+MAX_HITS = 500
+
+
+class HitsParams(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    sounds: list[SoundRef] = Field(
+        min_length=1,
+        max_length=MAX_ANALYZE_SOUNDS,
+        description=f"Sounds to search, 1 to {MAX_ANALYZE_SOUNDS}: file_ids, indexed paths or "
+        "audio files (a remote client: library sounds only). One entry each; one that fails "
+        "gets an error and the rest are still searched.",
+    )
+    min_gap_s: float = Field(
+        default=HITS_MIN_GAP_S,
+        ge=0.005,
+        le=10.0,
+        description="Hits closer together than this (s) count as one, the louder.",
+    )
+    max_hits: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_HITS,
+        description="Only the loudest this many, still in time order. Default: all "
+        f"(at most {MAX_HITS}).",
+    )
+
+
+class HitInfo(BaseModel):
+    start_s: float = Field(
+        description="Where to cut in: the zero crossing just before the attack, in the sound."
+    )
+    peak_s: float = Field(description="The hit's loudest sample.")
+    end_s: float = Field(
+        description="Where to cut out: where the level stays 30 dB under the hit's peak (on a "
+        "zero crossing), or the next hit's start_s."
+    )
+    peak_dbfs: float = Field(description="The hit's loudest sample, in dBFS.")
+    attack_s: float = Field(description="Rise from 10% to 90% of its peak level (5 ms RMS).")
+    tail_s: float = Field(description="From its peak level to end_s.")
+    tail_cut: bool = Field(
+        description="The next hit (or the end of the sound) comes before this one has died "
+        "away: cut at end_s and its tail is shortened."
+    )
+
+
+class SoundHits(BaseModel):
+    source: str
+    source_file_id: str | None = Field(description="Set when the sound is in the library.")
+    error: str | None = Field(default=None, description="Why this sound could not be searched.")
+    duration_s: float | None = Field(default=None, description="The sound's length.")
+    count: int = Field(default=0, description="Hits found, also those max_hits leaves out.")
+    hits: list[HitInfo] = Field(default_factory=list, description="In time order.")
+
+
+class HitsResult(BaseModel):
+    count: int = Field(description="Sounds searched or failed: one entry each.")
+    sounds: list[SoundHits] = Field(description="In the order given.")
+
+
+@command("hits", HitsParams, HitsResult)
+def hits(ctx: CommandContext, p: HitsParams) -> HitsResult:
+    """Find each hit in sounds (steps, knocks, impacts in one take): where to cut it in and out
+    on zero crossings, its peak and its envelope. Nothing is written: cut one out with
+    fx_render's start and end."""
+    from .hits import find_hits
+
+    out: list[SoundHits] = []
+    first_error: CommandError | None = None
+    for ref in p.sounds:
+        source, fid = ref, None
+        try:
+            source, fid = _source_path(ctx, ref)
+            audio, probe = _decode(ctx, source)
+            sr = probe.sample_rate
+            found = find_hits(audio, sr, p.min_gap_s, p.max_hits or MAX_HITS)
+            out.append(
+                SoundHits(
+                    source=source,
+                    source_file_id=fid,
+                    duration_s=round(int(audio.shape[1]) / sr, 4),
+                    count=found.count,
+                    hits=[HitInfo.model_validate(asdict(h)) for h in found.hits],
+                )
+            )
+        except CommandError as exc:
+            first_error = first_error or exc
+            out.append(SoundHits(source=source, source_file_id=fid, error=exc.message))
+    if first_error is not None and all(s.error is not None for s in out):
+        more = f" (and {len(out) - 1} more failed)" if len(out) > 1 else ""
+        raise CommandError(first_error.code, first_error.message + more) from first_error
+    return HitsResult(count=len(out), sounds=out)
 
 
 # --- text_match ---------------------------------------------------------------------------------

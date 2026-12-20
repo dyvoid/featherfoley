@@ -67,7 +67,16 @@ async def test_tools_are_the_commands(library: dict[str, Any]) -> None:
 
 async def test_read_only_serves_only_tools_that_change_nothing() -> None:
     names = set(tool_names(read_only=True))
-    assert {"search", "similar", "detail", "browse", "status", "fx_modules", "analyze"} <= names
+    assert {
+        "search",
+        "similar",
+        "detail",
+        "browse",
+        "status",
+        "fx_modules",
+        "analyze",
+        "hits",
+    } <= names
     assert {"picture", "text_match", "duplicates", "problems"} <= names
     assert not names & {"favorite", "tag", "note", "roots_add", "rescan", "fx_apply", "export"}
 
@@ -225,7 +234,11 @@ async def _read_only_reads_only_the_library(library: dict[str, Any], tmp_path: P
         assert await _error_code(client, "similar", {"reference": str(outside)}) == "not_found"
         for name in ("split_plan", "loop_find"):
             assert await _error_code(client, name, {"sound": str(outside)}) == "not_found"
-        assert await _error_code(client, "analyze", {"sounds": [str(outside)]}) == "not_found"
+        for name in ("analyze", "hits"):
+            assert await _error_code(client, name, {"sounds": [str(outside)]}) == "not_found"
+        found_hits = await _call(client, "hits", {"sounds": [wind, str(outside)], "max_hits": 3})
+        assert found_hits["sounds"][0]["error"] is None
+        assert "Not a sound in the library" in found_hits["sounds"][1]["error"]
         # Nor is a chain file: chains come as objects.
         code = await _error_code(
             client, "fx_trace", {"sound": wind, "chain": str(chain_file), "module": "n"}

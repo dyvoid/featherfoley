@@ -96,6 +96,7 @@ writes a seamless loop of it; `fx_trace` measures how much a dynamics module in 
 sound down; `analyze` measures sounds, or a chain's output without writing a file (levels,
 loudness, silence, stereo, spectrum, onsets, envelope, pitch), one entry per sound: use it to
 check a chain before writing;
+`hits` lists where each hit in a take starts and ends, for cutting them apart;
 `text_match` scores sounds, or a chain's output, against descriptions with the search model;
 `picture` returns an image of a sound (waveform per channel above a spectrogram) for you to look at.
 `duplicates` groups sounds in the library that sound the same (copies, conversions);

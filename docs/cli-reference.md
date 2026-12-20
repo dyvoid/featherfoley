@@ -331,6 +331,20 @@ Runs `analyze` (always runs here). JSON result: `AnalyzeResult`.
 | `--trim-silence` | Cut the silence (below -50 dBFS, or --silence-threshold) from the start and end of the sound. |
 | `--silence-threshold` FLOAT | With --trim-silence: quieter than this counts as silence, in dBFS (-120 to -1; default -50). A sound that never gets louder than it is left whole. |
 
+### `hits`
+
+`featherfoley hits SOUNDS... [OPTIONS]`
+
+Find each hit in sounds (steps, knocks, impacts): where to cut it in and out on zero crossings, its peak and envelope. Nothing is written; cut one out with fx render --start/--end.
+
+Runs `hits` (always runs here). JSON result: `HitsResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `SOUNDS` (required) | Sounds (file_id or path) or audio files; '-' reads them from stdin. |
+| `--min-gap` FLOAT | Hits closer together than this (s) count as one. Default: `0.05`. |
+| `--max-hits` / `-n` INT | Only the loudest this many, in time order. |
+
 ### `match`
 
 `featherfoley match SOUNDS... [OPTIONS]`
@@ -907,6 +921,16 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `reduction_db` (list of number): What the module turns down per step (dB, <= 0): the most in the step.
 - `level_db` (list of number): The level the module reacts to per step (dB): the highest in the step. For the de-esser, the level above its frequency.
 
+`HitInfo`
+
+- `start_s` (number): Where to cut in: the zero crossing just before the attack, in the sound.
+- `peak_s` (number): The hit's loudest sample.
+- `end_s` (number): Where to cut out: where the level stays 30 dB under the hit's peak (on a zero crossing), or the next hit's start_s.
+- `peak_dbfs` (number): The hit's loudest sample, in dBFS.
+- `attack_s` (number): Rise from 10% to 90% of its peak level (5 ms RMS).
+- `tail_s` (number): From its peak level to end_s.
+- `tail_cut` (boolean): The next hit (or the end of the sound) comes before this one has died away: cut at end_s and its tail is shortened.
+
 `HitScores`
 
 - `rrf_score` (number): Fused rank score; higher is better.
@@ -914,6 +938,11 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `bm25_score` (number or null): Keyword score, when the query used it.
 - `match_level` (integer or null): Match strength from 0 (very weak) to 4 (strong), graded for the kind of search that found the sound; null when there is no audio score.
 - `close_match` (boolean or null): The match is strong enough to count as a close one (level 2 or more).
+
+`HitsResult`
+
+- `count` (integer): Sounds searched or failed: one entry each.
+- `sounds` (list of SoundHits): In the order given.
 
 `IndexFilesResult`
 
@@ -1221,6 +1250,15 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `user_tags` (list of string)
 - `note` (string)
 - `chunks` (list of ChunkInfo): The embedded analysis windows.
+
+`SoundHits`
+
+- `source` (string)
+- `source_file_id` (string or null): Set when the sound is in the library.
+- `error` (string or null): Why this sound could not be searched.
+- `duration_s` (number or null): The sound's length.
+- `count` (integer): Hits found, also those max_hits leaves out.
+- `hits` (list of HitInfo): In time order.
 
 `SoundMatch`
 

@@ -556,9 +556,10 @@ class Envelope:
     tail_cut: bool
 
 
-def _level_curve(audio: Audio, sr: int) -> tuple[F64, int]:
+def level_curve(audio: Audio, sr: int) -> tuple[F64, int]:
     """The RMS level per `ENVELOPE_HOP_S` hop over a centred `ENVELOPE_WINDOW_S` window (power
-    averaged over the channels), and the hop in frames. The last, partial hop is zero-padded."""
+    averaged over the channels), and the hop in frames. The last, partial hop is zero-padded.
+    `envelope` and the hit finder (`backend/hits.py`) read the same curve."""
     hop = max(1, round(sr * ENVELOPE_HOP_S))
     frames = int(audio.shape[1])
     n_hops = -(-frames // hop)
@@ -587,7 +588,7 @@ def envelope(audio: Audio, sr: int) -> Envelope:
     are seconds from the start of the audio given; null for silence."""
     if audio.shape[1] == 0:
         return Envelope(time_to_peak_s=None, attack_s=None, tail_s=None, tail_cut=False)
-    level, hop = _level_curve(audio, sr)
+    level, hop = level_curve(audio, sr)
     peak_i = int(np.argmax(level))
     peak = float(level[peak_i])
     if peak <= 10.0 ** (FLOOR_DB / 20.0):

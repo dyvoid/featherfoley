@@ -95,6 +95,13 @@ without writing a file), or to rank candidates for one description. Add a contra
 description as a negative check (`-d "door slam" -d "glass shatter"`): a score means more when
 the sound beats what it is not.
 
+`featherfoley hits <sounds> --json` finds each hit in a take (steps, knocks, impacts):
+`.sounds[i].hits[j]` has `start_s` and `end_s` (cut points on zero crossings, sample-accurate:
+use these, not onsets, to cut), `peak_s`, `peak_dbfs`, `attack_s` and `tail_s`; `tail_cut`
+means the next hit comes before this one has died away. `-n 5` keeps the loudest five (in time
+order; `.count` is all of them), `--min-gap` merges hits closer than that. Cut one out with
+`fx render <chain> <sound> --start <start_s> --end <end_s>` (an empty chain copies it).
+
 If you can read images, `featherfoley picture <file_id or file> -o sound.png` draws the sound:
 each channel's waveform (peak range light, RMS darker, red at full scale) above a spectrogram
 (log frequency from 20 Hz, loudest brightest), with time marks in seconds of the sound. Same
