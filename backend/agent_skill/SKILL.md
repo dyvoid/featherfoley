@@ -51,9 +51,11 @@ featherfoley search "whoosh" -q "swish" -q "swoosh" --format wav --json
   description.
 - `-k` sets how many results each query returns; each search also gives `.total`, so page on
   with `--offset`. `--sort` orders by name, duration or loudness instead of relevance, and
-  `--folder` keeps to one folder (repeat it for several).
+  `--folder` keeps to one folder and everything under it (repeat it for several); give an
+  absolute path, as the sounds are indexed.
 - `featherfoley similar <file_id or any audio file> -k 10 --json` finds sounds that sound like
-  it, best first, without the reference itself.
+  it, best first, without the reference itself. Each hit's `scores.clap_score` is how alike
+  the two sound (audio against audio), and `match_level` grades it.
 
 ## Choose without listening
 
@@ -71,7 +73,9 @@ You cannot hear the sounds, so choose from the metadata and say so to the user:
 (peak, true peak, RMS, crest factor, DC offset, clipped samples), `loudness` (integrated,
 short-term max, loudness range), `silence` (at the start and end, noise floor), `stereo`
 (correlation, balance, level change in mono), `spectrum` (centroid, rolloff, flatness, band
-levels), `onsets` (event start times), `envelope` (time to peak, attack from 10% to 90% of the
+levels; their split tells weight: energy in `sub` and `bass` against `high_mid` and up reads
+heavy or thin), `onsets` (event start times, about 20 ms precise: for counting and spacing
+events, not for sample-accurate cuts), `envelope` (time to peak, attack from 10% to 90% of the
 peak, tail until 30 dB below it; `tail_cut` means the tail runs past the end) and `pitch`
 (dominant pitch and note). Give several sounds (or `-` for stdin) to compare them in one call:
 `.sounds[i]` holds each, in order, and one that fails carries `.error` while the rest are
@@ -87,7 +91,9 @@ says when the output clips or its true peak passes 0 dBTP.
 more descriptions with the model search uses: `.sounds[i].scores[j]` has `score` (as search's
 `clap_score`), `match_level` (0 to 4) and the best-matching part. Use it to check that a
 processed sound still fits its description (`--chain chain.json` scores the chain's output
-without writing a file), or to rank candidates for one description.
+without writing a file), or to rank candidates for one description. Add a contrasting
+description as a negative check (`-d "door slam" -d "glass shatter"`): a score means more when
+the sound beats what it is not.
 
 If you can read images, `featherfoley picture <file_id or file> -o sound.png` draws the sound:
 each channel's waveform (peak range light, RMS darker, red at full scale) above a spectrogram
