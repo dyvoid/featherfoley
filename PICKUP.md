@@ -9,7 +9,9 @@ What to do next and why.
 
 ## Next task
 
-Take the first row of the [Roadmap's priority order](docs/ROADMAP.md#priority-order).
+Studio: Mono downmix on the output ([Roadmap's priority order](docs/ROADMAP.md#priority-order)).
+It touches the render, playback and export path every new module runs through, so it lands
+before the new effect modules below it rely on the channel layout.
 
 ## Open work
 
