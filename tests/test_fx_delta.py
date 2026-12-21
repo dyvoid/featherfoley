@@ -111,3 +111,15 @@ def test_the_clipper_s_delta_is_silent_away_from_what_it_clips(
     reach = np.convolve(hot.astype(np.float64), np.ones(2 * 40 + 1), "same") > 0
     assert hot.any()
     assert float(np.abs(d[:, ~reach]).max()) < 1e-12  # the Mix's float rounding
+
+
+@pytest.mark.parametrize("mix_pct", MIXES)
+def test_the_saturation_s_delta_is_silent_away_from_what_it_bends(mix_pct: float) -> None:
+    """Hard saturation is straight under its knee: the null holds there, oversampled."""
+    x = _sine(-12.0)
+    x[:, 24000:24480] *= 4  # one loud burst; the rest stays under the knee
+    res = _run("saturation", x, character="hard", drive_db=6.0, mix_pct=mix_pct)
+    d = compensated_delta(x, res.audio, mix_pct / 100, res.info["m"]["delta_gain_db"])
+    away = np.ones(x.shape[1], dtype=bool)
+    away[24000 - 200 : 24480 + 200] = False
+    assert float(np.abs(d[:, away]).max()) < 1e-5

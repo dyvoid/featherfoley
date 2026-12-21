@@ -745,6 +745,169 @@
       ]
     },
     {
+      "type": "saturation",
+      "version": 1,
+      "label": "Saturation",
+      "description": "Add harmonics and soft compression: from warm and round to crunchy and distorted.",
+      "category": "Creative",
+      "changes_length": false,
+      "delta": true,
+      "trace": false,
+      "tables": {},
+      "mix": true,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "mix_pct": {
+            "default": 100.0,
+            "description": "How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mix",
+            "type": "number",
+            "unit": "%"
+          },
+          "character": {
+            "default": "soft",
+            "description": "Soft rounds the peaks off gently. Tape is rounder still, with a lift of the low end and a roll-off of the highs. Hard flattens the peaks: pushed far, it is distortion.",
+            "enum": [
+              "soft",
+              "tape",
+              "hard"
+            ],
+            "labels": {
+              "hard": "Hard",
+              "soft": "Soft",
+              "tape": "Tape"
+            },
+            "title": "Character",
+            "type": "string"
+          },
+          "drive_db": {
+            "default": 12.0,
+            "description": "How hard the sound is pushed into the saturation. At 0 dB only the loudest peak reaches it; more adds more harmonics and squashes more of the sound.",
+            "maximum": 36.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Drive",
+            "type": "number",
+            "unit": "dB"
+          },
+          "tone_pct": {
+            "default": 0.0,
+            "description": "Where the saturation lands: down saturates the low end (warm, thick), up the highs (bright, edgy). The sound's own balance is kept.",
+            "maximum": 100.0,
+            "minimum": -100.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Tone",
+            "type": "number",
+            "unit": "%"
+          },
+          "output_db": {
+            "default": 0.0,
+            "description": "Level after the saturation. The sound comes back at its own peak level first; this raises or lowers it from there.",
+            "maximum": 12.0,
+            "minimum": -24.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Output",
+            "type": "number",
+            "unit": "dB"
+          },
+          "low_lift_db": {
+            "default": 2.0,
+            "description": "Tape only: a gentle lift of the low end, as tape gives it.",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Low lift",
+            "type": "number",
+            "unit": "dB"
+          },
+          "high_cut_hz": {
+            "default": 12000.0,
+            "description": "Tape only: where the highs start to roll off, as tape softens them. At the top of the range nothing is rolled off.",
+            "maximum": 20000.0,
+            "minimum": 2000.0,
+            "scale": "log",
+            "step": 1,
+            "title": "High roll-off",
+            "type": "number",
+            "unit": "Hz"
+          }
+        },
+        "title": "SaturationParams",
+        "type": "object"
+      },
+      "presets": [
+        {
+          "name": "Warm",
+          "params": {
+            "mix_pct": 100.0,
+            "character": "soft",
+            "drive_db": 9.0,
+            "tone_pct": -40.0,
+            "output_db": 0.0,
+            "low_lift_db": 2.0,
+            "high_cut_hz": 12000.0
+          }
+        },
+        {
+          "name": "Tape",
+          "params": {
+            "mix_pct": 100.0,
+            "character": "tape",
+            "drive_db": 12.0,
+            "tone_pct": 0.0,
+            "output_db": 0.0,
+            "low_lift_db": 2.0,
+            "high_cut_hz": 12000.0
+          }
+        },
+        {
+          "name": "Edge",
+          "params": {
+            "mix_pct": 100.0,
+            "character": "soft",
+            "drive_db": 15.0,
+            "tone_pct": 60.0,
+            "output_db": 0.0,
+            "low_lift_db": 2.0,
+            "high_cut_hz": 12000.0
+          }
+        },
+        {
+          "name": "Crunch",
+          "params": {
+            "mix_pct": 100.0,
+            "character": "hard",
+            "drive_db": 12.0,
+            "tone_pct": 0.0,
+            "output_db": 0.0,
+            "low_lift_db": 2.0,
+            "high_cut_hz": 12000.0
+          }
+        },
+        {
+          "name": "Fuzz",
+          "params": {
+            "mix_pct": 100.0,
+            "character": "hard",
+            "drive_db": 30.0,
+            "tone_pct": 20.0,
+            "output_db": 0.0,
+            "low_lift_db": 2.0,
+            "high_cut_hz": 12000.0
+          }
+        }
+      ]
+    },
+    {
       "type": "pitch",
       "version": 1,
       "label": "Pitch",

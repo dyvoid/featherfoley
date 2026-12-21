@@ -56,7 +56,11 @@ export function setParam(p: CardProps, key: string, v: unknown): void {
 export const dbfs = (lin: number | undefined): string =>
   lin === undefined ? "–" : lin > 1e-6 ? `${(20 * Math.log10(lin)).toFixed(1)}` : "-∞";
 
-export const ParamKnob: React.FC<{ p: CardProps; k: string }> = ({ p, k }) => {
+export const ParamKnob: React.FC<{ p: CardProps; k: string; disabled?: boolean }> = ({
+  p,
+  k,
+  disabled = false,
+}) => {
   const s = schemaOf(p.def, k);
   const min = Number(s.minimum ?? 0);
   const max = Number(s.maximum ?? 1);
@@ -72,6 +76,7 @@ export const ParamKnob: React.FC<{ p: CardProps; k: string }> = ({ p, k }) => {
       defaultValue={Number(s.default ?? min)}
       format={(v) => formatParam(s, v)}
       parse={s.unit === "Hz" ? parseHz : undefined}
+      disabled={disabled}
       onChange={(v) => setParam(p, k, v)}
     />
   );

@@ -8,6 +8,7 @@ import type React from "react";
 import { GainCard, NormalizeCard } from "./LevelCards";
 import type { CardProps } from "./params";
 import { PitchCard } from "./PitchCard";
+import { SaturationCard } from "./SaturationCard";
 import { FadesCard, ReverseCard, UtilityCard } from "./ShapeCards";
 import { TransientCard } from "./TransientCard";
 
@@ -21,4 +22,5 @@ export const CARDS: Readonly<Record<string, React.FC<CardProps>>> = {
   utility: UtilityCard,
   pitch: PitchCard,
   transient_shaper: TransientCard,
+  saturation: SaturationCard,
 };

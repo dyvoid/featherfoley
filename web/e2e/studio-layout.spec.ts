@@ -54,7 +54,7 @@ test.describe("Studio layout on short windows", () => {
 // card body scrolls when the window leaves the panel its basis. The chain's scrollbar is always
 // there, so this holds whether or not the cards overflow sideways.
 test.describe("module cards at the panel's full height", () => {
-  const MODS = ["Gain", "Normalize", "Clipper", "Fades", "Reverse", "Utility", "EQ", "Pitch", "Compressor", "De-esser", "Gate", "Limiter", "Transient shaper"];
+  const MODS = ["Gain", "Normalize", "Clipper", "Fades", "Reverse", "Utility", "EQ", "Pitch", "Compressor", "De-esser", "Gate", "Limiter", "Transient shaper", "Saturation"];
   const DYNAMICS = ["Compressor", "De-esser", "Gate", "Limiter"];
 
   const bodyOverflow = (app: Page, mod: string) =>
@@ -68,6 +68,8 @@ test.describe("module cards at the panel's full height", () => {
       .evaluate((el: HTMLElement) => ({ bar: el.offsetHeight - el.clientHeight, overflows: el.scrollWidth > el.clientWidth }));
 
   test("every module card fits without scrolling, selected or not", async ({ app }) => {
+    // It adds every module, one render each: it grows with the registry.
+    test.slow();
     await app.setViewportSize({ width: 1440, height: 900 });
     await openStudio(app);
     for (const mod of MODS) await addModule(app, mod);

@@ -1431,3 +1431,27 @@ test("P12 the Transient shaper's card: four knobs, a Mix, and presets that set t
   await expect(card.getByRole("slider", { name: "Sustain", exact: true })).toHaveAttribute("aria-valuenow", "-9");
   await expect(card.getByRole("slider", { name: "Attack", exact: true })).toHaveAttribute("aria-valuenow", "0");
 });
+
+test("P12 the Saturation's card: Tape's controls stay in view, disabled until Tape is picked", async ({ app }) => {
+  await openStudio(app);
+  await addModule(app, "Saturation");
+  const card = moduleCard(app, "Saturation");
+  const lift = card.getByRole("slider", { name: "Low lift", exact: true });
+  const rollOff = card.getByRole("slider", { name: "High roll-off", exact: true });
+  for (const knob of ["Drive", "Tone", "Output", "Mix"]) {
+    await expect(card.getByRole("slider", { name: knob, exact: true })).toBeVisible();
+  }
+  await expect(lift).toHaveAttribute("aria-disabled", "true");
+  await expect(rollOff).toHaveAttribute("aria-disabled", "true");
+  await card.getByRole("button", { name: "Tape", exact: true }).click();
+  await expect(lift).not.toHaveAttribute("aria-disabled", "true");
+  await expect(rollOff).not.toHaveAttribute("aria-disabled", "true");
+  // The keyboard reaches an enabled knob and moves it.
+  await lift.focus();
+  await app.keyboard.press("ArrowUp");
+  await expect(lift).toHaveAttribute("aria-valuenow", "2.5");
+  await card.getByRole("button", { name: /Presets/ }).click();
+  await app.getByRole("menuitem", { name: "Crunch" }).click();
+  await expect(card.getByRole("button", { name: "Hard", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(lift).toHaveAttribute("aria-disabled", "true");
+});

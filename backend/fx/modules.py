@@ -11,7 +11,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from . import dsp, pitch, traces, transient
+from . import dsp, pitch, saturation, traces, transient
 from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -323,6 +323,101 @@ TRANSIENT_PRESETS = (
 )
 
 
+# ----- Saturation -----
+
+SAT_MAX_DRIVE_DB = 36.0
+
+
+class SaturationParams(MixParams):
+    character: saturation.Character = Field(
+        default="soft",
+        title="Character",
+        description="Soft rounds the peaks off gently. Tape is rounder still, with a lift of"
+        " the low end and a roll-off of the highs. Hard flattens the peaks: pushed far, it is"
+        " distortion.",
+        json_schema_extra={"labels": {"soft": "Soft", "tape": "Tape", "hard": "Hard"}},
+    )
+    drive_db: float = _num(
+        12.0,
+        0.0,
+        SAT_MAX_DRIVE_DB,
+        "Drive",
+        "dB",
+        step=0.5,
+        tip="How hard the sound is pushed into the saturation. At 0 dB only the loudest peak"
+        " reaches it; more adds more harmonics and squashes more of the sound.",
+    )
+    tone_pct: float = _num(
+        0.0,
+        -100.0,
+        100.0,
+        "Tone",
+        "%",
+        step=1,
+        tip="Where the saturation lands: down saturates the low end (warm, thick), up the"
+        " highs (bright, edgy). The sound's own balance is kept.",
+    )
+    output_db: float = _num(
+        0.0,
+        -24.0,
+        12.0,
+        "Output",
+        "dB",
+        step=0.5,
+        tip="Level after the saturation. The sound comes back at its own peak level first;"
+        " this raises or lowers it from there.",
+    )
+    low_lift_db: float = _num(
+        2.0,
+        0.0,
+        6.0,
+        "Low lift",
+        "dB",
+        step=0.5,
+        tip="Tape only: a gentle lift of the low end, as tape gives it.",
+    )
+    high_cut_hz: float = _num(
+        12000.0,
+        2000.0,
+        20000.0,
+        "High roll-off",
+        "Hz",
+        scale="log",
+        step=1,
+        tip="Tape only: where the highs start to roll off, as tape softens them. At the top"
+        " of the range nothing is rolled off.",
+    )
+
+
+def _saturation(x: dsp.Audio, sr: int, p: SaturationParams) -> Processed:
+    out, quiet_gain_db = saturation.saturate(
+        x,
+        sr,
+        p.character,
+        p.drive_db,
+        p.tone_pct,
+        p.output_db,
+        p.low_lift_db,
+        p.high_cut_hz,
+    )
+    # Under the knee the curve is a plain gain: the delta takes it back out and plays what the
+    # saturation added, Tape's lift and roll-off included (ADR 0034).
+    return Processed(out, delta_gain_db=quiet_gain_db)
+
+
+def _sat(character: str, drive_db: float, tone_pct: float = 0.0) -> dict[str, object]:
+    return {"character": character, "drive_db": drive_db, "tone_pct": tone_pct}
+
+
+SATURATION_PRESETS = (
+    Preset("Warm", _sat("soft", 9.0, -40.0)),
+    Preset("Tape", _sat("tape", 12.0)),
+    Preset("Edge", _sat("soft", 15.0, 60.0)),
+    Preset("Crunch", _sat("hard", 12.0)),
+    Preset("Fuzz", _sat("hard", 30.0, 20.0)),
+)
+
+
 # ----- EQ -----
 
 EQ_MIN_HZ = 20.0
@@ -511,6 +606,18 @@ MODULES: dict[str, ModuleDef] = {
             _transient,
             category="Dynamics",
             presets=TRANSIENT_PRESETS,
+            delta=True,
+            mix=True,
+        ),
+        ModuleDef(
+            "saturation",
+            1,
+            "Saturation",
+            "Add harmonics and soft compression: from warm and round to crunchy and distorted.",
+            SaturationParams,
+            _saturation,
+            category="Creative",
+            presets=SATURATION_PRESETS,
             delta=True,
             mix=True,
         ),

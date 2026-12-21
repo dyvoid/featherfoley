@@ -1518,6 +1518,28 @@ Presets (use their `params` as they are, or as a starting point):
 - Longer tail: `{"mix_pct": 100.0, "attack_db": 0.0, "sustain_db": 6.0, "attack_ms": 20.0, "sustain_ms": 400.0}`
 - Snappy and dry: `{"mix_pct": 100.0, "attack_db": 6.0, "sustain_db": -6.0, "attack_ms": 10.0, "sustain_ms": 200.0}`
 
+### `saturation` (version 1, Creative): Saturation
+
+Add harmonics and soft compression: from warm and round to crunchy and distorted.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `character` | "soft" \| "tape" \| "hard" | "soft", "tape", "hard" | "soft" |  | Soft rounds the peaks off gently. Tape is rounder still, with a lift of the low end and a roll-off of the highs. Hard flattens the peaks: pushed far, it is distortion. |
+| `drive_db` | number | 0.0 to 36.0 | 12.0 | dB | How hard the sound is pushed into the saturation. At 0 dB only the loudest peak reaches it; more adds more harmonics and squashes more of the sound. |
+| `tone_pct` | number | -100.0 to 100.0 | 0.0 | % | Where the saturation lands: down saturates the low end (warm, thick), up the highs (bright, edgy). The sound's own balance is kept. |
+| `output_db` | number | -24.0 to 12.0 | 0.0 | dB | Level after the saturation. The sound comes back at its own peak level first; this raises or lowers it from there. |
+| `low_lift_db` | number | 0.0 to 6.0 | 2.0 | dB | Tape only: a gentle lift of the low end, as tape gives it. |
+| `high_cut_hz` | number | 2000.0 to 20000.0 | 12000.0 | Hz | Tape only: where the highs start to roll off, as tape softens them. At the top of the range nothing is rolled off. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Warm: `{"mix_pct": 100.0, "character": "soft", "drive_db": 9.0, "tone_pct": -40.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Tape: `{"mix_pct": 100.0, "character": "tape", "drive_db": 12.0, "tone_pct": 0.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Edge: `{"mix_pct": 100.0, "character": "soft", "drive_db": 15.0, "tone_pct": 60.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Crunch: `{"mix_pct": 100.0, "character": "hard", "drive_db": 12.0, "tone_pct": 0.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Fuzz: `{"mix_pct": 100.0, "character": "hard", "drive_db": 30.0, "tone_pct": 20.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+
 ### `pitch` (version 1, Creative): Pitch
 
 Shift the pitch without changing the length.

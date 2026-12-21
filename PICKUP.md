@@ -9,8 +9,8 @@ What to do next and why.
 
 ## Next task
 
-Studio: Saturation, with its Tone control ([Roadmap's priority order](docs/ROADMAP.md#priority-order)):
-the first card with controls disabled by a choice (Tape), and its sound needs tuning by ear.
+Studio: Bitcrusher ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): a small module on
+the conventions the Transient shaper and Saturation settled.
 
 ## Open work
 

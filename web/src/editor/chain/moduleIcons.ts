@@ -11,6 +11,7 @@ import {
   BrickWall,
   ChevronsDownUp,
   DoorClosed,
+  Flame,
   Music,
   Rewind,
   Scissors,
@@ -38,6 +39,7 @@ const ICONS: Record<string, LucideIcon> = {
   de_esser: Wind,
   limiter: BrickWall,
   transient_shaper: Activity,
+  saturation: Flame,
 };
 
 export function moduleIcon(type: string): LucideIcon {
