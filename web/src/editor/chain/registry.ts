@@ -3,7 +3,7 @@
  * label and a JSON schema of its parameters. Generated cards build their controls from it.
  */
 
-import type { LoopSpec, SplitSpec, VariationSpec } from "../audio/fxClient";
+import type { LoopSpec, MonoMode, SplitSpec, VariationSpec } from "../audio/fxClient";
 import type { OutputRange } from "./outputScale";
 
 export interface ParamSchema {
@@ -75,6 +75,14 @@ export interface Registry {
   loop: LoopSpec;
   /** The Output fader's range (dB): its top, and the floor that means silence. */
   output_gain: OutputRange;
+  /** The Output's channel switch: each mode with its label and help. */
+  mono_modes: MonoModeOption[];
+}
+
+export interface MonoModeOption {
+  value: MonoMode;
+  label: string;
+  description: string;
 }
 
 let pending: Promise<Registry> | null = null;

@@ -4,7 +4,7 @@
  * and lives in the Studio.
  */
 
-import type { FxChainSpec } from "../audio/fxClient";
+import type { FxChainSpec, MonoMode } from "../audio/fxClient";
 import { defaultParams, type ModuleDef } from "./registry";
 
 export interface ChainModule {
@@ -21,6 +21,8 @@ export interface ChainDoc {
   modules: ChainModule[];
   /** The Output card's fader, after every module. */
   outputGainDb: number;
+  /** The Output card's channel switch: keep the channels, or fold them to mono after the fader. */
+  mono: MonoMode;
   /**
    * The chain's own switch: every module bypassed at once, each keeping its own switch for when
    * the chain is back on. The trim and the Output fader still apply. It is part of the edit, so
@@ -33,6 +35,7 @@ export const EMPTY_CHAIN: ChainDoc = {
   trim: { startMs: 0, endMs: 0 },
   modules: [],
   outputGainDb: 0,
+  mono: "off",
   bypassed: false,
 };
 
@@ -45,6 +48,7 @@ export type ChainAction =
   | { kind: "bypass"; bypassed: boolean }
   | { kind: "params"; id: string; params: Record<string, unknown> }
   | { kind: "outputGain"; db: number }
+  | { kind: "mono"; mode: MonoMode }
   | { kind: "trim"; startMs: number; endMs: number };
 
 /** A fresh id for a module of `type` that no module in `doc` has. */
@@ -102,6 +106,8 @@ export function applyChainAction(doc: ChainDoc, a: ChainAction): ChainDoc {
     case "outputGain":
       // The fader keeps it within the backend's range (outputScale.ts).
       return a.db === doc.outputGainDb ? doc : { ...doc, outputGainDb: a.db };
+    case "mono":
+      return a.mode === doc.mono ? doc : { ...doc, mono: a.mode };
     case "trim":
       return a.startMs === doc.trim.startMs && a.endMs === doc.trim.endMs
         ? doc
@@ -151,12 +157,13 @@ export function toFxChain(doc: ChainDoc, sampleRate: number, frames: number): Fx
       params: m.params,
     })),
     output_gain_db: doc.outputGainDb,
+    ...(doc.mono === "off" ? {} : { mono: doc.mono }),
   };
 }
 
-/** Nothing would change the sound: no enabled module and the fader at 0 dB. */
+/** Nothing would change the sound: no enabled module, the fader at 0 dB and the channels kept. */
 export function rendersNothing(doc: ChainDoc): boolean {
-  return Math.abs(doc.outputGainDb) < 1e-9 && !doc.modules.some((m) => m.enabled);
+  return Math.abs(doc.outputGainDb) < 1e-9 && doc.mono === "off" && !doc.modules.some((m) => m.enabled);
 }
 
 // ----- Undo history -----

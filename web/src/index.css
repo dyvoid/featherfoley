@@ -4603,6 +4603,29 @@ button.ds-check:focus-visible {
   font-size: var(--font-size-xs);
 }
 
+/* The output's channel switch (ADR 0039), under the fader's readout; its caption turns into a
+   warning when a mono mix cancels. */
+.sfx-output-channels {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-3);
+}
+
+/* The strip is narrow: a tighter field than the kit's, so "Stereo" fits beside the chevron. */
+.sfx-output-channels .ds-select-field {
+  padding: 0 var(--space-1) 0 var(--space-2);
+}
+
+.sfx-output-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--warning-500);
+  font-size: var(--font-size-xs);
+}
+
 /* DsKnob: a rotary control built from kit tokens. */
 .ds-knob {
   display: flex;

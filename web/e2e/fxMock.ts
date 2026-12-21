@@ -223,6 +223,7 @@ interface ChainJson {
   modules?: ModuleSpec[];
   output_gain_db?: number;
   stop_after?: string | null;
+  mono?: "off" | "mix" | "left" | "right";
 }
 
 export interface LoopSearchBody {
@@ -251,7 +252,11 @@ function meanSquare(chs: Float32Array[]): number {
 function renderChain(
   src: Source,
   chain: ChainJson
-): { chs: Float32Array[]; info: Record<string, Record<string, number>> } {
+): {
+  chs: Float32Array[];
+  info: Record<string, Record<string, number>>;
+  output: Record<string, number>;
+} {
   const [r0, r1] = chain.region ?? [0, src.channels[0]?.length ?? 0];
   let chs = src.channels.map((ch) => ch.slice(r0, r1));
   const info: Record<string, Record<string, number>> = {};
@@ -275,7 +280,22 @@ function renderChain(
   }
   const out = stopAfter === null ? chain.output_gain_db ?? 0 : 0;
   if (out !== 0) chs = scaled(chs, Math.pow(10, out / 20));
-  return { chs, info };
+  // The output's mono fold (backend/fx/chain.py fold_to_mono), with the same cancellation flag.
+  const output: Record<string, number> = {};
+  const mono = stopAfter === null ? chain.mono ?? "off" : "off";
+  if (mono !== "off" && chs.length > 1) {
+    if (mono === "mix") {
+      const mixed = chs[0].map((_, i) => chs.reduce((sum, ch) => sum + ch[i], 0) / chs.length);
+      const before = meanSquare(chs);
+      const loss = before > 1e-20 ? 10 * Math.log10(Math.max(meanSquare([mixed]) / before, 1e-12)) : 0;
+      output.mono_loss_db = loss;
+      output.mono_cancels = loss <= -4.5 ? 1 : 0;
+      chs = [mixed];
+    } else {
+      chs = [chs[mono === "left" ? 0 : 1]];
+    }
+  }
+  return { chs, info, output };
 }
 
 /**
@@ -554,7 +574,7 @@ export class FxMock {
         await json({ detail: "source not found" }, 404);
         return true;
       }
-      const { chs, info } = renderChain(src, body.chain);
+      const { chs, info, output } = renderChain(src, body.chain);
       const frames = chs[0]?.length ?? 0;
       await route.fulfill({
         status: 200,
@@ -568,6 +588,7 @@ export class FxMock {
           "X-Fx-Render-Ms": "0",
           "X-Fx-Rendered-Modules": String(body.chain.modules?.length ?? 0),
           "X-Fx-Info": JSON.stringify(info),
+          "X-Fx-Output": JSON.stringify(output),
         },
         body: Buffer.from(planar(chs).buffer),
       });

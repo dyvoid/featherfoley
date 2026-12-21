@@ -107,5 +107,8 @@ export function summarizeChain(
   if (Math.abs(doc.outputGainDb) > 0.01) {
     lines.push(`Output ${signed(doc.outputGainDb)} dB`);
   }
+  if (doc.mono !== "off") {
+    lines.push(`Mono output (${doc.mono === "mix" ? "channels mixed" : `${doc.mono} channel`})`);
+  }
   return lines;
 }

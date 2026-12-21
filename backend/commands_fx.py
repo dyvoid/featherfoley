@@ -309,8 +309,16 @@ def _source_depth(spec: EncodeSpec, probe: Any, depth_from_source: bool) -> Enco
     return spec
 
 
-def _run_chain(ctx: CommandContext, chain: ChainSpec, audio: Any, sr: int, name: str) -> Any:
-    """`chain` rendered over `audio`."""
+def _run_chain(
+    ctx: CommandContext,
+    chain: ChainSpec,
+    audio: Any,
+    sr: int,
+    name: str,
+    warnings: list[str] | None = None,
+) -> Any:
+    """`chain` rendered over `audio`; what the render warns about (a mono mix that cancels) is
+    added to `warnings`, named after the sound."""
     from .fx import ffmpeg_filter
     from .fx.chain import RenderError, render
     from .fx.store import FxStore
@@ -318,9 +326,12 @@ def _run_chain(ctx: CommandContext, chain: ChainSpec, audio: Any, sr: int, name:
     ffmpeg_filter.configure(ctx.config.paths.ffmpeg)
     store = FxStore(ctx.config.studio.fx_cache_mb * 1024 * 1024)
     try:
-        return render(store, store.add_source(audio, sr), chain).audio
+        result = render(store, store.add_source(audio, sr), chain)
     except RenderError as exc:
         raise CommandError("failed", f"{name}: {exc}") from exc
+    if warnings is not None:
+        warnings += [f"{name}: {w}" for w in result.warnings]
+    return result.audio
 
 
 def _write_audio(
@@ -405,10 +416,11 @@ def _render_to(
     spec: EncodeSpec,
     region: RegionParams,
     depth_from_source: bool = False,
-) -> tuple[float, int, Peaks]:
+) -> tuple[float, int, Peaks, list[str]]:
     """Decode `source_path`, render `chain` over it and encode the result to `target` (see
     `_write_audio`). With `depth_from_source`, a lossless output takes the source's bit depth.
-    Also returns the rendered audio's peaks, measured before encoding."""
+    Also returns the rendered audio's peaks, measured before encoding, and what the render
+    warned about."""
     from .analysis import peaks
     from .export_metadata import SourceLink
     from .fx.chain import clamp_region
@@ -430,7 +442,8 @@ def _render_to(
         raise CommandError("invalid_argument", f"{Path(source_path).name}: {exc}") from exc
     if span is not None:
         chain = chain.model_copy(update={"region": span})
-    out = _run_chain(ctx, chain, audio, sr, Path(source_path).name)
+    warnings: list[str] = []
+    out = _run_chain(ctx, chain, audio, sr, Path(source_path).name, warnings)
     audio_frames = int(audio.shape[-1])
     del audio
     # A reversed output is not a stretch of the source: its place in it is unknown.
@@ -439,7 +452,7 @@ def _render_to(
     link = SourceLink(path=source_path, start_s=None if reversed_ else start / sr)
     measured = peaks(out, sr)
     duration, rate = _write_audio(ctx, out, sr, target, spec, link)
-    return duration, rate, measured
+    return duration, rate, measured, warnings
 
 
 def _source_path(ctx: CommandContext, ref: str) -> tuple[str, str | None]:
@@ -548,7 +561,9 @@ def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
         raise CommandError("invalid_argument", f"Already exists, not overwritten: {target}")
     if not os.path.isdir(to_os_path(os.path.dirname(target))):
         raise CommandError("not_found", f"Folder not found: {os.path.dirname(target)}")
-    duration, rate, measured = _render_to(ctx, chain, source, target, spec, p, p.bit_depth is None)
+    duration, rate, measured, chain_warnings = _render_to(
+        ctx, chain, source, target, spec, p, p.bit_depth is None
+    )
     return FxRenderResult(
         file=RenderedFile(
             source=source,
@@ -560,7 +575,7 @@ def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
             true_peak_dbtp=measured.true_peak_dbtp,
         ),
         in_library=_library_root(ctx, target) is not None,
-        warnings=_peak_warnings(measured),
+        warnings=_peak_warnings(measured) + chain_warnings,
     )
 
 
@@ -693,7 +708,7 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
                 taken = {n.lower() for n in os.listdir(os_dest)}
             name = _unique_name(Path(source).stem + p.suffix + spec.extension, taken)
             target = os.path.join(dest, name)
-            duration, rate, measured = _render_to(
+            duration, rate, measured, chain_warnings = _render_to(
                 ctx,
                 chain,
                 source,
@@ -715,7 +730,7 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
                     true_peak_dbtp=measured.true_peak_dbtp,
                 )
             )
-            clip_warnings += _peak_warnings(measured, name)
+            clip_warnings += _peak_warnings(measured, name) + chain_warnings
             ctx.log(f"[{i}/{len(refs)}] {name}")
         except Exception as exc:  # noqa: BLE001 - one file's failure is reported, the rest go on
             reason = (

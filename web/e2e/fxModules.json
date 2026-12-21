@@ -1363,5 +1363,27 @@
   "output_gain": {
     "max_db": 6.0,
     "silent_db": -90.0
-  }
+  },
+  "mono_modes": [
+    {
+      "value": "off",
+      "label": "Stereo",
+      "description": "Keep the sound's channels."
+    },
+    {
+      "value": "mix",
+      "label": "Mono",
+      "description": "Mix the channels into one."
+    },
+    {
+      "value": "left",
+      "label": "Left",
+      "description": "Keep only the left channel, as mono."
+    },
+    {
+      "value": "right",
+      "label": "Right",
+      "description": "Keep only the right channel, as mono."
+    }
+  ]
 }

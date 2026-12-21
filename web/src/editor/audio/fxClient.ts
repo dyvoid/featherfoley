@@ -27,6 +27,18 @@ export interface FxChainSpec {
   output_gain_db?: number;
   /** Render only through this module (and without the fader): the module view. */
   stop_after?: string | null;
+  /** Fold the output to one channel after the fader (backend/fx/chain.py, ADR 0039). */
+  mono?: MonoMode;
+}
+
+/** The Output's channel switch: keep the channels, mix them, or keep one. */
+export type MonoMode = "off" | "mix" | "left" | "right";
+
+/** What the output stage reported: with a mono mix, its loss and whether that flags cancellation. */
+export interface FxOutputInfo {
+  mono_loss_db?: number;
+  /** 1 when out-of-phase content cancels in the mono mix. */
+  mono_cancels?: number;
 }
 
 /** Display values a module reported, e.g. the soft clip threshold or a gain's scale. */
@@ -37,6 +49,8 @@ export interface FxRender {
   sampleRate: number;
   /** By module id; modules that report nothing are absent. */
   info: Record<string, FxModuleInfo>;
+  /** What the output stage reported (empty unless the output is mixed to mono). */
+  output: FxOutputInfo;
   renderMs: number;
   renderedModules: number;
   /** What the source file was stored as: the values an export's "Source" stands for. */
@@ -560,6 +574,7 @@ export class FxSession {
         channels: decodePlanar(buf, channels, frames, format, Number(h.get("X-Fx-Scale") ?? 1)),
         sampleRate: Number(h.get("X-Fx-Sample-Rate")),
         info: JSON.parse(h.get("X-Fx-Info") ?? "{}") as Record<string, FxModuleInfo>,
+        output: JSON.parse(h.get("X-Fx-Output") ?? "{}") as FxOutputInfo,
         renderMs: Number(h.get("X-Fx-Render-Ms") ?? 0),
         renderedModules: Number(h.get("X-Fx-Rendered-Modules") ?? 0),
         storedAs: src.stored_as,

@@ -19,35 +19,40 @@ import { FxMock } from "./fxMock";
 import type { FormatCatalog } from "../src/editor/audio/outputFormat";
 
 /**
- * 16-bit mono PCM sine WAV, decodeable by the browser and the Studio. With
- * `pauses`, silent from 0 s to 0.5 s, then 1.5 s of tone and 1 s of silence
- * repeating: four pieces at 0.5, 3, 5.5 and 8 s in a 10 s file (Split page).
+ * 16-bit PCM sine WAV, decodeable by the browser and the Studio; mono unless `channels` says
+ * otherwise (every channel the same tone). With `pauses`, silent from 0 s to 0.5 s, then 1.5 s
+ * of tone and 1 s of silence repeating: four pieces at 0.5, 3, 5.5 and 8 s in a 10 s file
+ * (Split page).
  */
 export function makeWav(
   seconds = 2,
   sampleRate = 44100,
   freqHz = 440,
-  pauses = false
+  pauses = false,
+  channels = 1
 ): Buffer {
   const n = Math.round(seconds * sampleRate);
-  const b = Buffer.alloc(44 + n * 2);
+  const block = 2 * channels;
+  const b = Buffer.alloc(44 + n * block);
   b.write("RIFF", 0);
-  b.writeUInt32LE(36 + n * 2, 4);
+  b.writeUInt32LE(36 + n * block, 4);
   b.write("WAVEfmt ", 8);
   b.writeUInt32LE(16, 16);
   b.writeUInt16LE(1, 20); // PCM
-  b.writeUInt16LE(1, 22); // mono
+  b.writeUInt16LE(channels, 22);
   b.writeUInt32LE(sampleRate, 24);
-  b.writeUInt32LE(sampleRate * 2, 28);
-  b.writeUInt16LE(2, 32);
+  b.writeUInt32LE(sampleRate * block, 28);
+  b.writeUInt16LE(block, 32);
   b.writeUInt16LE(16, 34);
   b.write("data", 36);
-  b.writeUInt32LE(n * 2, 40);
+  b.writeUInt32LE(n * block, 40);
   for (let i = 0; i < n; i++) {
     const t = i / sampleRate;
     const on = !pauses || (t >= 0.5 && (t - 0.5) % 2.5 < 1.5);
     const s = on ? Math.round(8000 * Math.sin((i * 2 * Math.PI * freqHz) / sampleRate)) : 0;
-    b.writeInt16LE(s, 44 + i * 2);
+    for (let c = 0; c < channels; c++) {
+      b.writeInt16LE(s, 44 + i * block + c * 2);
+    }
   }
   return b;
 }
@@ -179,6 +184,8 @@ export interface ApiOptions {
   audioSampleRate: number;
   /** Serve a WAV with pauses (see makeWav) instead of a steady tone. */
   audioPauses: boolean;
+  /** Channels of the mocked sound (each the same tone). */
+  audioChannels: number;
   /** The tone's frequency (Hz). */
   audioFreqHz: number;
   /** Configured library folders ([] = first run, nothing set up). */
@@ -219,6 +226,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   audioSeconds: 10,
   audioSampleRate: 44100,
   audioPauses: false,
+  audioChannels: 1,
   audioFreqHz: 440,
   roots: ["/lib"],
   missingRoots: [],
@@ -245,7 +253,13 @@ export class MockApi {
     this.opts = { ...DEFAULT_API_OPTIONS, ...opts };
     this.opts.model = { ...this.opts.model };
     if (this.opts.realLibrary && opts.roots === undefined) this.opts.roots = [REAL_ROOT];
-    this.wav = makeWav(this.opts.audioSeconds, this.opts.audioSampleRate, this.opts.audioFreqHz, this.opts.audioPauses);
+    this.wav = makeWav(
+      this.opts.audioSeconds,
+      this.opts.audioSampleRate,
+      this.opts.audioFreqHz,
+      this.opts.audioPauses,
+      this.opts.audioChannels
+    );
     this.fx = new FxMock(
       () => this.wav,
       () => this.opts.hangAudio

@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import {
   addModule,
+  downloadButton,
   expect,
   keydownPrevented,
   libraryTab,
@@ -1346,4 +1347,74 @@ test("Save to Library is disabled until the sound is edited", async ({ app }) =>
   await expect(app.getByRole("button", { name: "Download", exact: true })).toBeEnabled();
   await addModule(app, "Gain");
   await expect(save).toBeEnabled();
+});
+
+test.describe("Output channels (ADR 0039)", () => {
+  const channelSwitch = (page: Page) => studioShell(page).getByRole("button", { name: "Output channels" });
+
+  test("P12 a mono sound has nothing to fold: the switch shows Mono, disabled", async ({ app }) => {
+    await openStudio(app);
+    await expect(channelSwitch(app)).toBeDisabled();
+    await expect(channelSwitch(app)).toHaveText("Mono");
+  });
+
+  test.describe("a stereo sound", () => {
+    test.use({ apiOptions: { audioChannels: 2 } });
+
+    test("P12 the switch folds the output to mono, warns when it cancels, and is undone", async ({
+      app,
+    }) => {
+      const chains: unknown[] = [];
+      app.on("request", (r) => {
+        if (r.url().includes("/api/fx/render")) {
+          chains.push((JSON.parse(r.postData() ?? "{}") as { chain: unknown }).chain);
+        }
+      });
+      await openStudio(app);
+      const sw = channelSwitch(app);
+      await expect(sw).toBeEnabled();
+      await expect(sw).toHaveText("Stereo");
+      // Keyboard: open, pick the mix, Enter.
+      await sw.focus();
+      await app.keyboard.press("Enter");
+      await app.keyboard.press("ArrowDown");
+      await app.keyboard.press("Enter");
+      await expect(sw).toHaveText("Mono");
+      await renderSettled(app);
+      expect(chains.at(-1)).toMatchObject({ mono: "mix" });
+      // The same tone on both sides: nothing cancels.
+      const output = studioShell(app).getByRole("region", { name: "Output" });
+      await expect(output.getByText("Channels", { exact: true })).toBeVisible();
+      await expect(output.getByRole("status")).toHaveCount(0);
+
+      // One side inverted: the mix cancels, and the caption says so.
+      await addModule(app, "Utility");
+      await moduleCard(app, "Utility").getByRole("switch", { name: "Invert left" }).click();
+      await renderSettled(app);
+      await expect(output.getByRole("status")).toHaveText("Cancels");
+      // Escape closes an open list without changing the pick.
+      await sw.click();
+      await app.keyboard.press("Escape");
+      await expect(app.getByRole("listbox")).toHaveCount(0);
+      await expect(sw).toHaveText("Mono");
+      // One channel kept whole: no warning.
+      await sw.click();
+      await app.getByRole("option", { name: /^Left/ }).click();
+      await renderSettled(app);
+      await expect(output.getByRole("status")).toHaveCount(0);
+      expect(chains.at(-1)).toMatchObject({ mono: "left" });
+
+      await downloadButton(app).click();
+      await expect(app.getByRole("dialog", { name: "Download" })).toContainText("Mono output (left channel)");
+      await app.keyboard.press("Escape");
+
+      // Ctrl+Z steps back through the switch (S23).
+      await studioShell(app).locator(".sfx-chain-output-row").click();
+      await app.keyboard.press("Control+z"); // the left pick
+      await app.keyboard.press("Control+z"); // the inverted side
+      await app.keyboard.press("Control+z"); // the Utility module
+      await app.keyboard.press("Control+z"); // the mix
+      await expect(sw).toHaveText("Stereo");
+    });
+  });
 });

@@ -33,6 +33,20 @@ MIN_REGION = 4
 OUTPUT_GAIN_MAX_DB = 6.0
 OUTPUT_GAIN_SILENT_DB = -90.0
 
+#: The output's channel switch (ADR 0039): keep the channels, or fold them to one.
+MonoMode = Literal["off", "mix", "left", "right"]
+#: What each mode is called in the Studio and what its help says; the registry serves this.
+MONO_MODES: dict[str, tuple[str, str]] = {
+    "off": ("Stereo", "Keep the sound's channels."),
+    "mix": ("Mono", "Mix the channels into one."),
+    "left": ("Left", "Keep only the left channel, as mono."),
+    "right": ("Right", "Keep only the right channel, as mono."),
+}
+#: A mono mix this much quieter than its channels (dB, on their mean power) is flagged: content
+#: out of phase between the channels cancels. Unrelated channels lose 3 dB, identical ones none,
+#: so the flag starts where the channels work against each other. Raise it to flag less.
+MONO_CANCEL_WARN_DB = 4.5
+
 
 def output_gain_factor(db: float) -> float:
     """The linear factor for the output fader; exactly 0 at the silent floor."""
@@ -69,6 +83,13 @@ class ChainSpec(BaseModel):
     #: Render only through this module (its output, for the Studio's module view): the modules
     #: after it and the output fader are left out. A bypassed module's output is its input.
     stop_after: str | None = None
+    #: Fold the output to one channel, after the fader: the channels mixed, or one of them.
+    #: Not a module, so no module sees the channel count change (ADR 0039).
+    mono: MonoMode = Field(
+        default="off",
+        description="Fold the output to mono: mix (both channels), left or right; off keeps "
+        "the channels. Applied after the output gain.",
+    )
 
     @model_validator(mode="after")
     def _unique_ids(self) -> ChainSpec:
@@ -166,6 +187,40 @@ class RenderResult:
     render_ms: float
     #: Enabled modules rendered by this request (the rest came from the cache).
     rendered_modules: int
+    #: What the output stage reports: with a mono mix, `mono_loss_db` (the mix's level against
+    #: its channels') and `mono_cancels` (1 when that loss flags cancellation, else 0).
+    output_info: dict[str, float] | None = None
+
+    @property
+    def warnings(self) -> list[str]:
+        """What a user should hear about before keeping the result."""
+        if self.output_info and self.output_info.get("mono_cancels"):
+            loss = self.output_info["mono_loss_db"]
+            return [f"Mono mix: out-of-phase content cancels ({loss:.1f} dB)."]
+        return []
+
+
+def mono_loss_db(audio: Audio, mixed: Audio) -> float:
+    """How much quieter the mono mix is than its channels (dB on mean power, <= about 0)."""
+    power = float(np.mean(np.square(audio, dtype=np.float64)))
+    if power <= 1e-20:
+        return 0.0
+    mixed_power = float(np.mean(np.square(mixed, dtype=np.float64)))
+    return 10.0 * math.log10(max(mixed_power / power, 1e-12))
+
+
+def fold_to_mono(audio: Audio, mode: MonoMode) -> tuple[Audio, dict[str, float] | None]:
+    """The output folded to one channel, and with a mix, how much it lost to cancellation.
+    A one-channel sound is returned as it is."""
+    if mode == "off" or audio.shape[0] < 2:
+        return audio, None
+    if mode == "left":
+        return np.ascontiguousarray(audio[:1]), None
+    if mode == "right":
+        return np.ascontiguousarray(audio[1:2]), None
+    mixed = np.mean(audio, axis=0, keepdims=True, dtype=np.float64).astype(np.float32)
+    loss = mono_loss_db(audio, mixed)
+    return mixed, {"mono_loss_db": loss, "mono_cancels": float(loss <= -MONO_CANCEL_WARN_DB)}
 
 
 def render(
@@ -213,6 +268,9 @@ def render(
             audio = dsp.scale(audio, factor)
             if not np.all(np.isfinite(audio)):
                 raise RenderError("Output: audio level overflowed")
+        audio, output_info = fold_to_mono(audio, chain.mono)
+    else:
+        output_info = None
 
     return RenderResult(
         audio=audio,
@@ -220,6 +278,7 @@ def render(
         info=info,
         render_ms=(time.perf_counter() - t0) * 1000.0,
         rendered_modules=len(mods) - start,
+        output_info=output_info,
     )
 
 

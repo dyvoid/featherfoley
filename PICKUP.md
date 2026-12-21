@@ -9,9 +9,8 @@ What to do next and why.
 
 ## Next task
 
-Studio: Mono downmix on the output ([Roadmap's priority order](docs/ROADMAP.md#priority-order)).
-It touches the render, playback and export path every new module runs through, so it lands
-before the new effect modules below it rely on the channel layout.
+Studio: Transient shaper ([Roadmap's priority order](docs/ROADMAP.md#priority-order)), the
+first of the new effect modules: it settles the conventions the modules after it follow.
 
 ## Open work
 

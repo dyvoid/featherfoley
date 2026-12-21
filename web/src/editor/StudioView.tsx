@@ -45,7 +45,9 @@ import { EqSpec } from "./audio/eq";
 import {
   FxChainSpec,
   FxModuleInfo,
+  FxOutputInfo,
   FxSession,
+  type MonoMode,
   FxSourceRef,
   FxSuperseded,
   VariationSpec,
@@ -84,7 +86,7 @@ import {
   toFxChain,
   trimRegion,
 } from "./chain/model";
-import { fetchRegistry, ModuleDef, type Registry } from "./chain/registry";
+import { fetchRegistry, ModuleDef, type MonoModeOption, type Registry } from "./chain/registry";
 import { clipThreshold, peakOf, useSettled } from "./liveParams";
 import { TimeField } from "./TimeField";
 import type { FadeCurve } from "./audio/fades";
@@ -282,6 +284,24 @@ function concatSpans(
   });
 }
 
+
+/** The source as one channel the way a mono output folds it, to draw around a mono edit. */
+function foldForView(channels: Float32Array[], mode: MonoMode): Float32Array[] {
+  if (channels.length < 2) {
+    return channels;
+  }
+  if (mode === "left" || mode === "right") {
+    return [channels[mode === "left" ? 0 : 1]];
+  }
+  const out = new Float32Array(channels[0].length);
+  for (const ch of channels) {
+    for (let i = 0; i < out.length; i++) {
+      out[i] += ch[i] / channels.length;
+    }
+  }
+  return [out];
+}
+
 export const StudioView: React.FC<StudioViewProps> = ({
   source,
   active,
@@ -407,6 +427,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [moduleDefs]
   );
   const [outputRange, setOutputRange] = useState<OutputRange | null>(null);
+  const [monoModes, setMonoModes] = useState<MonoModeOption[]>([]);
   const outputFaderScale = useMemo(() => (outputRange ? outputScale(outputRange) : null), [outputRange]);
   const [registryError, setRegistryError] = useState<string>("");
   useEffect(() => {
@@ -417,6 +438,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           setModuleDefs(reg.modules);
           setModuleCategories(reg.categories);
           setOutputRange(reg.output_gain);
+          setMonoModes(reg.mono_modes);
           setVarDefaults(reg.variation_defaults);
           setVarSpec((s) => s ?? reg.variation_defaults);
           setSplitLimits(reg.split);
@@ -497,6 +519,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const processedChainRef = useRef<FxChainSpec | null>(null);
   /** What each module reported in the last render (levels, clip threshold, stereo), by id. */
   const [renderInfo, setRenderInfo] = useState<Record<string, FxModuleInfo>>({});
+  /** What the output stage reported in the last render (a mono mix's loss). */
+  const [outputInfo, setOutputInfo] = useState<FxOutputInfo>({});
   /**
    * The module view: the selected module's output and its input (the output of everything
    * before it), over the trimmed region, for the waveform. Null with Output selected.
@@ -853,10 +877,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     () =>
       JSON.stringify([
         doc.modules.map((m) => [m.id, m.type, m.version, m.enabled]),
+        // A pick on the Output's channel switch renders at once, like a module's switch.
+        doc.mono,
         sampleRate,
         sourceChannels?.[0]?.length ?? 0,
       ]),
-    [doc.modules, sampleRate, sourceChannels]
+    [doc.modules, doc.mono, sampleRate, sourceChannels]
   );
   const { settled: renderChain, pending: paramsPending } = useSettled(liveChain, chainStructure);
   const renderSpec = renderChain.spec;
@@ -904,7 +930,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       region: [number, number],
       chain: FxChainSpec,
       done: ChainDoc,
-      info: Record<string, FxModuleInfo>
+      info: Record<string, FxModuleInfo>,
+      output: FxOutputInfo
     ) => {
       const jobs = renderJobs.current;
       if (seq <= jobs.applied) {
@@ -926,6 +953,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       setProcessedChannels(channels);
       setProcessedRegion(region);
       setRenderInfo(info);
+      setOutputInfo(output);
       if (
         prev &&
         (prev.len !== newLen ||
@@ -1016,7 +1044,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const region = job.chain.region ?? [0, frames];
     session
       .render(job.chain, jobs.controller.signal)
-      .then((r) => applyRender(job.seq, r.channels, region, job.chain, job.doc, r.info))
+      .then((r) => applyRender(job.seq, r.channels, region, job.chain, job.doc, r.info, r.output))
       .catch((err) => {
         if (jobs.controller.signal.aborted || err instanceof FxSuperseded) {
           return;
@@ -1036,6 +1064,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       jobs.applied = ++jobs.seq;
       setProcessedChannels(null);
       setProcessedRegion(null);
+      setOutputInfo({});
       prevProcRef.current = null;
       return;
     }
@@ -1050,7 +1079,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         renderSpec.region === null
           ? sourceChannels.slice()
           : sourceChannels.map((ch) => ch.slice(region[0], region[1]));
-      applyRender(seq, chs, region, renderSpec, renderDoc, {});
+      applyRender(seq, chs, region, renderSpec, renderDoc, {}, {});
       return;
     }
     jobs.next = { seq, chain: renderSpec, doc: renderDoc };
@@ -1118,6 +1147,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     return { start, end };
   }, [matchTrim, sampleRate, rawTotalSamples]);
 
+  const monoMode = doc.mono;
   // In Trim & Gain the waveform shows the whole source so the IN/OUT handles can be dragged:
   // the edited sound between them and the source, dimmed, outside. Kept while Loop or
   // Variations covers the edit page, which stays visible behind them.
@@ -1131,7 +1161,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (r0 === 0 && r1 === len) {
         return edited;
       }
-      return sourceChannels.map((ch, c) => {
+      // A mono output (ADR 0039) sits in the source folded the same way, so the dimmed parts
+      // outside the trim match the channel shown between them. Display only: the backend folds
+      // what plays and is saved.
+      const around =
+        edited.length === 1 && sourceChannels.length > 1
+          ? foldForView(sourceChannels, monoMode)
+          : sourceChannels;
+      return around.map((ch, c) => {
         const out = new Float32Array(ch);
         const e = edited[c];
         if (e) {
@@ -1140,7 +1177,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return out;
       });
     },
-    [sourceChannels]
+    [sourceChannels, monoMode]
   );
   const trimViewChannels = useMemo(
     () => placeInSource(processedChannels, processedRegion),
@@ -3073,7 +3110,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       (loopSpec.fade_ms !== loopDefaults.fade_ms ||
         loopSpec.curve !== loopDefaults.curve ||
         loopSpec.placement !== loopDefaults.placement));
-  const chainActive = doc.modules.some((m) => m.enabled) || Math.abs(doc.outputGainDb) > 0.01;
+  const chainActive =
+    doc.modules.some((m) => m.enabled) || Math.abs(doc.outputGainDb) > 0.01 || doc.mono !== "off";
   const dirty =
     source.kind === "derived" ||
     editedDoc !== EMPTY_CHAIN ||
@@ -4390,6 +4428,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 inputSeconds={(cropEndSamples - cropStartSamples) / Math.max(1, sampleRate)}
                 getMeters={() => transportRef.current?.meters ?? null}
                 channels={processedChannels?.length ?? 1}
+                sourceChannels={sourceChannels?.length ?? 0}
+                monoModes={monoModes}
+                outputInfo={outputInfo}
                 playing={isPlaying || playingVarIdx !== null}
                 outputScale={outputFaderScale}
               />

@@ -7,7 +7,9 @@
 - DELETE /api/fx/sources/{id}                        drop a source when its session ends
 - POST /api/fx/sources/{id}/silence                  the [start, end) frames that drop the silence
                                                      at both ends (Trim silence)
-- POST /api/fx/render?format=f32|i16  {source_id, chain}  render; planar audio in the body
+- POST /api/fx/render?format=f32|i16  {source_id, chain}  render; planar audio in the body,
+                                                     the modules' reports in X-Fx-Info and the
+                                                     output's (a mono mix's loss) in X-Fx-Output
 - POST /api/fx/loop-candidates  {source_id, chain, mode, ...}  loop suggestions for a chain's
                                                      output (ADR 0030)
 - POST /api/fx/loop?format=f32|i16 {source_id, chain, start, end, snap, spec, audio}
@@ -112,6 +114,7 @@ FX_HEADERS = [
     "X-Fx-Render-Ms",
     "X-Fx-Rendered-Modules",
     "X-Fx-Info",
+    "X-Fx-Output",
     "X-Fx-Trace-Hop",
     "X-Fx-Trace-Count",
     "X-Fx-Trace-Min-Db",
@@ -360,6 +363,9 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             "X-Fx-Render-Ms": f"{result.render_ms:.1f}",
             "X-Fx-Rendered-Modules": str(result.rendered_modules),
             "X-Fx-Info": json.dumps(result.info, separators=(",", ":"), allow_nan=False),
+            "X-Fx-Output": json.dumps(
+                result.output_info or {}, separators=(",", ":"), allow_nan=False
+            ),
             "Cache-Control": "no-store",
         }
         return Response(content=payload, media_type="application/octet-stream", headers=headers)

@@ -456,9 +456,9 @@ MODULES: dict[str, ModuleDef] = {
 def describe_registry() -> dict[str, Any]:
     """Every module's type, version and parameter schema, as GET /api/fx/modules returns it, with
     the Variations page's default settings, the Split page's settings (default and range each),
-    the Loop page's default crossfade and the output fader's range (the Studio has no other copy
-    of them)."""
-    from .chain import OUTPUT_GAIN_MAX_DB, OUTPUT_GAIN_SILENT_DB
+    the Loop page's default crossfade, the output fader's range and the output's channel modes
+    (the Studio has no other copy of them)."""
+    from .chain import MONO_MODES, OUTPUT_GAIN_MAX_DB, OUTPUT_GAIN_SILENT_DB
     from .loop_spec import describe_loop_spec
     from .split_spec import describe_split_spec
     from .variation_spec import VariationSpec
@@ -470,4 +470,8 @@ def describe_registry() -> dict[str, Any]:
         "split": describe_split_spec(),
         "loop": describe_loop_spec(),
         "output_gain": {"max_db": OUTPUT_GAIN_MAX_DB, "silent_db": OUTPUT_GAIN_SILENT_DB},
+        "mono_modes": [
+            {"value": value, "label": label, "description": description}
+            for value, (label, description) in MONO_MODES.items()
+        ],
     }

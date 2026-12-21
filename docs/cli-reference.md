@@ -1383,6 +1383,7 @@ Chain file fields:
 | `version` | 1 |  | 1 |  |  |
 | `modules` | list of ModuleSpec |  |  |  |  |
 | `output_gain_db` | number | -90.0 to 6.0 | 0.0 |  |  |
+| `mono` | "off" \| "mix" \| "left" \| "right" | "off", "mix", "left", "right" | "off" |  | Fold the output to mono: mix (both channels), left or right; off keeps the channels. Applied after the output gain. |
 
 Module entry fields:
 

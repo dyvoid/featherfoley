@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, X } from "lucide-react";
-import type { FxModuleInfo } from "../audio/fxClient";
+import type { FxModuleInfo, FxOutputInfo } from "../audio/fxClient";
 import { CARDS, type CardProps } from "./cards";
 import { hasStrip, MixStrip } from "./cards/MixStrip";
 import { ModuleControls } from "./ModuleControls";
@@ -15,7 +15,7 @@ import {
   type ChainDoc,
   type ChainModule,
 } from "./model";
-import type { ModuleDef } from "./registry";
+import type { ModuleDef, MonoModeOption } from "./registry";
 
 /** The pinned last row of the list: the chain's result and its fader. */
 export const OUTPUT_ID = "output";
@@ -48,6 +48,11 @@ export interface ChainPanelProps {
   /** The transport's live meter taps (null before anything played), and what is playing. */
   getMeters: () => readonly AnalyserNode[] | null;
   channels: number;
+  /** Channels of the source (the Output's channel switch is disabled for a mono one). */
+  sourceChannels: number;
+  /** The Output's channel modes from the backend, and what its last render reported. */
+  monoModes: readonly MonoModeOption[];
+  outputInfo: FxOutputInfo;
   playing: boolean;
   /** The Output fader's scale on the backend's range; null until the registry has loaded. */
   outputScale: OutputScale | null;
@@ -106,6 +111,9 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
   inputSeconds,
   getMeters,
   channels,
+  sourceChannels,
+  monoModes,
+  outputInfo,
   playing,
   outputScale,
 }) => {
@@ -548,6 +556,11 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
             getMeters={getMeters}
             channels={channels}
             playing={playing}
+            mono={doc.mono}
+            monoModes={monoModes}
+            onMono={(mode) => dispatch({ kind: "mono", mode })}
+            sourceChannels={sourceChannels}
+            outputInfo={outputInfo}
           />
         )}
       </section>
