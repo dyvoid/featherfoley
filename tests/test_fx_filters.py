@@ -602,6 +602,7 @@ def test_compressor_mix_sounds_as_the_filter_s_own_mix_did() -> None:
         "eq",
         "transient_shaper",
         "saturation",
+        "bitcrusher",
     ],
 )
 def test_mix_zero_is_the_dry_sound_and_keeps_the_length(kind: str) -> None:

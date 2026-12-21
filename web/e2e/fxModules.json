@@ -908,6 +908,100 @@
       ]
     },
     {
+      "type": "bitcrusher",
+      "version": 1,
+      "label": "Bitcrusher",
+      "description": "Lower the bit depth and the sample rate for lo-fi grit.",
+      "category": "Creative",
+      "changes_length": false,
+      "delta": true,
+      "trace": false,
+      "tables": {},
+      "mix": true,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "mix_pct": {
+            "default": 100.0,
+            "description": "How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mix",
+            "type": "number",
+            "unit": "%"
+          },
+          "bits": {
+            "default": 8.0,
+            "description": "How finely each sample's level is stored. Fewer bits add a hiss and grit that follow the sound, harshest on its quiet parts; at the top nothing is lost.",
+            "maximum": 24.0,
+            "minimum": 1.0,
+            "scale": "linear",
+            "step": 0.1,
+            "title": "Bits",
+            "type": "number",
+            "unit": "bit"
+          },
+          "rate_hz": {
+            "default": 11025.0,
+            "description": "The lower sample rate the sound is held at. Lower loses more highs and folds them back as a metallic ring; at the sound's own rate or above, nothing changes.",
+            "maximum": 192000.0,
+            "minimum": 500.0,
+            "scale": "log",
+            "step": 1,
+            "title": "Rate",
+            "type": "number",
+            "unit": "Hz"
+          }
+        },
+        "title": "BitcrusherParams",
+        "type": "object"
+      },
+      "presets": [
+        {
+          "name": "8-bit",
+          "params": {
+            "mix_pct": 100.0,
+            "bits": 8.0,
+            "rate_hz": 16000.0
+          }
+        },
+        {
+          "name": "Old sampler",
+          "params": {
+            "mix_pct": 100.0,
+            "bits": 12.0,
+            "rate_hz": 26000.0
+          }
+        },
+        {
+          "name": "Crushed",
+          "params": {
+            "mix_pct": 100.0,
+            "bits": 4.0,
+            "rate_hz": 48000.0
+          }
+        },
+        {
+          "name": "Downsampled",
+          "params": {
+            "mix_pct": 100.0,
+            "bits": 24.0,
+            "rate_hz": 4000.0
+          }
+        },
+        {
+          "name": "Broken toy",
+          "params": {
+            "mix_pct": 100.0,
+            "bits": 3.0,
+            "rate_hz": 2500.0
+          }
+        }
+      ]
+    },
+    {
       "type": "pitch",
       "version": 1,
       "label": "Pitch",

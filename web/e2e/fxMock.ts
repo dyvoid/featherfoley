@@ -215,8 +215,9 @@ function renderModule(
     }
     case "transient_shaper":
     case "saturation":
-      // Stand-ins: the processing itself is backend/fx/transient.py and saturation.py,
-      // tested in pytest.
+    case "bitcrusher":
+      // Stand-ins: the processing itself is in backend/fx/ (transient.py, saturation.py,
+      // bitcrush.py), tested in pytest.
       return chs.map((ch) => ch.slice());
     default:
       throw new Error(`unknown module type ${m.type}`);

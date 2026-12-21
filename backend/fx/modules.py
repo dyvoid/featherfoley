@@ -11,7 +11,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from . import dsp, pitch, saturation, traces, transient
+from . import bitcrush, dsp, pitch, saturation, traces, transient
 from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -418,6 +418,46 @@ SATURATION_PRESETS = (
 )
 
 
+# ----- Bitcrusher -----
+
+
+class BitcrusherParams(MixParams):
+    bits: float = _num(
+        8.0,
+        1.0,
+        bitcrush.TRANSPARENT_BITS,
+        "Bits",
+        "bit",
+        step=0.1,
+        tip="How finely each sample's level is stored. Fewer bits add a hiss and grit that"
+        " follow the sound, harshest on its quiet parts; at the top nothing is lost.",
+    )
+    rate_hz: float = _num(
+        11025.0,
+        500.0,
+        192000.0,
+        "Rate",
+        "Hz",
+        scale="log",
+        step=1,
+        tip="The lower sample rate the sound is held at. Lower loses more highs and folds"
+        " them back as a metallic ring; at the sound's own rate or above, nothing changes.",
+    )
+
+
+def _bitcrusher(x: dsp.Audio, sr: int, p: BitcrusherParams) -> Processed:
+    return Processed(bitcrush.crush(x, sr, p.bits, p.rate_hz))
+
+
+BITCRUSHER_PRESETS = (
+    Preset("8-bit", {"bits": 8.0, "rate_hz": 16000.0}),
+    Preset("Old sampler", {"bits": 12.0, "rate_hz": 26000.0}),
+    Preset("Crushed", {"bits": 4.0, "rate_hz": 48000.0}),
+    Preset("Downsampled", {"bits": 24.0, "rate_hz": 4000.0}),
+    Preset("Broken toy", {"bits": 3.0, "rate_hz": 2500.0}),
+)
+
+
 # ----- EQ -----
 
 EQ_MIN_HZ = 20.0
@@ -618,6 +658,18 @@ MODULES: dict[str, ModuleDef] = {
             _saturation,
             category="Creative",
             presets=SATURATION_PRESETS,
+            delta=True,
+            mix=True,
+        ),
+        ModuleDef(
+            "bitcrusher",
+            1,
+            "Bitcrusher",
+            "Lower the bit depth and the sample rate for lo-fi grit.",
+            BitcrusherParams,
+            _bitcrusher,
+            category="Creative",
+            presets=BITCRUSHER_PRESETS,
             delta=True,
             mix=True,
         ),

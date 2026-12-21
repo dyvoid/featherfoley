@@ -1540,6 +1540,24 @@ Presets (use their `params` as they are, or as a starting point):
 - Crunch: `{"mix_pct": 100.0, "character": "hard", "drive_db": 12.0, "tone_pct": 0.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
 - Fuzz: `{"mix_pct": 100.0, "character": "hard", "drive_db": 30.0, "tone_pct": 20.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
 
+### `bitcrusher` (version 1, Creative): Bitcrusher
+
+Lower the bit depth and the sample rate for lo-fi grit.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `bits` | number | 1.0 to 24.0 | 8.0 | bit | How finely each sample's level is stored. Fewer bits add a hiss and grit that follow the sound, harshest on its quiet parts; at the top nothing is lost. |
+| `rate_hz` | number | 500.0 to 192000.0 | 11025.0 | Hz | The lower sample rate the sound is held at. Lower loses more highs and folds them back as a metallic ring; at the sound's own rate or above, nothing changes. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- 8-bit: `{"mix_pct": 100.0, "bits": 8.0, "rate_hz": 16000.0}`
+- Old sampler: `{"mix_pct": 100.0, "bits": 12.0, "rate_hz": 26000.0}`
+- Crushed: `{"mix_pct": 100.0, "bits": 4.0, "rate_hz": 48000.0}`
+- Downsampled: `{"mix_pct": 100.0, "bits": 24.0, "rate_hz": 4000.0}`
+- Broken toy: `{"mix_pct": 100.0, "bits": 3.0, "rate_hz": 2500.0}`
+
 ### `pitch` (version 1, Creative): Pitch
 
 Shift the pitch without changing the length.

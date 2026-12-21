@@ -65,6 +65,7 @@ UNTOUCHED: list[tuple[str, F32, dict[str, Any]]] = [
     ("de_esser", _sine(-6.0, hz=150.0), {}),
     ("eq", _sine(-6.0), {}),
     ("transient_shaper", _sine(-6.0), {}),
+    ("bitcrusher", _sine(-6.0), {"bits": 24.0, "rate_hz": 48000.0}),
 ]
 
 

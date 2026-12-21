@@ -9,8 +9,8 @@ What to do next and why.
 
 ## Next task
 
-Studio: Bitcrusher ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): a small module on
-the conventions the Transient shaper and Saturation settled.
+Studio: De-noise ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): how much it removes
+needs listening on real recordings.
 
 ## Open work
 

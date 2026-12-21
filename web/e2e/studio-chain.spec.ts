@@ -1455,3 +1455,16 @@ test("P12 the Saturation's card: Tape's controls stay in view, disabled until Ta
   await expect(card.getByRole("button", { name: "Hard", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(lift).toHaveAttribute("aria-disabled", "true");
 });
+
+test("P12 the Bitcrusher's card: Bits and Rate knobs, a Mix, and presets that set them", async ({ app }) => {
+  await openStudio(app);
+  await addModule(app, "Bitcrusher");
+  const card = moduleCard(app, "Bitcrusher");
+  for (const knob of ["Bits", "Rate", "Mix"]) {
+    await expect(card.getByRole("slider", { name: knob, exact: true })).toBeVisible();
+  }
+  await card.getByRole("button", { name: /Presets/ }).click();
+  await app.getByRole("menuitem", { name: "Crushed" }).click();
+  await expect(card.getByRole("slider", { name: "Bits", exact: true })).toHaveAttribute("aria-valuenow", "4");
+  await expect(card.getByRole("slider", { name: "Rate", exact: true })).toHaveAttribute("aria-valuenow", "48000");
+});
