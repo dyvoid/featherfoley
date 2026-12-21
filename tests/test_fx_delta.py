@@ -124,3 +124,13 @@ def test_the_saturation_s_delta_is_silent_away_from_what_it_bends(mix_pct: float
     away = np.ones(x.shape[1], dtype=bool)
     away[24000 - 200 : 24480 + 200] = False
     assert float(np.abs(d[:, away]).max()) < 1e-5
+
+
+@pytest.mark.parametrize("mix_pct", MIXES)
+def test_de_noise_s_delta_is_near_silent_on_a_sound_above_its_floor(mix_pct: float) -> None:
+    """De-noise rebuilds the sound from its spectrum, so even untouched it is not bit-exact:
+    its null is held to the filter's own resynthesis error, well under hearing."""
+    x = _sine(-6.0)
+    params = {"auto_floor": False, "floor_db": -80.0, "reduction_db": 1.0}
+    res = _run("de_noise", x, mix_pct=mix_pct, **params)
+    assert _null_db(x, res, mix_pct) < -60.0

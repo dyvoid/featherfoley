@@ -245,6 +245,7 @@ HARD_SETTINGS: dict[str, dict[str, Any]] = {
     "de_esser": {"intensity_pct": 100, "max_reduction_db": 48},
     "gate": {"threshold_db": -20, "ratio": 20, "range_db": 80, "attack_ms": 0.1},
     "limiter": {"drive_db": 24, "ceiling_db": -12, "attack_ms": 0.1, "release_ms": 1},
+    "de_noise": {"reduction_db": 40, "auto_floor": False, "floor_db": -20},
 }
 
 
@@ -603,6 +604,7 @@ def test_compressor_mix_sounds_as_the_filter_s_own_mix_did() -> None:
         "transient_shaper",
         "saturation",
         "bitcrusher",
+        "de_noise",
     ],
 )
 def test_mix_zero_is_the_dry_sound_and_keeps_the_length(kind: str) -> None:

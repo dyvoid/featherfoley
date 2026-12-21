@@ -592,6 +592,101 @@ def limiter_trace(x: dsp.Audio, y: dsp.Audio, sr: int, p: LimiterParams) -> trac
     return traces.finish(hop, level, total)
 
 
+# ----- De-noise -----
+
+DENOISE_MAX_REDUCTION_DB = 40.0
+#: The filter's own noise-floor range (dB).
+DENOISE_FLOOR_RANGE = (-80.0, -20.0)
+#: The measured floor is the level of the sound's quietest blocks: this long (ms) each ...
+DENOISE_BLOCK_MS = 50.0
+#: ... at this percentile of the blocks' levels (the quiet stretches between the sound).
+DENOISE_FLOOR_PERCENTILE = 10.0
+#: The auto floor sits this far (dB) above the measured noise level: the filter treats the
+#: floor as the top of the noise, so at the level itself it removes only part of the reduction.
+#: Raise it to remove more of a noise that wanders; lower it if quiet detail goes with it.
+DENOISE_AUTO_MARGIN_DB = 6.0
+#: The filter fades its output in over its first ~35 ms while it learns the noise. The sound is
+#: run with this much (ms) of its own start mirrored in front, and that lead-in is dropped, so
+#: the sound's real start comes out whole.
+DENOISE_LEAD_IN_MS = 100.0
+
+
+def denoise_latency_frames(sample_rate: int) -> int:
+    """How late the filter's output comes: two hops of its 25 ms analysis window (pinned
+    against the filter itself in tests/test_fx_denoise.py)."""
+    return 2 * (int(sample_rate * 0.025) // 2)
+
+
+class DenoiseParams(MixParams):
+    reduction_db: float = _num(
+        12.0,
+        1.0,
+        DENOISE_MAX_REDUCTION_DB,
+        "Reduction",
+        "dB",
+        step=0.5,
+        tip="How far the noise is turned down. More removes more of it, and past about"
+        " 20 dB what remains can start to sound watery.",
+    )
+    auto_floor: bool = Field(
+        default=True,
+        title="Auto floor",
+        description="Measures the noise in the sound's quietest stretches and sets Floor from"
+        " it. Turn it off to set Floor by hand, for a sound with no quiet stretch to measure.",
+    )
+    floor_db: float = _num(
+        -50.0,
+        DENOISE_FLOOR_RANGE[0],
+        DENOISE_FLOOR_RANGE[1],
+        "Floor",
+        "dB",
+        step=0.5,
+        tip="The level of the noise to remove: everything around it and below is treated as"
+        " noise. Set it just above the hiss you hear in the quiet parts.",
+    )
+
+
+def noise_floor_db(x: dsp.Audio, sample_rate: int) -> float:
+    """The level (dBFS RMS) of the sound's quietest stretches: the noise between its events."""
+    block = max(1, int(sample_rate * DENOISE_BLOCK_MS / 1000.0))
+    frames = x.shape[1]
+    if frames == 0:
+        return DENOISE_FLOOR_RANGE[0]
+    size = min(block, frames)  # a sound shorter than a block is measured whole
+    count = frames // size
+    blocks = x[:, : count * size].astype(np.float64).reshape(x.shape[0], count, size)
+    # Per channel, and the quietest channel's: one loud channel does not lift the floor of the
+    # others (the filter then reduces each channel against that one floor).
+    power = np.mean(blocks**2, axis=2)
+    level = float(np.min(np.percentile(power, DENOISE_FLOOR_PERCENTILE, axis=1)))
+    return 10.0 * math.log10(level) if level > 1e-12 else -120.0
+
+
+def denoise_floor_db(x: dsp.Audio, sample_rate: int, p: DenoiseParams) -> float:
+    if not p.auto_floor:
+        return p.floor_db
+    measured = noise_floor_db(x, sample_rate) + DENOISE_AUTO_MARGIN_DB
+    return min(max(measured, DENOISE_FLOOR_RANGE[0]), DENOISE_FLOOR_RANGE[1])
+
+
+def denoise_graph(p: DenoiseParams, floor_db: float) -> str:
+    lo, hi = DENOISE_FLOOR_RANGE
+    return f"afftdn=nr={_opt(p.reduction_db, 0.01, 97)}:nf={_opt(floor_db, lo, hi)}"
+
+
+def _denoise(x: dsp.Audio, sr: int, p: DenoiseParams) -> Processed:
+    floor = denoise_floor_db(x, sr, p)
+    frames = x.shape[1]
+    if frames == 0:
+        return Processed(x.copy(), {"floor_db": floor})
+    # The lead-in in front, and the filter's latency's worth of the end mirrored behind so its
+    # late output still covers the sound's last frames; then the sound's own span is cut out.
+    lead, late = int(sr * DENOISE_LEAD_IN_MS / 1000.0), denoise_latency_frames(sr)
+    padded = np.pad(x, ((0, 0), (lead, late)), mode="symmetric")
+    out = run_filter(padded, sr, denoise_graph(p, floor))[:, lead + late : lead + late + frames]
+    return Processed(np.ascontiguousarray(out), {"floor_db": floor})
+
+
 # ----- Presets -----
 # Common studio starting points, set by ear from there. Thresholds are absolute levels, so they
 # suit sound that peaks near 0 dBFS; quieter sound needs a lower threshold.
@@ -684,6 +779,12 @@ def _limit_p(
     }
 
 
+DENOISE_PRESETS = (
+    Preset("Light", {"reduction_db": 6.0, "auto_floor": True}),
+    Preset("Medium", {"reduction_db": 12.0, "auto_floor": True}),
+    Preset("Strong", {"reduction_db": 24.0, "auto_floor": True}),
+)
+
 LIMITER_PRESETS = (
     Preset("Catch peaks", _limit_p(0.0, -1.0, 5.0, 50.0)),
     Preset("Louder", _limit_p(6.0, -1.0, 5.0, 100.0)),
@@ -747,6 +848,18 @@ FILTER_MODULES: list[ModuleDef] = [
         presets=LIMITER_PRESETS,
         delta=True,
         trace=limiter_trace,
+        mix=True,
+    ),
+    ModuleDef(
+        "de_noise",
+        1,
+        "De-noise",
+        "Turn down steady background noise such as hiss, hum and room tone.",
+        DenoiseParams,
+        _denoise,
+        category="Cleanup",
+        presets=DENOISE_PRESETS,
+        delta=True,
         mix=True,
     ),
 ]

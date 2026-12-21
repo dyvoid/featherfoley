@@ -1649,3 +1649,20 @@ Presets (use their `params` as they are, or as a starting point):
 - Louder: `{"mix_pct": 100.0, "drive_db": 6.0, "ceiling_db": -1.0, "attack_ms": 5.0, "release_ms": 100.0}`
 - Loudest: `{"mix_pct": 100.0, "drive_db": 12.0, "ceiling_db": -1.0, "attack_ms": 2.0, "release_ms": 60.0}`
 - Smooth: `{"mix_pct": 100.0, "drive_db": 3.0, "ceiling_db": -1.0, "attack_ms": 20.0, "release_ms": 400.0}`
+
+### `de_noise` (version 1, Cleanup): De-noise
+
+Turn down steady background noise such as hiss, hum and room tone.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `reduction_db` | number | 1.0 to 40.0 | 12.0 | dB | How far the noise is turned down. More removes more of it, and past about 20 dB what remains can start to sound watery. |
+| `auto_floor` | boolean |  | true |  | Measures the noise in the sound's quietest stretches and sets Floor from it. Turn it off to set Floor by hand, for a sound with no quiet stretch to measure. |
+| `floor_db` | number | -80.0 to -20.0 | -50.0 | dB | The level of the noise to remove: everything around it and below is treated as noise. Set it just above the hiss you hear in the quiet parts. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Light: `{"mix_pct": 100.0, "reduction_db": 6.0, "auto_floor": true, "floor_db": -50.0}`
+- Medium: `{"mix_pct": 100.0, "reduction_db": 12.0, "auto_floor": true, "floor_db": -50.0}`
+- Strong: `{"mix_pct": 100.0, "reduction_db": 24.0, "auto_floor": true, "floor_db": -50.0}`

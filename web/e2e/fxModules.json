@@ -1694,6 +1694,93 @@
           }
         }
       ]
+    },
+    {
+      "type": "de_noise",
+      "version": 1,
+      "label": "De-noise",
+      "description": "Turn down steady background noise such as hiss, hum and room tone.",
+      "category": "Cleanup",
+      "changes_length": false,
+      "delta": true,
+      "trace": false,
+      "tables": {},
+      "mix": true,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "mix_pct": {
+            "default": 100.0,
+            "description": "How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mix",
+            "type": "number",
+            "unit": "%"
+          },
+          "reduction_db": {
+            "default": 12.0,
+            "description": "How far the noise is turned down. More removes more of it, and past about 20 dB what remains can start to sound watery.",
+            "maximum": 40.0,
+            "minimum": 1.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Reduction",
+            "type": "number",
+            "unit": "dB"
+          },
+          "auto_floor": {
+            "default": true,
+            "description": "Measures the noise in the sound's quietest stretches and sets Floor from it. Turn it off to set Floor by hand, for a sound with no quiet stretch to measure.",
+            "title": "Auto floor",
+            "type": "boolean"
+          },
+          "floor_db": {
+            "default": -50.0,
+            "description": "The level of the noise to remove: everything around it and below is treated as noise. Set it just above the hiss you hear in the quiet parts.",
+            "maximum": -20.0,
+            "minimum": -80.0,
+            "scale": "linear",
+            "step": 0.5,
+            "title": "Floor",
+            "type": "number",
+            "unit": "dB"
+          }
+        },
+        "title": "DenoiseParams",
+        "type": "object"
+      },
+      "presets": [
+        {
+          "name": "Light",
+          "params": {
+            "mix_pct": 100.0,
+            "reduction_db": 6.0,
+            "auto_floor": true,
+            "floor_db": -50.0
+          }
+        },
+        {
+          "name": "Medium",
+          "params": {
+            "mix_pct": 100.0,
+            "reduction_db": 12.0,
+            "auto_floor": true,
+            "floor_db": -50.0
+          }
+        },
+        {
+          "name": "Strong",
+          "params": {
+            "mix_pct": 100.0,
+            "reduction_db": 24.0,
+            "auto_floor": true,
+            "floor_db": -50.0
+          }
+        }
+      ]
     }
   ],
   "variation_defaults": {

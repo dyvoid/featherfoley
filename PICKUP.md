@@ -9,8 +9,8 @@ What to do next and why.
 
 ## Next task
 
-Studio: De-noise ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): how much it removes
-needs listening on real recordings.
+Studio: Ring modulator ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): the smallest
+of the remaining modules, on the conventions the modules before it settled.
 
 ## Open work
 

@@ -894,6 +894,7 @@ def test_mix_is_declared_with_its_parameter() -> None:
         "transient_shaper",
         "saturation",
         "bitcrusher",
+        "de_noise",
     }
     for m in MODULES.values():
         assert m.mix == issubclass(m.params, MixParams), m.kind

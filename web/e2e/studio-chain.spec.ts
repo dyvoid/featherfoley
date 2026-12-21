@@ -1468,3 +1468,24 @@ test("P12 the Bitcrusher's card: Bits and Rate knobs, a Mix, and presets that se
   await expect(card.getByRole("slider", { name: "Bits", exact: true })).toHaveAttribute("aria-valuenow", "4");
   await expect(card.getByRole("slider", { name: "Rate", exact: true })).toHaveAttribute("aria-valuenow", "48000");
 });
+
+test("P12 the De-noise card: Floor stays in view, disabled while Auto floor sets it", async ({ app }) => {
+  await openStudio(app);
+  await addModule(app, "De-noise");
+  const card = moduleCard(app, "De-noise");
+  const floor = card.getByRole("slider", { name: "Floor", exact: true });
+  await expect(card.getByRole("slider", { name: "Reduction", exact: true })).toBeVisible();
+  await expect(floor).toHaveAttribute("aria-disabled", "true");
+  const auto = card.getByRole("switch", { name: "Auto floor" });
+  await expect(auto).toHaveAttribute("aria-checked", "true");
+  await auto.click();
+  await expect(auto).toHaveAttribute("aria-checked", "false");
+  await expect(floor).not.toHaveAttribute("aria-disabled", "true");
+  await floor.focus();
+  await app.keyboard.press("ArrowUp");
+  await expect(floor).toHaveAttribute("aria-valuenow", "-49.5");
+  await card.getByRole("button", { name: /Presets/ }).click();
+  await app.getByRole("menuitem", { name: "Strong" }).click();
+  await expect(auto).toHaveAttribute("aria-checked", "true");
+  await expect(card.getByRole("slider", { name: "Reduction", exact: true })).toHaveAttribute("aria-valuenow", "24");
+});
