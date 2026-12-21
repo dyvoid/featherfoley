@@ -591,7 +591,9 @@ def test_compressor_mix_sounds_as_the_filter_s_own_mix_did() -> None:
     assert np.allclose(after, before, atol=1e-5)
 
 
-@pytest.mark.parametrize("kind", ["compressor", "de_esser", "gate", "limiter", "clipper", "eq"])
+@pytest.mark.parametrize(
+    "kind", ["compressor", "de_esser", "gate", "limiter", "clipper", "eq", "transient_shaper"]
+)
 def test_mix_zero_is_the_dry_sound_and_keeps_the_length(kind: str) -> None:
     x = _noise(2, SR // 3) * 5
     y = _render_module(kind, x, mix_pct=0.0)

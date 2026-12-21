@@ -1498,6 +1498,26 @@ Presets (use their `params` as they are, or as a starting point):
 - Warm Ambience: `{"mix_pct": 100.0, "hp": {"on": true, "freq_hz": 60.0, "slope": 12}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": true, "freq_hz": 4500.0, "gain_db": -6.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 2400.0, "slope": 12}}`
 - Radio Comms: `{"mix_pct": 100.0, "hp": {"on": true, "freq_hz": 420.0, "slope": 24}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1400.0, "gain_db": 6.0, "q": 1.8}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 3400.0, "slope": 24}}`
 
+### `transient_shaper` (version 1, Dynamics): Transient shaper
+
+Raise or lower the attack and the sustain of each hit apart, at any level.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `attack_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises (punchier, snappier) or lowers (softer, further away) the start of each hit, whatever its level. |
+| `sustain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises (fuller, more room and ring) or lowers (tighter, drier) what follows each hit while it dies away. |
+| `attack_ms` | number | 5.0 to 100.0 | 20.0 | ms | How long the start of a hit counts as its attack. Short shapes only the click; longer takes in more of the body. |
+| `sustain_ms` | number | 50.0 to 2000.0 | 200.0 | ms | How long the dying-away part counts as sustain after the level starts to fall. Longer reaches further into the tail. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Punch: `{"mix_pct": 100.0, "attack_db": 6.0, "sustain_db": 0.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
+- Soften attack: `{"mix_pct": 100.0, "attack_db": -6.0, "sustain_db": 0.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
+- Tighten tail: `{"mix_pct": 100.0, "attack_db": 0.0, "sustain_db": -9.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
+- Longer tail: `{"mix_pct": 100.0, "attack_db": 0.0, "sustain_db": 6.0, "attack_ms": 20.0, "sustain_ms": 400.0}`
+- Snappy and dry: `{"mix_pct": 100.0, "attack_db": 6.0, "sustain_db": -6.0, "attack_ms": 10.0, "sustain_ms": 200.0}`
+
 ### `pitch` (version 1, Creative): Pitch
 
 Shift the pitch without changing the length.

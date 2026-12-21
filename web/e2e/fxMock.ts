@@ -213,6 +213,9 @@ function renderModule(
         return out;
       });
     }
+    case "transient_shaper":
+      // A stand-in: the shaping itself is backend/fx/transient.py, tested in pytest.
+      return chs.map((ch) => ch.slice());
     default:
       throw new Error(`unknown module type ${m.type}`);
   }

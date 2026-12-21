@@ -884,7 +884,15 @@ def test_mix_is_declared_with_its_parameter() -> None:
     from featherfoley.fx.moduledef import MixParams
 
     mixed = {k for k, m in MODULES.items() if m.mix}
-    assert mixed == {"compressor", "de_esser", "gate", "limiter", "clipper", "eq"}
+    assert mixed == {
+        "compressor",
+        "de_esser",
+        "gate",
+        "limiter",
+        "clipper",
+        "eq",
+        "transient_shaper",
+    }
     for m in MODULES.values():
         assert m.mix == issubclass(m.params, MixParams), m.kind
         assert not (m.mix and m.changes_length), m.kind

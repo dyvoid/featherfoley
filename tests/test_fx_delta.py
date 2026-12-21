@@ -64,6 +64,7 @@ UNTOUCHED: list[tuple[str, F32, dict[str, Any]]] = [
     ("gate", _sine(-6.0, cosine=True), {"threshold_db": -40.0}),
     ("de_esser", _sine(-6.0, hz=150.0), {}),
     ("eq", _sine(-6.0), {}),
+    ("transient_shaper", _sine(-6.0), {}),
 ]
 
 

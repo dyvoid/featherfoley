@@ -5,6 +5,7 @@
  */
 
 import {
+  Activity,
   ArrowUpToLine,
   Blocks,
   BrickWall,
@@ -36,6 +37,7 @@ const ICONS: Record<string, LucideIcon> = {
   gate: DoorClosed,
   de_esser: Wind,
   limiter: BrickWall,
+  transient_shaper: Activity,
 };
 
 export function moduleIcon(type: string): LucideIcon {

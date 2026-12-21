@@ -11,7 +11,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from . import dsp, pitch, traces
+from . import dsp, pitch, traces, transient
 from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -260,6 +260,69 @@ def _pitch(x: dsp.Audio, sr: int, p: PitchParams) -> Processed:
     return Processed(pitch.shift(x, sr, semis))
 
 
+# ----- Transient shaper -----
+
+TRANSIENT_MAX_DB = 24.0
+
+
+class TransientParams(MixParams):
+    attack_db: float = _num(
+        0.0,
+        -TRANSIENT_MAX_DB,
+        TRANSIENT_MAX_DB,
+        "Attack",
+        "dB",
+        step=0.5,
+        tip="Raises (punchier, snappier) or lowers (softer, further away) the start of each"
+        " hit, whatever its level.",
+    )
+    sustain_db: float = _num(
+        0.0,
+        -TRANSIENT_MAX_DB,
+        TRANSIENT_MAX_DB,
+        "Sustain",
+        "dB",
+        step=0.5,
+        tip="Raises (fuller, more room and ring) or lowers (tighter, drier) what follows each"
+        " hit while it dies away.",
+    )
+    attack_ms: float = _num(
+        20.0,
+        5.0,
+        100.0,
+        "Attack time",
+        "ms",
+        scale="log",
+        step=1,
+        tip="How long the start of a hit counts as its attack. Short shapes only the click;"
+        " longer takes in more of the body.",
+    )
+    sustain_ms: float = _num(
+        200.0,
+        50.0,
+        2000.0,
+        "Sustain time",
+        "ms",
+        scale="log",
+        step=1,
+        tip="How long the dying-away part counts as sustain after the level starts to fall."
+        " Longer reaches further into the tail.",
+    )
+
+
+def _transient(x: dsp.Audio, sr: int, p: TransientParams) -> Processed:
+    return Processed(transient.shape(x, sr, p.attack_db, p.sustain_db, p.attack_ms, p.sustain_ms))
+
+
+TRANSIENT_PRESETS = (
+    Preset("Punch", {"attack_db": 6.0}),
+    Preset("Soften attack", {"attack_db": -6.0}),
+    Preset("Tighten tail", {"sustain_db": -9.0}),
+    Preset("Longer tail", {"sustain_db": 6.0, "sustain_ms": 400.0}),
+    Preset("Snappy and dry", {"attack_db": 6.0, "sustain_db": -6.0, "attack_ms": 10.0}),
+)
+
+
 # ----- EQ -----
 
 EQ_MIN_HZ = 20.0
@@ -436,6 +499,18 @@ MODULES: dict[str, ModuleDef] = {
             _eq,
             category="Tone",
             presets=EQ_PRESETS,
+            delta=True,
+            mix=True,
+        ),
+        ModuleDef(
+            "transient_shaper",
+            1,
+            "Transient shaper",
+            "Raise or lower the attack and the sustain of each hit apart, at any level.",
+            TransientParams,
+            _transient,
+            category="Dynamics",
+            presets=TRANSIENT_PRESETS,
             delta=True,
             mix=True,
         ),

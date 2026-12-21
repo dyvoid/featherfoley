@@ -1418,3 +1418,16 @@ test.describe("Output channels (ADR 0039)", () => {
     });
   });
 });
+
+test("P12 the Transient shaper's card: four knobs, a Mix, and presets that set them", async ({ app }) => {
+  await openStudio(app);
+  await addModule(app, "Transient shaper");
+  const card = moduleCard(app, "Transient shaper");
+  for (const knob of ["Attack", "Sustain", "Attack time", "Sustain time", "Mix"]) {
+    await expect(card.getByRole("slider", { name: knob, exact: true })).toBeVisible();
+  }
+  await card.getByRole("button", { name: /Presets/ }).click();
+  await app.getByRole("menuitem", { name: "Tighten tail" }).click();
+  await expect(card.getByRole("slider", { name: "Sustain", exact: true })).toHaveAttribute("aria-valuenow", "-9");
+  await expect(card.getByRole("slider", { name: "Attack", exact: true })).toHaveAttribute("aria-valuenow", "0");
+});

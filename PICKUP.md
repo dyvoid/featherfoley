@@ -9,8 +9,8 @@ What to do next and why.
 
 ## Next task
 
-Studio: Transient shaper ([Roadmap's priority order](docs/ROADMAP.md#priority-order)), the
-first of the new effect modules: it settles the conventions the modules after it follow.
+Studio: Saturation, with its Tone control ([Roadmap's priority order](docs/ROADMAP.md#priority-order)):
+the first card with controls disabled by a choice (Tape), and its sound needs tuning by ear.
 
 ## Open work
 
