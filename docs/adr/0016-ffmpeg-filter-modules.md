@@ -1,6 +1,7 @@
 # ADR 0016: Effects Modules on ffmpeg's Audio Filters
 
-- **Status:** Accepted
+- **Status:** Accepted; item 7's hiding of controls that do not apply superseded by
+  [ADR 0040](0040-module-card-controls-stay-in-place.md)
 - **Date:** 2026-12-02
 - **Amends:** [ADR 0011](0011-backend-effects-chain.md) item 10 (new effects), relates to
   [ADR 0012](0012-bundled-ffmpeg.md) (the bundled ffmpeg)

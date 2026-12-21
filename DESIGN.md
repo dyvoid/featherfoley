@@ -210,8 +210,9 @@ error, each Studio module, each dialog).
    one toast, `ErrorToast` (the kit's toast with a danger dot: what failed, then why), above
    the status bar until dismissed or replaced; the status line is for status, not errors.
    The exception is a control inside a fixed group whose neighbours would shift if it were
-   hidden (a switch's segments, a scrollbar): it stays in place, disabled, so the group keeps
-   its shape and nothing under the pointer moves.
+   hidden (a switch's segments, a module card's knob rows, a scrollbar): it stays in place,
+   disabled, so the group keeps its shape and nothing under the pointer moves
+   ([ADR 0040](docs/adr/0040-module-card-controls-stay-in-place.md)).
 2. **No fake values.** No example data in fields or placeholders (`D:/SFX`, sample names). An
    empty field is empty; the label says what goes in it.
 3. **No insider vocabulary.** Users never see implementation names: RRF, BM25, CLAP, chunk,
