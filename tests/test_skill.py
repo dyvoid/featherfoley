@@ -36,6 +36,9 @@ def test_the_reference_covers_every_command_option_and_module() -> None:
         for p in c.command.params:
             if p.name in skill.COMMON_OPTIONS:
                 continue
+            if getattr(p, "hidden", False):
+                assert f"`{p.opts[0]}`" not in ref
+                continue
             label = f"`{p.opts[0]}`" if p.param_type_name == "option" else f"`{p.name.upper()}`"
             assert label in ref, (c.words, label)
     for m in describe_registry()["modules"]:

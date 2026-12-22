@@ -362,7 +362,11 @@ def build_reference() -> str:
                     results.append(cmd.result)
             else:
                 lines.append(f"Then runs `{name}` ({_where(cmd)}).\n")
-        rows = [p for p in c.command.params if p.name not in COMMON_OPTIONS]
+        rows = [
+            p
+            for p in c.command.params
+            if p.name not in COMMON_OPTIONS and not getattr(p, "hidden", False)
+        ]
         if rows:
             lines += ["| Argument or option | What it does |", "|---|---|"]
             for p in rows:
