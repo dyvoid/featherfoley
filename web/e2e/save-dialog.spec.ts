@@ -164,16 +164,16 @@ test("D4 on the Loop page a save waiting for the loop to bake locks the dialog a
   api,
 }) => {
   await openStudioEdited(app);
+  // The loop's bake is held from before the page opens, so the save has to wait for it.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  for (const url of ["**/api/fx/loop?*", "**/api/fx/loop"]) {
+    await app.route(url, async (route) => {
+      await held;
+      await route.fallback();
+    });
+  }
   await openPage(app, "loop");
-  // Every bake of the loop is slow from here on, so the save has to wait for one.
-  await app.route("**/api/fx/loop?*", async (route) => {
-    await new Promise((r) => setTimeout(r, 1500));
-    await route.fallback();
-  });
-  await app.route("**/api/fx/loop", async (route) => {
-    await new Promise((r) => setTimeout(r, 1500));
-    await route.fallback();
-  });
   await app.keyboard.press("Control+s");
   await expect(saveDialog(app)).toBeVisible();
   await filename(app).focus();
@@ -182,7 +182,8 @@ test("D4 on the Loop page a save waiting for the loop to bake locks the dialog a
   // Escape is refused while it is busy: the save is not left running behind a closed dialog.
   await app.keyboard.press("Escape");
   await expect(saveDialog(app)).toBeVisible();
-  await expect(saveDialog(app)).toHaveCount(0, { timeout: 10_000 });
+  release();
+  await expect(saveDialog(app)).toHaveCount(0);
   await flushApi(app);
   expect(saveCalls(api)).toHaveLength(1);
 });
