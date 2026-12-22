@@ -42,7 +42,8 @@ mins then maxs (planar, `overview.blocks` per channel; a block of 1 frame is the
 and, when asked for, the baked loop as a render body in the requested format.
 
 A trace body is float32 little-endian: every hop's input level (dB), then every hop's gain
-(dB, <= 0); the X-Fx-Trace-* headers give the hop, the count and the most reduction.
+(dB, <= 0), then, for a module that works in bands (X-Fx-Trace-Bands of them), each band's gain
+per hop (dB, either way); the X-Fx-Trace-* headers give the hop, the count and the most reduction.
 """
 
 from __future__ import annotations
@@ -383,10 +384,12 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
         except RenderError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
         t = result.trace
-        payload = np.concatenate([t.level_db, t.gain_db]).astype("<f4").tobytes()
+        series = [t.level_db, t.gain_db, *(t.bands_db if t.bands_db is not None else [])]
+        payload = np.concatenate(series).astype("<f4").tobytes()
         headers = {
             "X-Fx-Trace-Hop": str(t.hop),
             "X-Fx-Trace-Count": str(len(t.gain_db)),
+            "X-Fx-Trace-Bands": str(len(series) - 2),
             "X-Fx-Trace-Min-Db": repr(t.min_gain_db),
             "X-Fx-Trace-Min-At": str(t.min_at),
             "Cache-Control": "no-store",

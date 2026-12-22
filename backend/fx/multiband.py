@@ -25,7 +25,7 @@ import numpy.typing as npt
 from scipy.signal import butter, sosfiltfilt
 
 from . import dsp
-from .traces import hop_count, rms_level_db, trace_hop
+from .traces import Trace, hop_count, rms_level_db, trace_hop
 
 #: Levels more than this much (dB) above the band's own RMS are turned down. Lower it to
 #: compress more of the louder parts.
@@ -39,6 +39,11 @@ RATIO = 4.0
 MAX_UP_DB = 18.0
 #: The most any band is turned down (dB).
 MAX_DOWN_DB = 24.0
+#: The bands' names, low to high, as the Studio and `fx_trace` report them.
+BANDS = ("low", "mid", "high")
+#: The mid band is at least this wide (upper edge over lower edge): 2 is an octave. Narrower, it
+#: holds next to nothing and its handles in the Studio have no room.
+MIN_SPLIT_RATIO = 2.0
 #: Levels under this (dBFS) count as silence: they are neither turned up nor read as the band's
 #: loudness, so a gap of digital silence stays silent.
 SILENCE_DB = -80.0
@@ -47,10 +52,14 @@ F64 = npt.NDArray[np.float64]
 
 
 def split(audio: dsp.Audio, sample_rate: int, low_hz: float, high_hz: float) -> list[F64]:
-    """The low, mid and high bands (float64), which add up to the input."""
+    """The low, mid and high bands (float64), which add up to the input. The upper split is kept
+    MIN_SPLIT_RATIO above the lower one."""
     x = np.asarray(audio, dtype=np.float64)
     nyquist = sample_rate / 2.0
-    edges = [min(low_hz, 0.98 * nyquist), min(max(high_hz, low_hz), 0.98 * nyquist)]
+    edges = [
+        min(low_hz, 0.98 * nyquist),
+        min(max(high_hz, MIN_SPLIT_RATIO * low_hz), 0.98 * nyquist),
+    ]
     rest = x
     bands: list[F64] = []
     for hz in edges:
@@ -102,6 +111,51 @@ def _band_gain_db(band: F64, sample_rate: int, attack_ms: float, release_ms: flo
     return down + up
 
 
+def band_gains_db(
+    bands: list[F64],
+    sample_rate: int,
+    amounts_pct: tuple[float, float, float],
+    depth_pct: float,
+    attack_ms: float,
+    release_ms: float,
+) -> list[F64]:
+    """The gain (dB, either way) each band gets per 1 ms hop. `compress` applies these and the
+    trace reports them, so the two cannot differ."""
+    return [
+        amount / 100.0 * depth_pct / 100.0 * _band_gain_db(band, sample_rate, attack_ms, release_ms)
+        for band, amount in zip(bands, amounts_pct, strict=True)
+    ]
+
+
+def trace(
+    audio: dsp.Audio,
+    sample_rate: int,
+    low_hz: float,
+    high_hz: float,
+    amounts_pct: tuple[float, float, float],
+    depth_pct: float,
+    attack_ms: float,
+    release_ms: float,
+) -> Trace:
+    """What `compress` does to `audio` per hop: every band's gain, and as the overall reduction
+    the most any band is turned down (ADR 0042)."""
+    hop = trace_hop(sample_rate)
+    linked = np.sqrt(np.mean(np.square(np.asarray(audio, dtype=np.float64)), axis=0))
+    level = rms_level_db(linked, hop, sample_rate)
+    gains = band_gains_db(
+        split(audio, sample_rate, low_hz, high_hz),
+        sample_rate,
+        amounts_pct,
+        depth_pct,
+        attack_ms,
+        release_ms,
+    )
+    bands_db = np.stack(gains).astype(np.float32)
+    down = np.minimum(bands_db.min(axis=0), 0.0).astype(np.float32)
+    at = int(np.argmin(down)) if len(down) else 0
+    return Trace(hop, level, down, float(down[at]) if len(down) else 0.0, at, bands_db)
+
+
 def compress(
     audio: dsp.Audio,
     sample_rate: int,
@@ -113,8 +167,7 @@ def compress(
     release_ms: float,
 ) -> dsp.Audio:
     frames = audio.shape[1]
-    depth = depth_pct / 100.0
-    if frames == 0 or depth <= 0.0 or max(amounts_pct) <= 0.0:
+    if frames == 0 or depth_pct <= 0.0 or max(amounts_pct) <= 0.0:
         return np.ascontiguousarray(audio, dtype=np.float32)
     hop = trace_hop(sample_rate)
     bands = split(audio, sample_rate, low_hz, high_hz)
@@ -122,8 +175,8 @@ def compress(
     centres = np.arange(hop_count(frames, hop)) * hop + hop / 2.0
     at = np.arange(frames, dtype=np.float64)
     out = np.zeros_like(bands[0])
-    for band, amount in zip(bands, amounts_pct, strict=True):
-        gain_db = amount / 100.0 * depth * _band_gain_db(band, sample_rate, attack_ms, release_ms)
+    gains = band_gains_db(bands, sample_rate, amounts_pct, depth_pct, attack_ms, release_ms)
+    for band, gain_db in zip(bands, gains, strict=True):
         if np.any(gain_db != 0.0):
             gain = np.power(10.0, np.interp(at, centres, gain_db) / 20.0)
             out += band * gain[np.newaxis, :]

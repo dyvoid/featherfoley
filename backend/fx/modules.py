@@ -635,8 +635,8 @@ class MultibandCompressorParams(MixParams):
         "Hz",
         scale="log",
         step=1,
-        tip="Where the mid band ends and the high band begins. Kept at or above the low / mid"
-        " split.",
+        tip="Where the mid band ends and the high band begins. Kept at least an octave"
+        " above the low / mid split.",
     )
     attack_ms: float = _num(
         10.0,
@@ -662,19 +662,21 @@ class MultibandCompressorParams(MixParams):
     )
 
 
+def _multiband_settings(
+    p: MultibandCompressorParams,
+) -> tuple[float, float, tuple[float, float, float], float, float, float]:
+    amounts = (p.low_pct, p.mid_pct, p.high_pct)
+    return p.low_hz, p.high_hz, amounts, p.depth_pct, p.attack_ms, p.release_ms
+
+
 def _multiband_compressor(x: dsp.Audio, sr: int, p: MultibandCompressorParams) -> Processed:
-    return Processed(
-        multiband.compress(
-            x,
-            sr,
-            p.low_hz,
-            p.high_hz,
-            (p.low_pct, p.mid_pct, p.high_pct),
-            p.depth_pct,
-            p.attack_ms,
-            p.release_ms,
-        )
-    )
+    return Processed(multiband.compress(x, sr, *_multiband_settings(p)))
+
+
+def _multiband_trace(
+    x: dsp.Audio, _y: dsp.Audio, sr: int, p: MultibandCompressorParams
+) -> traces.Trace:
+    return multiband.trace(x, sr, *_multiband_settings(p))
 
 
 MULTIBAND_COMPRESSOR_PRESETS = (
@@ -952,6 +954,12 @@ MODULES: dict[str, ModuleDef] = {
             _multiband_compressor,
             category="Dynamics",
             presets=MULTIBAND_COMPRESSOR_PRESETS,
+            trace=_multiband_trace,
+            tables={
+                "max_up_db": multiband.MAX_UP_DB,
+                "max_down_db": multiband.MAX_DOWN_DB,
+                "min_split_ratio": multiband.MIN_SPLIT_RATIO,
+            },
             delta=True,
             mix=True,
         ),

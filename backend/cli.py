@@ -1407,7 +1407,8 @@ def cmd_fx_trace(
     as_json: JsonFlag = None,
     config_file: ConfigFile = None,
 ) -> None:
-    """How much a compressor, gate, de-esser or limiter in a chain turns the sound down over time."""
+    """How much a dynamics module in a chain (compressor, gate, de-esser, limiter or multiband
+    compressor) turns the sound down over time."""
 
     def render(res: FxTraceResult) -> None:
         console.print(
@@ -1415,6 +1416,8 @@ def cmd_fx_trace(
             f"{res.most_reduction_db:.1f} dB at {res.most_reduction_at_s:.3f} s "
             f"of {res.duration_s:.2f} s"
         )
+        for b in res.bands:
+            console.print(f"{b.band}: {b.most_down_db:.1f} to {b.most_up_db:+.1f} dB")
         console.print("The reduction over time, one value per step: --json.")
 
     _execute(

@@ -3,9 +3,10 @@
 A trace compares a module's input with its output over short hops: how far the module turned
 the sound down in each, and the input's level there. It is measured from the two stages the
 render already produced, never by re-running the module's detector, so it is what the render
-did by construction. Each dynamics module turns these measurements into its own trace
-(`ModuleDef.trace` in ffmpeg_modules.py); the Studio draws it on the module's card and over
-the waveform, and `fx_trace` reports it.
+did by construction. The Multiband compressor is the exception: its bands overlap in the
+output, so it reports the gains it applied (ADR 0042). Each dynamics module turns these
+measurements into its own trace (`ModuleDef.trace` in ffmpeg_modules.py); the Studio draws it on
+the module's card and over the waveform, and `fx_trace` reports it.
 """
 
 from __future__ import annotations
@@ -40,6 +41,9 @@ class Trace:
     #: The most taken off anywhere (dB, <= 0), and where (hop index).
     min_gain_db: float
     min_at: int
+    #: A module that works in bands: each band's gain (dB, either way) per hop, bands by hops
+    #: (ADR 0042). `gain_db` is then the most any band is turned down.
+    bands_db: npt.NDArray[np.float32] | None = None
 
 
 def trace_hop(sample_rate: int) -> int:

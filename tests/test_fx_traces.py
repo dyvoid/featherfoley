@@ -335,3 +335,27 @@ def test_fx_trace_command(run: Any, library: dict[str, Any], tmp_path: Path) -> 
 
     res = run("fx", "trace", str(chain), fid, "-m", "nope", "--json")
     assert res.exit_code == 2, res.output
+
+
+def test_fx_trace_command_reports_the_multiband_s_bands(
+    run: Any, library: dict[str, Any], tmp_path: Path
+) -> None:
+    fade = {"id": "f", "type": "fades", "version": 1, "params": {"fade_in_ms": 1500.0}}
+    rev = {"id": "r", "type": "reverse", "version": 1, "params": {}}
+    mb = {"id": "m", "type": "multiband_compressor", "version": 1, "params": {"mid_pct": 100}}
+    fid = compute_file_id(library["wind"])
+    for mods, name in (([fade, mb], "plain.json"), ([fade, rev, mb], "rev.json")):
+        path = tmp_path / name
+        path.write_text(json.dumps({"version": 1, "modules": mods}), encoding="utf-8")
+        res = run("fx", "trace", str(path), fid, "-m", "m", "--json")
+        assert res.exit_code == 0, res.output
+        out = json.loads(res.stdout)
+        assert [b["band"] for b in out["bands"]] == ["low", "mid", "high"]
+        for b in out["bands"]:
+            assert len(b["gain_db"]) == len(out["reduction_db"])
+            assert b["most_down_db"] <= 0 <= b["most_up_db"]
+        # The faded-in start is lifted, at the start of the sound whichever way it is read.
+        gains = [g for b in out["bands"] for g in b["gain_db"][5:15]]
+        assert max(gains) > 3, name
+    shown = run("fx", "trace", str(tmp_path / "plain.json"), fid, "-m", "m", "--no-json")
+    assert "mid:" in shown.output

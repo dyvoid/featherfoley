@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 from featherfoley.fx.modules import MODULES
-from featherfoley.fx.multiband import compress, split
+from featherfoley.fx.multiband import compress, split, trace
 
 SR = 48000
 F32 = npt.NDArray[np.float32]
@@ -103,3 +103,34 @@ def test_it_is_a_dynamics_module_with_mix_delta_and_presets() -> None:
     d = MODULES["multiband_compressor"]
     assert d.category == "Dynamics" and d.mix and d.delta and not d.changes_length
     assert len(d.presets) >= 3
+
+
+def test_the_mid_band_is_at_least_an_octave_wide() -> None:
+    x = _noise(SR, 0.2)
+    for asked in (100.0, 900.0, 1799.0):
+        for got, want in zip(split(x, SR, 900.0, asked), split(x, SR, 900.0, 1800.0), strict=True):
+            np.testing.assert_array_equal(got, want)
+
+
+def test_the_trace_is_the_gain_the_render_applied() -> None:
+    x = _hit_and_tail()
+    settings = (150.0, 3000.0, (50.0, 80.0, 65.0), 70.0, 10.0, 120.0)
+    t = trace(x, SR, *settings)
+    assert t.bands_db is not None and t.bands_db.shape == (3, len(t.gain_db))
+    assert t.bands_db.min() < -1.0 and t.bands_db.max() > 1.0
+    # Rebuilding the output from the bands and the traced gains gives the render.
+    at = np.arange(x.shape[1])
+    centres = np.arange(len(t.gain_db)) * t.hop + t.hop / 2
+    built = sum(
+        band * 10 ** (np.interp(at, centres, gain) / 20)
+        for band, gain in zip(split(x, SR, 150.0, 3000.0), t.bands_db, strict=True)
+    )
+    np.testing.assert_allclose(built, compress(x, SR, *settings), atol=1e-5)
+    # The one-curve reading: the most any band is turned down.
+    np.testing.assert_array_equal(t.gain_db, np.minimum(t.bands_db.min(axis=0), 0))
+    assert t.gain_db[t.min_at] == t.min_gain_db
+
+
+def test_the_trace_of_nothing_is_empty() -> None:
+    t = trace(np.zeros((2, 0), np.float32), SR, 150.0, 3000.0, (50.0, 50.0, 50.0), 100.0, 10, 120)
+    assert len(t.gain_db) == 0 and t.bands_db is not None and t.bands_db.shape == (3, 0)

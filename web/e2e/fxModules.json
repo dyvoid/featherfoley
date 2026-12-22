@@ -1259,8 +1259,12 @@
       "category": "Dynamics",
       "changes_length": false,
       "delta": true,
-      "trace": false,
-      "tables": {},
+      "trace": true,
+      "tables": {
+        "max_up_db": 18.0,
+        "max_down_db": 24.0,
+        "min_split_ratio": 2.0
+      },
       "mix": true,
       "params": {
         "additionalProperties": false,
@@ -1333,7 +1337,7 @@
           },
           "high_hz": {
             "default": 2500.0,
-            "description": "Where the mid band ends and the high band begins. Kept at or above the low / mid split.",
+            "description": "Where the mid band ends and the high band begins. Kept at least an octave above the low / mid split.",
             "maximum": 12000.0,
             "minimum": 500.0,
             "scale": "log",

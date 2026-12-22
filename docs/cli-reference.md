@@ -464,7 +464,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 
 `featherfoley fx trace CHAIN SOUND [OPTIONS]`
 
-How much a compressor, gate, de-esser or limiter in a chain turns the sound down over time.
+How much a dynamics module in a chain (compressor, gate, de-esser, limiter or multiband compressor) turns the sound down over time.
 
 Runs `fx_trace` (always runs here). JSON result: `FxTraceResult`.
 
@@ -911,6 +911,13 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `indexed` (IndexFilesResult or null): Set when the CLI indexed the output right away.
 - `warnings` (list of string): Clipping in the output, for one.
 
+`FxTraceBand`
+
+- `band` (string): low, mid or high.
+- `most_down_db` (number): The most the band is turned down (dB, <= 0).
+- `most_up_db` (number): The most the band is turned up (dB, >= 0).
+- `gain_db` (list of number): The band's gain per step (dB, either way): the furthest from 0 in the step.
+
 `FxTraceResult`
 
 - `module` (string)
@@ -921,6 +928,7 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `step_s` (number): Seconds per value in the series.
 - `reduction_db` (list of number): What the module turns down per step (dB, <= 0): the most in the step.
 - `level_db` (list of number): The level the module reacts to per step (dB): the highest in the step. For the de-esser, the level above its frequency.
+- `bands` (list of FxTraceBand): The multiband compressor's bands; empty for other modules. For it, reduction_db is the most any band is turned down.
 
 `HitInfo`
 
@@ -1622,7 +1630,7 @@ Even out the low, mid and high bands separately, turning loud parts down and qui
 | `high_pct` | number | 0.0 to 100.0 | 60.0 | % | How much the high band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is. |
 | `depth_pct` | number | 0.0 to 100.0 | 100.0 | % | Scales all three bands together. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back. |
 | `low_hz` | number | 40.0 to 1000.0 | 120.0 | Hz | Where the low band ends and the mid band begins. |
-| `high_hz` | number | 500.0 to 12000.0 | 2500.0 | Hz | Where the mid band ends and the high band begins. Kept at or above the low / mid split. |
+| `high_hz` | number | 500.0 to 12000.0 | 2500.0 | Hz | Where the mid band ends and the high band begins. Kept at least an octave above the low / mid split. |
 | `attack_ms` | number | 0.1 to 100.0 | 10.0 | ms | How fast the turning down follows a rise in level. Short ones catch every hit but can sound grabby; longer ones let the start of each hit through. |
 | `release_ms` | number | 5.0 to 1000.0 | 120.0 | ms | How fast the gain lets go after a fall in level. Short ones sound dense and lively (and can pump); longer ones sound smoother. |
 

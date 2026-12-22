@@ -1372,8 +1372,8 @@ class FxTraceParams(RegionParams):
 
     module: str = Field(
         min_length=1,
-        description="The id of the dynamics module to trace (compressor, gate, de_esser or limiter), "
-        "as the chain names it. It must be on.",
+        description="The id of the dynamics module to trace (compressor, gate, de_esser, "
+        "limiter or multiband_compressor), as the chain names it. It must be on.",
     )
     step_ms: float = Field(
         default=10.0,
@@ -1382,6 +1382,15 @@ class FxTraceParams(RegionParams):
         description="One value per this many ms (the most reduction and the highest level in "
         "it). Longer sounds get a coarser step, so no series passes "
         f"{MAX_TRACE_POINTS} values.",
+    )
+
+
+class FxTraceBand(BaseModel):
+    band: str = Field(description="low, mid or high.")
+    most_down_db: float = Field(description="The most the band is turned down (dB, <= 0).")
+    most_up_db: float = Field(description="The most the band is turned up (dB, >= 0).")
+    gain_db: list[float] = Field(
+        description="The band's gain per step (dB, either way): the furthest from 0 in the step."
     )
 
 
@@ -1399,6 +1408,11 @@ class FxTraceResult(BaseModel):
         description="The level the module reacts to per step (dB): the highest in the step. "
         "For the de-esser, the level above its frequency."
     )
+    bands: list[FxTraceBand] = Field(
+        default_factory=list,
+        description="The multiband compressor's bands; empty for other modules. For it, "
+        "reduction_db is the most any band is turned down.",
+    )
 
 
 @command("fx_trace", FxTraceParams, FxTraceResult)
@@ -1407,7 +1421,7 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
     reduction), measured from what it did to the sound."""
     import numpy as np
 
-    from .fx import ffmpeg_filter
+    from .fx import ffmpeg_filter, multiband
     from .fx.chain import RenderError, clamp_region, module_trace
     from .fx.region import resolve_region
     from .fx.store import FxStore
@@ -1434,12 +1448,14 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
         raise CommandError("failed", f"{Path(source).name}: {exc}") from exc
     t = result.trace
     gain_db, level_db, min_at = t.gain_db, t.level_db, t.min_at
+    bands_db = t.bands_db
     # An odd number of Reverse modules before it runs its input backwards: put the series and
     # the time back in the sound's own direction.
     before = chain.modules[: ids.index(p.module)]
     if sum(m.enabled and m.type == "reverse" for m in before) % 2 == 1:
         gain_db, level_db = gain_db[::-1], level_db[::-1]
         min_at = len(gain_db) - 1 - min_at
+        bands_db = None if bands_db is None else bands_db[:, ::-1]
     hop_s = t.hop / sr
     per = max(1, round(p.step_ms / 1000 / hop_s), -(-len(gain_db) // MAX_TRACE_POINTS))
     n = -(-len(gain_db) // per)
@@ -1448,6 +1464,19 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
     levels = np.pad(level_db, (0, pad), constant_values=-180.0).reshape(n, per).max(axis=1)
     start, end = clamp_region(chain.region, int(audio.shape[1]))
     frames = end - start
+    bands = []
+    if bands_db is not None:
+        for name, series in zip(multiband.BANDS, bands_db, strict=True):
+            steps = np.pad(series, (0, pad), constant_values=0.0).reshape(n, per)
+            furthest = steps[np.arange(n), np.abs(steps).argmax(axis=1)]
+            bands.append(
+                FxTraceBand(
+                    band=name,
+                    most_down_db=round(float(min(0.0, series.min(initial=0.0))), 2),
+                    most_up_db=round(float(max(0.0, series.max(initial=0.0))), 2),
+                    gain_db=[round(float(v), 2) for v in furthest],
+                )
+            )
     return FxTraceResult(
         module=p.module,
         type=result.module.spec.type,
@@ -1457,6 +1486,7 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
         step_s=round(per * hop_s, 6),
         reduction_db=[round(float(v), 2) for v in gains],
         level_db=[round(float(v), 1) for v in levels],
+        bands=bands,
     )
 
 
