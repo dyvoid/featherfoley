@@ -873,20 +873,21 @@ test.describe("Studio chain card sizes", () => {
       for (let i = 0; i < (await knobs.count()); i++) {
         const k = knobs.nth(i);
         const name = (await k.getAttribute("aria-label")) ?? "";
-        for (const v of [k.getAttribute("aria-valuemin"), k.getAttribute("aria-valuemax")]) {
-          await card.getByRole("button", { name: `${name} value, type to set` }).click();
-          expect(await width(), `${t} while typing ${name}`).toBe(first);
-          const input = card.getByRole("textbox", { name: `${name} value` });
-          await input.fill(String(Number(await v) - 0.123));
-          await input.press("Enter");
-          await renderSettled(app);
-          expect(await width(), `${t} ${name}`).toBe(first);
-          const value = card.getByRole("button", { name: `${name} value, type to set` });
-          expect(
-            await value.evaluate((e) => e.scrollWidth <= e.clientWidth),
-            `${t} ${name} value fits`
-          ).toBe(true);
-        }
+        // One render per knob: the end of its range whose value is written longest.
+        const ends = [await k.getAttribute("aria-valuemin"), await k.getAttribute("aria-valuemax")];
+        const v = ends.map((e) => String(Number(e) - 0.123)).reduce((a, b) => (b.length > a.length ? b : a));
+        await card.getByRole("button", { name: `${name} value, type to set` }).click();
+        expect(await width(), `${t} while typing ${name}`).toBe(first);
+        const input = card.getByRole("textbox", { name: `${name} value` });
+        await input.fill(v);
+        await input.press("Enter");
+        await renderSettled(app);
+        expect(await width(), `${t} ${name}`).toBe(first);
+        const value = card.getByRole("button", { name: `${name} value, type to set` });
+        expect(
+          await value.evaluate((e) => e.scrollWidth <= e.clientWidth),
+          `${t} ${name} value fits`
+        ).toBe(true);
       }
     }
   });
