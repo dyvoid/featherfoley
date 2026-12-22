@@ -1610,6 +1610,30 @@ Presets (use their `params` as they are, or as a starting point):
 - Bell ring: `{"mix_pct": 100.0, "pitch_hz": 1760.0, "amount_pct": 95.0}`
 - Subtle colour: `{"mix_pct": 100.0, "pitch_hz": 220.0, "amount_pct": 45.0}`
 
+### `multiband_compressor` (version 1, Dynamics): Multiband compressor
+
+Even out the low, mid and high bands separately, turning loud parts down and quiet parts up.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `low_pct` | number | 0.0 to 100.0 | 60.0 | % | How much the low band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is. |
+| `mid_pct` | number | 0.0 to 100.0 | 60.0 | % | How much the mid band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is. |
+| `high_pct` | number | 0.0 to 100.0 | 60.0 | % | How much the high band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is. |
+| `depth_pct` | number | 0.0 to 100.0 | 100.0 | % | Scales all three bands together. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back. |
+| `low_hz` | number | 40.0 to 1000.0 | 120.0 | Hz | Where the low band ends and the mid band begins. |
+| `high_hz` | number | 500.0 to 12000.0 | 2500.0 | Hz | Where the mid band ends and the high band begins. Kept at or above the low / mid split. |
+| `attack_ms` | number | 0.1 to 100.0 | 10.0 | ms | How fast the turning down follows a rise in level. Short ones catch every hit but can sound grabby; longer ones let the start of each hit through. |
+| `release_ms` | number | 5.0 to 1000.0 | 120.0 | ms | How fast the gain lets go after a fall in level. Short ones sound dense and lively (and can pump); longer ones sound smoother. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Even out: `{"mix_pct": 100.0, "low_pct": 40.0, "mid_pct": 50.0, "high_pct": 40.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
+- Dense and loud: `{"mix_pct": 100.0, "low_pct": 80.0, "mid_pct": 90.0, "high_pct": 80.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
+- Tight low end: `{"mix_pct": 100.0, "low_pct": 90.0, "mid_pct": 30.0, "high_pct": 20.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
+- Bring up detail: `{"mix_pct": 100.0, "low_pct": 20.0, "mid_pct": 60.0, "high_pct": 90.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
+- Gentle glue: `{"mix_pct": 100.0, "low_pct": 50.0, "mid_pct": 50.0, "high_pct": 50.0, "depth_pct": 50.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
+
 ### `pitch` (version 1, Creative): Pitch
 
 Shift the pitch without changing the length.

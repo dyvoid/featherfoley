@@ -1252,6 +1252,196 @@
       ]
     },
     {
+      "type": "multiband_compressor",
+      "version": 1,
+      "label": "Multiband compressor",
+      "description": "Even out the low, mid and high bands separately, turning loud parts down and quiet parts up.",
+      "category": "Dynamics",
+      "changes_length": false,
+      "delta": true,
+      "trace": false,
+      "tables": {},
+      "mix": true,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "mix_pct": {
+            "default": 100.0,
+            "description": "How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mix",
+            "type": "number",
+            "unit": "%"
+          },
+          "low_pct": {
+            "default": 60.0,
+            "description": "How much the low band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Low",
+            "type": "number",
+            "unit": "%"
+          },
+          "mid_pct": {
+            "default": 60.0,
+            "description": "How much the mid band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mid",
+            "type": "number",
+            "unit": "%"
+          },
+          "high_pct": {
+            "default": 60.0,
+            "description": "How much the high band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "High",
+            "type": "number",
+            "unit": "%"
+          },
+          "depth_pct": {
+            "default": 100.0,
+            "description": "Scales all three bands together. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Depth",
+            "type": "number",
+            "unit": "%"
+          },
+          "low_hz": {
+            "default": 120.0,
+            "description": "Where the low band ends and the mid band begins.",
+            "maximum": 1000.0,
+            "minimum": 40.0,
+            "scale": "log",
+            "step": 1,
+            "title": "Low / mid split",
+            "type": "number",
+            "unit": "Hz"
+          },
+          "high_hz": {
+            "default": 2500.0,
+            "description": "Where the mid band ends and the high band begins. Kept at or above the low / mid split.",
+            "maximum": 12000.0,
+            "minimum": 500.0,
+            "scale": "log",
+            "step": 1,
+            "title": "Mid / high split",
+            "type": "number",
+            "unit": "Hz"
+          },
+          "attack_ms": {
+            "default": 10.0,
+            "description": "How fast the turning down follows a rise in level. Short ones catch every hit but can sound grabby; longer ones let the start of each hit through.",
+            "maximum": 100.0,
+            "minimum": 0.1,
+            "scale": "log",
+            "step": 0.1,
+            "title": "Attack",
+            "type": "number",
+            "unit": "ms"
+          },
+          "release_ms": {
+            "default": 120.0,
+            "description": "How fast the gain lets go after a fall in level. Short ones sound dense and lively (and can pump); longer ones sound smoother.",
+            "maximum": 1000.0,
+            "minimum": 5.0,
+            "scale": "log",
+            "step": 1,
+            "title": "Release",
+            "type": "number",
+            "unit": "ms"
+          }
+        },
+        "title": "MultibandCompressorParams",
+        "type": "object"
+      },
+      "presets": [
+        {
+          "name": "Even out",
+          "params": {
+            "mix_pct": 100.0,
+            "low_pct": 40.0,
+            "mid_pct": 50.0,
+            "high_pct": 40.0,
+            "depth_pct": 100.0,
+            "low_hz": 120.0,
+            "high_hz": 2500.0,
+            "attack_ms": 10.0,
+            "release_ms": 120.0
+          }
+        },
+        {
+          "name": "Dense and loud",
+          "params": {
+            "mix_pct": 100.0,
+            "low_pct": 80.0,
+            "mid_pct": 90.0,
+            "high_pct": 80.0,
+            "depth_pct": 100.0,
+            "low_hz": 120.0,
+            "high_hz": 2500.0,
+            "attack_ms": 10.0,
+            "release_ms": 120.0
+          }
+        },
+        {
+          "name": "Tight low end",
+          "params": {
+            "mix_pct": 100.0,
+            "low_pct": 90.0,
+            "mid_pct": 30.0,
+            "high_pct": 20.0,
+            "depth_pct": 100.0,
+            "low_hz": 120.0,
+            "high_hz": 2500.0,
+            "attack_ms": 10.0,
+            "release_ms": 120.0
+          }
+        },
+        {
+          "name": "Bring up detail",
+          "params": {
+            "mix_pct": 100.0,
+            "low_pct": 20.0,
+            "mid_pct": 60.0,
+            "high_pct": 90.0,
+            "depth_pct": 100.0,
+            "low_hz": 120.0,
+            "high_hz": 2500.0,
+            "attack_ms": 10.0,
+            "release_ms": 120.0
+          }
+        },
+        {
+          "name": "Gentle glue",
+          "params": {
+            "mix_pct": 100.0,
+            "low_pct": 50.0,
+            "mid_pct": 50.0,
+            "high_pct": 50.0,
+            "depth_pct": 50.0,
+            "low_hz": 120.0,
+            "high_hz": 2500.0,
+            "attack_ms": 10.0,
+            "release_ms": 120.0
+          }
+        }
+      ]
+    },
+    {
       "type": "pitch",
       "version": 1,
       "label": "Pitch",

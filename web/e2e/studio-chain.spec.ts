@@ -1539,3 +1539,16 @@ test("P12 the Comb / resonator's card: Pitch and Amount knobs, a Mix, and preset
   await expect(card.getByRole("slider", { name: "Pitch", exact: true })).toHaveAttribute("aria-valuenow", "110");
   await expect(card.getByRole("slider", { name: "Amount", exact: true })).toHaveAttribute("aria-valuenow", "85");
 });
+
+test("P12 the Multiband compressor's card: band amounts, splits, a Mix, and presets that set the amounts", async ({ app }) => {
+  await openStudio(app);
+  await addModule(app, "Multiband compressor");
+  const card = moduleCard(app, "Multiband compressor");
+  for (const knob of ["Low", "Mid", "High", "Depth", "Low / mid split", "Mid / high split", "Attack", "Release", "Mix"]) {
+    await expect(card.getByRole("slider", { name: knob, exact: true })).toBeVisible();
+  }
+  await card.getByRole("button", { name: /Presets/ }).click();
+  await app.getByRole("menuitem", { name: "Tight low end" }).click();
+  await expect(card.getByRole("slider", { name: "Low", exact: true })).toHaveAttribute("aria-valuenow", "90");
+  await expect(card.getByRole("slider", { name: "High", exact: true })).toHaveAttribute("aria-valuenow", "20");
+});

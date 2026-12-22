@@ -11,7 +11,18 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from . import bitcrush, comb, dsp, freqshift, pitch, ringmod, saturation, traces, transient
+from . import (
+    bitcrush,
+    comb,
+    dsp,
+    freqshift,
+    multiband,
+    pitch,
+    ringmod,
+    saturation,
+    traces,
+    transient,
+)
 from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -562,6 +573,125 @@ COMB_RESONATOR_PRESETS = (
 )
 
 
+# ----- Multiband compressor -----
+
+
+class MultibandCompressorParams(MixParams):
+    low_pct: float = _num(
+        60.0,
+        0.0,
+        100.0,
+        "Low",
+        "%",
+        step=1,
+        tip="How much the low band is evened out: loud parts turned down and quiet parts turned"
+        " up, towards the band's own average level. 0 leaves the band as it is.",
+    )
+    mid_pct: float = _num(
+        60.0,
+        0.0,
+        100.0,
+        "Mid",
+        "%",
+        step=1,
+        tip="How much the mid band is evened out: loud parts turned down and quiet parts turned"
+        " up, towards the band's own average level. 0 leaves the band as it is.",
+    )
+    high_pct: float = _num(
+        60.0,
+        0.0,
+        100.0,
+        "High",
+        "%",
+        step=1,
+        tip="How much the high band is evened out: loud parts turned down and quiet parts turned"
+        " up, towards the band's own average level. 0 leaves the band as it is.",
+    )
+    depth_pct: float = _num(
+        100.0,
+        0.0,
+        100.0,
+        "Depth",
+        "%",
+        step=1,
+        tip="Scales all three bands together. Lower values keep more of the original dynamics;"
+        " it changes how much each band is evened out, where Mix blends the whole sound back.",
+    )
+    low_hz: float = _num(
+        120.0,
+        40.0,
+        1000.0,
+        "Low / mid split",
+        "Hz",
+        scale="log",
+        step=1,
+        tip="Where the low band ends and the mid band begins.",
+    )
+    high_hz: float = _num(
+        2500.0,
+        500.0,
+        12000.0,
+        "Mid / high split",
+        "Hz",
+        scale="log",
+        step=1,
+        tip="Where the mid band ends and the high band begins. Kept at or above the low / mid"
+        " split.",
+    )
+    attack_ms: float = _num(
+        10.0,
+        0.1,
+        100.0,
+        "Attack",
+        "ms",
+        scale="log",
+        step=0.1,
+        tip="How fast the turning down follows a rise in level. Short ones catch every hit but"
+        " can sound grabby; longer ones let the start of each hit through.",
+    )
+    release_ms: float = _num(
+        120.0,
+        5.0,
+        1000.0,
+        "Release",
+        "ms",
+        scale="log",
+        step=1,
+        tip="How fast the gain lets go after a fall in level. Short ones sound dense and lively"
+        " (and can pump); longer ones sound smoother.",
+    )
+
+
+def _multiband_compressor(x: dsp.Audio, sr: int, p: MultibandCompressorParams) -> Processed:
+    return Processed(
+        multiband.compress(
+            x,
+            sr,
+            p.low_hz,
+            p.high_hz,
+            (p.low_pct, p.mid_pct, p.high_pct),
+            p.depth_pct,
+            p.attack_ms,
+            p.release_ms,
+        )
+    )
+
+
+MULTIBAND_COMPRESSOR_PRESETS = (
+    Preset("Even out", {"low_pct": 40.0, "mid_pct": 50.0, "high_pct": 40.0, "depth_pct": 100.0}),
+    Preset(
+        "Dense and loud", {"low_pct": 80.0, "mid_pct": 90.0, "high_pct": 80.0, "depth_pct": 100.0}
+    ),
+    Preset(
+        "Tight low end", {"low_pct": 90.0, "mid_pct": 30.0, "high_pct": 20.0, "depth_pct": 100.0}
+    ),
+    Preset(
+        "Bring up detail", {"low_pct": 20.0, "mid_pct": 60.0, "high_pct": 90.0, "depth_pct": 100.0}
+    ),
+    Preset("Gentle glue", {"low_pct": 50.0, "mid_pct": 50.0, "high_pct": 50.0, "depth_pct": 50.0}),
+)
+
+
 # ----- EQ -----
 
 EQ_MIN_HZ = 20.0
@@ -810,6 +940,18 @@ MODULES: dict[str, ModuleDef] = {
             _comb_resonator,
             category="Creative",
             presets=COMB_RESONATOR_PRESETS,
+            delta=True,
+            mix=True,
+        ),
+        ModuleDef(
+            "multiband_compressor",
+            1,
+            "Multiband compressor",
+            "Even out the low, mid and high bands separately, turning loud parts down and quiet parts up.",
+            MultibandCompressorParams,
+            _multiband_compressor,
+            category="Dynamics",
+            presets=MULTIBAND_COMPRESSOR_PRESETS,
             delta=True,
             mix=True,
         ),

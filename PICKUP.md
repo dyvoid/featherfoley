@@ -9,9 +9,8 @@ What to do next and why.
 
 ## Next task
 
-Studio: Multiband compressor ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): the last
-of the planned modules and the largest: a crossover, per-band compression both ways and
-per-band meters, built on the compressor.
+Studio: Multiband compressor card ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): the
+module works on a generated card; its per-band meters need a trace that reports gain both ways.
 
 ## Open work
 

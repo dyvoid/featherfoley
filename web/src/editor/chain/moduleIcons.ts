@@ -7,6 +7,7 @@
 import {
   Activity,
   ArrowUpToLine,
+  Layers,
   AudioLines,
   ArrowUpDown,
   Bell,
@@ -50,6 +51,7 @@ const ICONS: Record<string, LucideIcon> = {
   ring_modulator: Bell,
   frequency_shifter: ArrowUpDown,
   comb_resonator: AudioLines,
+  multiband_compressor: Layers,
 };
 
 export function moduleIcon(type: string): LucideIcon {
