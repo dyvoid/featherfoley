@@ -6,6 +6,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
+import { anchorMoved } from "../../components/anchorMoved";
 import { resolveSchema, type ModuleDef, type ModulePreset } from "./registry";
 
 /** Numbers equal up to float noise; objects and arrays compared key by key. */
@@ -83,9 +84,11 @@ export const ModulePresets: React.FC<ModulePresetsProps> = ({ def, params, onPic
         setOpen(false);
       }
     };
-    // A fixed menu would drift from its card when anything scrolls or resizes: close it.
-    const onScroll = (e: Event) => {
-      if (!menuRef.current?.contains(e.target as Node)) {
+    // A fixed menu would drift from its card when a scroll moves it or the window resizes:
+    // close it.
+    const moved = anchorMoved(triggerRef.current!);
+    const onScroll = () => {
+      if (moved()) {
         setOpen(false);
       }
     };

@@ -1043,6 +1043,16 @@ test.describe("Compressor card", () => {
     const m = (await menu.boundingBox())!;
     expect(m.y).toBeGreaterThanOrEqual(0);
     expect(m.y + m.height).toBeLessThanOrEqual(560);
+    // A scroll that leaves the trigger where it is (one under way as the menu opened reports
+    // late) does not close the menu.
+    await app.evaluate(
+      () =>
+        new Promise((done) => {
+          document.dispatchEvent(new Event("scroll"));
+          requestAnimationFrame(() => requestAnimationFrame(done));
+        })
+    );
+    await expect(menu).toBeVisible();
     // Every item can be clicked: none is hidden under the card row's edge.
     await menu.getByRole("menuitem", { name: "Parallel" }).click();
     await expect(trigger).toHaveText("Parallel");

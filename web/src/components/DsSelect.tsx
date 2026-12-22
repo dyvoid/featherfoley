@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { anchorMoved } from "./anchorMoved";
 
 export interface DsSelectOption {
   value: string;
@@ -72,10 +73,11 @@ export const DsSelect: React.FC<DsSelectProps> = ({
         triggerRef.current?.focus();
       }
     };
-    // A list placed against the window would drift from its field: close when anything
-    // around it scrolls or the window resizes (scrolling the list itself is fine).
-    const handleScroll = (e: Event) => {
-      if (!(e.target instanceof Node && wrapRef.current?.contains(e.target))) {
+    // A list placed against the window would drift from its field: close when a scroll moves
+    // the field or the window resizes.
+    const moved = anchorMoved(triggerRef.current!);
+    const handleScroll = () => {
+      if (moved()) {
         setOpen(false);
       }
     };
