@@ -224,8 +224,8 @@ export async function rescanLibrary(reindex: boolean = false): Promise<void> {
   await runCommand("rescan", { reindex });
 }
 
-export async function fetchModelStatus(): Promise<ModelStatus> {
-  const res = await fetch("/api/model");
+export async function fetchModelStatus(signal?: AbortSignal): Promise<ModelStatus> {
+  const res = await fetch("/api/model", { signal });
   if (!res.ok) {
     throw new Error(await failureReason(res));
   }

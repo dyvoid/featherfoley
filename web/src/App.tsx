@@ -49,7 +49,7 @@ import { DsSelect } from "./components/DsSelect";
 import { FolderTree } from "./components/FolderTree";
 import { folderPath, isInFolder } from "./folderPath";
 import { LibraryModal } from "./components/LibraryModal";
-import { useModelWait } from "./useModelWait";
+import { useSearchWait } from "./useModelWait";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorToast } from "./components/ErrorToast";
 import { SetupPanel } from "./components/SetupPanel";
@@ -858,8 +858,8 @@ export const App: React.FC = () => {
     [query, filters, sort, recordHistory]
   );
 
-  // A search or similarity request waiting for the search model to load (ADR 0024).
-  const modelWaiting = useModelWait(loading);
+  // Why a search or similarity request is taking a while, if it is.
+  const searchWait = useSearchWait(loading);
 
   const loadMoreResults = useCallback(async () => {
     if (
@@ -2760,11 +2760,13 @@ export const App: React.FC = () => {
                   </button>
             </div>
           )}
-          {modelWaiting && hasIndexedFiles && (
+          {searchWait && hasIndexedFiles && (
             <div className="sfx-index-banner" role="status">
               <span className="ds-spinner" style={{ width: 14, height: 14 }} />
               <span className="sfx-banner-text">
-                Loading the search model. Your search runs as soon as it's ready.
+                {searchWait === "model"
+                  ? "Loading the search model. Your search runs as soon as it's ready."
+                  : "Searching the library…"}
               </span>
             </div>
           )}
@@ -2772,7 +2774,7 @@ export const App: React.FC = () => {
           {/* Content: Onboarding Empty State vs Results List */}
           <div
             ref={resultsListRef}
-            className={`sfx-results-list ds-scroll${modelWaiting ? " is-waiting" : ""}`}
+            className={`sfx-results-list ds-scroll${searchWait ? " is-waiting" : ""}`}
           >
             {!hasIndexedFiles ? (
               stats === null ? (
