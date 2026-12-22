@@ -1514,3 +1514,15 @@ test("P12 the Ring modulator's card: a Tone knob, a Mix, and presets that set th
   await app.getByRole("menuitem", { name: "Bell" }).click();
   await expect(card.getByRole("slider", { name: "Tone", exact: true })).toHaveAttribute("aria-valuenow", "1250");
 });
+
+test("P12 the Frequency shifter's card: a Shift knob, a Mix, and presets that set the shift", async ({ app }) => {
+  await openStudio(app);
+  await addModule(app, "Frequency shifter");
+  const card = moduleCard(app, "Frequency shifter");
+  for (const knob of ["Shift", "Mix"]) {
+    await expect(card.getByRole("slider", { name: knob, exact: true })).toBeVisible();
+  }
+  await card.getByRole("button", { name: /Presets/ }).click();
+  await app.getByRole("menuitem", { name: "Sci-fi down" }).click();
+  await expect(card.getByRole("slider", { name: "Shift", exact: true })).toHaveAttribute("aria-valuenow", "-120");
+});

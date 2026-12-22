@@ -1080,6 +1080,84 @@
       ]
     },
     {
+      "type": "frequency_shifter",
+      "version": 1,
+      "label": "Frequency shifter",
+      "description": "Move every frequency up or down by a fixed number of Hz.",
+      "category": "Creative",
+      "changes_length": false,
+      "delta": true,
+      "trace": false,
+      "tables": {},
+      "mix": true,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "mix_pct": {
+            "default": 100.0,
+            "description": "How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mix",
+            "type": "number",
+            "unit": "%"
+          },
+          "shift_hz": {
+            "default": 20.0,
+            "description": "How far every frequency in the sound is moved, up (positive) or down (negative), by the same number of Hz. Unlike a pitch shift this breaks the harmonic relations: a few Hz beats slowly against the original, tens to hundreds sound eerie and bell-like.",
+            "maximum": 500.0,
+            "minimum": -500.0,
+            "scale": "linear",
+            "step": 0.1,
+            "title": "Shift",
+            "type": "number",
+            "unit": "Hz"
+          }
+        },
+        "title": "FrequencyShifterParams",
+        "type": "object"
+      },
+      "presets": [
+        {
+          "name": "Slow beat",
+          "params": {
+            "mix_pct": 100.0,
+            "shift_hz": 3.0
+          }
+        },
+        {
+          "name": "Detune",
+          "params": {
+            "mix_pct": 100.0,
+            "shift_hz": 15.0
+          }
+        },
+        {
+          "name": "Eerie",
+          "params": {
+            "mix_pct": 100.0,
+            "shift_hz": 60.0
+          }
+        },
+        {
+          "name": "Sci-fi down",
+          "params": {
+            "mix_pct": 100.0,
+            "shift_hz": -120.0
+          }
+        },
+        {
+          "name": "Alien",
+          "params": {
+            "mix_pct": 100.0,
+            "shift_hz": 300.0
+          }
+        }
+      ]
+    },
+    {
       "type": "pitch",
       "version": 1,
       "label": "Pitch",

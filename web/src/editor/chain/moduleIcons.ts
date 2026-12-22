@@ -7,6 +7,7 @@
 import {
   Activity,
   ArrowUpToLine,
+  ArrowUpDown,
   Bell,
   Blocks,
   BrickWall,
@@ -46,6 +47,7 @@ const ICONS: Record<string, LucideIcon> = {
   bitcrusher: Grid2x2,
   de_noise: Eraser,
   ring_modulator: Bell,
+  frequency_shifter: ArrowUpDown,
 };
 
 export function moduleIcon(type: string): LucideIcon {

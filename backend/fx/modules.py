@@ -11,7 +11,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from . import bitcrush, dsp, pitch, ringmod, saturation, traces, transient
+from . import bitcrush, dsp, freqshift, pitch, ringmod, saturation, traces, transient
 from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -489,6 +489,36 @@ RING_MODULATOR_PRESETS = (
 )
 
 
+# ----- Frequency shifter -----
+
+
+class FrequencyShifterParams(MixParams):
+    shift_hz: float = _num(
+        20.0,
+        -500.0,
+        500.0,
+        "Shift",
+        "Hz",
+        step=0.1,
+        tip="How far every frequency in the sound is moved, up (positive) or down (negative),"
+        " by the same number of Hz. Unlike a pitch shift this breaks the harmonic relations: a"
+        " few Hz beats slowly against the original, tens to hundreds sound eerie and bell-like.",
+    )
+
+
+def _frequency_shifter(x: dsp.Audio, sr: int, p: FrequencyShifterParams) -> Processed:
+    return Processed(freqshift.shift(x, sr, p.shift_hz))
+
+
+FREQUENCY_SHIFTER_PRESETS = (
+    Preset("Slow beat", {"shift_hz": 3.0}),
+    Preset("Detune", {"shift_hz": 15.0}),
+    Preset("Eerie", {"shift_hz": 60.0}),
+    Preset("Sci-fi down", {"shift_hz": -120.0}),
+    Preset("Alien", {"shift_hz": 300.0}),
+)
+
+
 # ----- EQ -----
 
 EQ_MIN_HZ = 20.0
@@ -713,6 +743,18 @@ MODULES: dict[str, ModuleDef] = {
             _ring_modulator,
             category="Creative",
             presets=RING_MODULATOR_PRESETS,
+            delta=True,
+            mix=True,
+        ),
+        ModuleDef(
+            "frequency_shifter",
+            1,
+            "Frequency shifter",
+            "Move every frequency up or down by a fixed number of Hz.",
+            FrequencyShifterParams,
+            _frequency_shifter,
+            category="Creative",
+            presets=FREQUENCY_SHIFTER_PRESETS,
             delta=True,
             mix=True,
         ),

@@ -605,6 +605,7 @@ def test_compressor_mix_sounds_as_the_filter_s_own_mix_did() -> None:
         "saturation",
         "bitcrusher",
         "ring_modulator",
+        "frequency_shifter",
         "de_noise",
     ],
 )

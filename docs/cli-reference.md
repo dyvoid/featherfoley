@@ -1575,6 +1575,23 @@ Presets (use their `params` as they are, or as a starting point):
 - Bell: `{"mix_pct": 100.0, "freq_hz": 1250.0}`
 - Glass: `{"mix_pct": 100.0, "freq_hz": 3000.0}`
 
+### `frequency_shifter` (version 1, Creative): Frequency shifter
+
+Move every frequency up or down by a fixed number of Hz.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `shift_hz` | number | -500.0 to 500.0 | 20.0 | Hz | How far every frequency in the sound is moved, up (positive) or down (negative), by the same number of Hz. Unlike a pitch shift this breaks the harmonic relations: a few Hz beats slowly against the original, tens to hundreds sound eerie and bell-like. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Slow beat: `{"mix_pct": 100.0, "shift_hz": 3.0}`
+- Detune: `{"mix_pct": 100.0, "shift_hz": 15.0}`
+- Eerie: `{"mix_pct": 100.0, "shift_hz": 60.0}`
+- Sci-fi down: `{"mix_pct": 100.0, "shift_hz": -120.0}`
+- Alien: `{"mix_pct": 100.0, "shift_hz": 300.0}`
+
 ### `pitch` (version 1, Creative): Pitch
 
 Shift the pitch without changing the length.

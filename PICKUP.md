@@ -9,8 +9,8 @@ What to do next and why.
 
 ## Next task
 
-Studio: Frequency shifter ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): the smallest
-of the remaining modules, on the conventions the modules before it settled.
+Studio: Comb / resonator ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): the next
+smallest module, which adds one wrinkle on the conventions the modules before it settled.
 
 ## Open work
 

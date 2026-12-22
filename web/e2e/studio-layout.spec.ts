@@ -56,7 +56,7 @@ test.describe("Studio layout on short windows", () => {
 test.describe("module cards at the panel's full height", () => {
   // These add every module, one render each: a short sound keeps them quick.
   test.use({ apiOptions: { audioSeconds: 1 } });
-  const MODS = ["Gain", "Normalize", "Clipper", "Fades", "Reverse", "Utility", "EQ", "Pitch", "Compressor", "De-esser", "Gate", "Limiter", "Transient shaper", "Saturation", "Bitcrusher", "De-noise", "Ring modulator"];
+  const MODS = ["Gain", "Normalize", "Clipper", "Fades", "Reverse", "Utility", "EQ", "Pitch", "Compressor", "De-esser", "Gate", "Limiter", "Transient shaper", "Saturation", "Bitcrusher", "De-noise", "Ring modulator", "Frequency shifter"];
   const DYNAMICS = ["Compressor", "De-esser", "Gate", "Limiter"];
 
   const bodyOverflow = (app: Page, mod: string) =>
