@@ -5,8 +5,8 @@ pulled towards the same level: what is above it is turned down hard, what is bel
 up, each by its own amount per band. That level follows from the loudness of the whole sound, so
 the module does the same to a quiet file as to a loud one and nothing needs a threshold. One
 level for all three is what makes it work on a steady sound too: a band is measured against the
-others, not against itself. The bands are then added back together, and the result gets the peak
-level of the input again.
+others, not against itself. The bands are then added back together, and the whole result gets the peak
+level of the input again: denser, so usually louder, a band without amounts included.
 
 Split: each band edge is a zero-phase 2nd-order Butterworth low-pass run forwards and backwards,
 and the upper band is what is left of the sound after it. The bands therefore add back to the
@@ -54,6 +54,8 @@ MIN_SPLIT_RATIO = 2.0
 #: Levels under this (dBFS) count as silence: they are neither turned up nor read as the
 #: sound's loudness, so a gap of digital silence stays silent.
 SILENCE_DB = -80.0
+#: The lift comes in over this many dB above silence.
+LIFT_FADE_DB = 12.0
 
 F64 = npt.NDArray[np.float64]
 #: Per band, low to high: how much (%) it is turned up and turned down.
@@ -135,10 +137,11 @@ def _band_gain_db(
     if up > 0.0:
         ahead = max(1, round(UP_LOOKAHEAD_MS * 1e-3 * sample_rate / hop))
         rises = maximum_filter1d(level, 2 * ahead + 1, mode="nearest")
-        under = np.maximum((target_db - DEAD_ZONE_DB / 2.0) - _follow(rises, 0.0, release), 0.0)
+        around = _follow(rises, 0.0, release)
+        under = np.maximum((target_db - DEAD_ZONE_DB / 2.0) - around, 0.0)
         lift = np.minimum(under * (1.0 - 1.0 / UP_RATIO), MAX_UP_DB)
-        # Silence stays silent: no lift where there is nothing to lift.
-        gain += up * np.where(level > SILENCE_DB, lift, 0.0)
+        # Silence stays silent. The lift fades out towards it: a switch would cut off a tail.
+        gain += up * lift * np.clip((around - SILENCE_DB) / LIFT_FADE_DB, 0.0, 1.0)
     return gain
 
 
@@ -209,10 +212,11 @@ def compress(
     depth_pct: float,
     attack_ms: float,
     release_ms: float,
-) -> dsp.Audio:
+) -> tuple[dsp.Audio, float]:
+    """The compressed sound, and the gain (dB) that gave all of it the input's peak level."""
     frames = audio.shape[1]
     if frames == 0 or depth_pct <= 0.0 or not any(map(any, amounts_pct)):
-        return np.ascontiguousarray(audio, dtype=np.float32)
+        return np.ascontiguousarray(audio, dtype=np.float32), 0.0
     hop = trace_hop(sample_rate)
     bands = split(audio, sample_rate, low_hz, high_hz)
     # The hop-rate gain sits at the centre of its hop; read between the steps for a smooth curve.
@@ -227,7 +231,8 @@ def compress(
         else:
             out += band
     # Pulled down to one level the sound is quieter: give it the peak level it came in with.
-    peak = float(np.max(np.abs(out)))
-    if peak > 0.0:
-        out *= float(np.max(np.abs(audio))) / peak
-    return np.ascontiguousarray(out, dtype=np.float32)
+    peak, wanted = float(np.max(np.abs(out))), float(np.max(np.abs(audio)))
+    if peak <= 0.0 or wanted <= 0.0:
+        return np.ascontiguousarray(out, dtype=np.float32), 0.0
+    level = wanted / peak
+    return np.ascontiguousarray(out * level, dtype=np.float32), float(20.0 * np.log10(level))

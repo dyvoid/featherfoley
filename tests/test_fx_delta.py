@@ -134,3 +134,16 @@ def test_de_noise_s_delta_is_near_silent_on_a_sound_above_its_floor(mix_pct: flo
     params = {"auto_floor": False, "floor_db": -80.0, "reduction_db": 1.0}
     res = _run("de_noise", x, mix_pct=mix_pct, **params)
     assert _null_db(x, res, mix_pct) < -60.0
+
+
+@pytest.mark.parametrize("mix_pct", MIXES)
+def test_the_multiband_s_delta_leaves_out_the_level_it_brings_back(mix_pct: float) -> None:
+    """Only turned down, the quiet part after a hit is untouched but for the level at the end."""
+    x = np.concatenate([_sine(-6.0), _sine(-40.0)], axis=1)
+    amounts = {f"{band}_up_pct": 0.0 for band in ("low", "mid", "high")}
+    res = _run("multiband_compressor", x, mix_pct=mix_pct, **amounts)
+    gain_db = res.info["m"]["delta_gain_db"]
+    assert gain_db > 1.0
+    d = compensated_delta(x, res.audio, mix_pct / 100, gain_db)
+    tail = d[:, -x.shape[1] // 4 :]
+    assert 20 * np.log10(np.abs(tail).max() + 1e-12) < -100

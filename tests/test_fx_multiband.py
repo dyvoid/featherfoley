@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import numpy.typing as npt
 import pytest
 from featherfoley.fx.modules import MODULES
-from featherfoley.fx.multiband import Amounts, compress, split, trace
+from featherfoley.fx.multiband import Amounts, split, trace
+from featherfoley.fx.multiband import compress as compress_with_level
 
 SR = 48000
 F32 = npt.NDArray[np.float32]
@@ -14,6 +17,10 @@ F32 = npt.NDArray[np.float32]
 
 def _all(pct: float) -> Amounts:
     return ((pct, pct), (pct, pct), (pct, pct))
+
+
+def compress(audio: F32, *settings: Any) -> F32:
+    return compress_with_level(audio, *settings)[0]
 
 
 def _rms_db(y: F32, lo: int, hi: int) -> float:
@@ -88,6 +95,14 @@ def test_a_steady_sound_is_worked_on_too() -> None:
         return _rms_db(b[2].astype(np.float32), 0, SR) - _rms_db(b[1].astype(np.float32), 0, SR)
 
     assert tilt(y) > tilt(x) + 3.0
+
+
+def test_the_lift_fades_out_with_a_tail_instead_of_cutting_it_off() -> None:
+    t = np.arange(3 * SR) / SR
+    x = (0.5 * np.sin(2 * np.pi * 1000 * t) * 10 ** (-50 * t / 20)).astype(np.float32)[None]
+    bands = trace(x, SR, 120, 2500, _all(100), 100, 2, 120).bands_db
+    assert bands is not None and bands[1].max() > 15
+    assert np.abs(np.diff(bands[1][20:])).max() < 1.0
 
 
 def test_a_hit_is_not_lifted_by_the_quiet_before_it() -> None:

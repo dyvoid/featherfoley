@@ -927,7 +927,7 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `step_s` (number): Seconds per value in the series.
 - `reduction_db` (list of number): What the module turns down per step (dB, <= 0): the most in the step.
 - `level_db` (list of number): The level the module reacts to per step (dB): the highest in the step. For the de-esser, the level above its frequency.
-- `bands` (list of FxTraceBand): The multiband compressor's bands; empty for other modules. For it, reduction_db is the most any band is turned down.
+- `bands` (list of FxTraceBand): The multiband compressor's bands; empty for other modules. For it, reduction_db is the most any band is turned down. The level it gives the whole result back at the end is not in either.
 
 `HitInfo`
 
@@ -1632,7 +1632,7 @@ Even out the low, mid and high bands separately, turning loud parts down and qui
 | `mid_down_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the loud parts of the mid band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down. |
 | `high_up_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the quiet parts of the high band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing. |
 | `high_down_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the loud parts of the high band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down. |
-| `depth_pct` | number | 0.0 to 100.0 | 100.0 | % | Scales all three bands together, both ways. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back. |
+| `depth_pct` | number | 0.0 to 100.0 | 100.0 | % | Scales all three bands together, both ways. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back. The result always gets its peak level back, so more depth usually sounds louder. |
 | `low_hz` | number | 40.0 to 1000.0 | 120.0 | Hz | Where the low band ends and the mid band begins. |
 | `high_hz` | number | 500.0 to 12000.0 | 2500.0 | Hz | Where the mid band ends and the high band begins. Kept at least an octave above the low / mid split. |
 | `attack_ms` | number | 0.1 to 100.0 | 2.0 | ms | How fast the turning down follows a rise in level. Short ones catch every hit but can sound grabby; longer ones let the start of each hit through. |

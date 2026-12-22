@@ -1615,6 +1615,23 @@ test.describe("Multiband compressor card", () => {
     await app.keyboard.press("Control+z");
     expect(await value(app, "Mid up")).toBe(80);
     expect(await value(app, "Mid down")).toBe(50);
+
+    // Past a limit and back in one drag, both are where they started.
+    await app.keyboard.down("Alt");
+    await drag(app, slider(app, "Mid up"), 0, -60, false);
+    expect(await value(app, "Mid up")).toBe(100);
+    const b = (await slider(app, "Mid up").boundingBox())!;
+    const start = b.y + b.height / 2 + (20 * 24 * 108) / (100 * 33); // where 80% was
+    await app.mouse.move(b.x + b.width / 2, start, { steps: 5 });
+    await app.mouse.up();
+    // Alt let go after the button still is not the browser's.
+    const prevented = await app.evaluate(
+      () => !document.activeElement!.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true, cancelable: true }))
+    );
+    expect(prevented).toBe(true);
+    await app.keyboard.up("Alt");
+    expect(Math.abs((await value(app, "Mid up")) - 80)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await value(app, "Mid down")) - 50)).toBeLessThanOrEqual(1);
   });
 
   test("S29 an amount of 0 can still be grabbed, both ways", async ({ app }) => {

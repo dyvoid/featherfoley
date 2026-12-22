@@ -230,14 +230,17 @@ const AmountHandle: React.FC<{
   left: number;
   width: number;
   y: number;
-  onChange: (pct: number, otherPct?: number) => void;
+  /** `dragging`: part of a drag, which is one undo step also when Alt is pressed halfway. */
+  onChange: (pct: number, otherPct: number, dragging: boolean) => void;
 }> = ({ edge, label, tip, pct, otherPct, defaultPct, fullPx, left, width, y, onChange }) => {
-  // The unrounded values of a drag, so slow and Shift drags add up; null while not dragging.
+  // The unrounded values of a drag, so slow and Shift drags add up; null while not dragging. They
+  // run on past the limits, so the two edges keep their distance and stay with the pointer.
   const raw = useRef<{ pct: number; other: number } | null>(null);
+  const usedAlt = useRef(false);
   const set = (v: number, other = otherPct, digits = 1) => {
     const next = Number(clamp(v, [0, 100]).toFixed(digits));
     if (next !== pct || other !== otherPct) {
-      onChange(next, other === otherPct ? undefined : other);
+      onChange(next, other, raw.current !== null);
     }
   };
   const drag = useHandleDrag({
@@ -252,10 +255,11 @@ const AmountHandle: React.FC<{
       // Away from the zero line is more.
       const by = ((edge === "up" ? -dy : dy) / fullPx) * 100;
       const digits = e.shiftKey ? 1 : 0;
-      d.pct = clamp(d.pct + by, [0, 100]);
+      d.pct += by;
       if (e.altKey) {
-        d.other = clamp(d.other + by, [0, 100]);
-        set(d.pct, Number(d.other.toFixed(digits)), digits);
+        usedAlt.current = true;
+        d.other += by;
+        set(d.pct, Number(clamp(d.other, [0, 100]).toFixed(digits)), digits);
       } else {
         set(d.pct, otherPct, digits);
       }
@@ -265,10 +269,11 @@ const AmountHandle: React.FC<{
     },
     reset: () => set(defaultPct),
   });
-  // Alt is part of the drag here, not a trip to the browser's menu.
+  // Alt was part of a drag, not a trip to the browser's menu; it is often let go after the button.
   const keepAlt = (e: React.KeyboardEvent) => {
-    if (e.key === "Alt" && raw.current) {
+    if (e.key === "Alt" && (raw.current || usedAlt.current)) {
       e.preventDefault();
+      usedAlt.current = e.type === "keydown" && usedAlt.current;
     }
   };
   return (
@@ -491,12 +496,8 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
           left={GUTTER + bands[i].x}
           width={bands[i].width}
           y={edge === "up" ? Math.min(y, MID - MIN_GRIP_PX) : Math.max(y, MID + MIN_GRIP_PX)}
-          // One undo step per drag, also when Alt is pressed halfway: named by the band.
-          onChange={(v, other) =>
-            p.onChange(
-              { ...p.module.params, [key]: v, ...(other === undefined ? {} : { [otherKey]: other }) },
-              BANDS[i].name
-            )
+          onChange={(v, other, dragging) =>
+            p.onChange({ ...p.module.params, [key]: v, [otherKey]: other }, dragging ? BANDS[i].name : key)
           }
         />
       );

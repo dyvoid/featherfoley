@@ -645,7 +645,8 @@ class MultibandCompressorParams(MixParams):
         "%",
         step=1,
         tip="Scales all three bands together, both ways. Lower values keep more of the original dynamics;"
-        " it changes how much each band is evened out, where Mix blends the whole sound back.",
+        " it changes how much each band is evened out, where Mix blends the whole sound back. The result always"
+        " gets its peak level back, so more depth usually sounds louder.",
     )
     low_hz: float = _num(
         120.0,
@@ -704,7 +705,8 @@ def _multiband_settings(
 
 
 def _multiband_compressor(x: dsp.Audio, sr: int, p: MultibandCompressorParams) -> Processed:
-    return Processed(multiband.compress(x, sr, *_multiband_settings(p)))
+    out, level_db = multiband.compress(x, sr, *_multiband_settings(p))
+    return Processed(out, delta_gain_db=level_db)
 
 
 def _multiband_trace(

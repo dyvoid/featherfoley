@@ -1432,7 +1432,8 @@ class FxTraceResult(BaseModel):
     bands: list[FxTraceBand] = Field(
         default_factory=list,
         description="The multiband compressor's bands; empty for other modules. For it, "
-        "reduction_db is the most any band is turned down.",
+        "reduction_db is the most any band is turned down. The level it gives the whole result "
+        "back at the end is not in either.",
     )
 
 
