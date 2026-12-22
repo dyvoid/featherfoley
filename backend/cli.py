@@ -2313,15 +2313,6 @@ def cmd_loop_write(
             show_default=False,
         ),
     ] = None,
-    curve: Annotated[
-        str | None,
-        typer.Option(
-            "--curve",
-            help=f"{_LOOP['curve'].description} Default {_LOOP['curve'].default}.",
-            show_default=False,
-            hidden=True,
-        ),
-    ] = None,
     placement: Annotated[
         str | None,
         typer.Option(
@@ -2358,7 +2349,7 @@ def cmd_loop_write(
             f"{res.duration_s:.2f} s, seam {round(res.seam_score * 100)}%{level}"
         )
 
-    given = {"fade_ms": fade, "curve": curve, "placement": placement}
+    given = {"fade_ms": fade, "placement": placement}
     _execute(
         "loop_write",
         {

@@ -1344,7 +1344,7 @@ def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
         layout = layout_for(audio, sr, start, end, p.spec, p.snap, align=True)
     except ValueError as exc:
         raise CommandError("invalid_argument", str(exc)) from exc
-    faded = crossfade(audio, layout, p.spec.curve, sr)
+    faded = crossfade(audio, layout, sr)
     level_dev = level_deviation(audio, layout, faded, sr)
     baked = bake(audio, layout, faded)
     del audio

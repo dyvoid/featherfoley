@@ -39,9 +39,9 @@ frequency held the level at 0.0 dB and was approved by ear.
 3. **The seam score knows about level.** `level_deviation` measures how far the baked crossfade
    strays at worst from the level its two sides call for; the seam score is multiplied by the
    continuity that follows from it. The Studio's Level readout and the `loop_write` result show it.
-4. **No curve to choose.** The Studio has no curve setting and sends none. `LoopSpec.curve` keeps
-   the fixed curves, which bake as they did and never align, as a testing override: a hidden CLI
-   option and a field MCP inherits. It can go once the adaptive blend has proven itself.
+4. **No curve to choose.** No surface has a curve setting: not the Studio, the CLI or MCP. The
+   fixed curves were kept as a hidden override until the adaptive blend had been tried by ear on
+   real sounds, then removed.
 5. **Aligning is asked for, like snapping.** A request's `align` flag says whether the points may
    move; the Studio adopts the answer's points and asks from then on without it. A new crossfade
    starts again from the points as the user set them, not from the aligned ones, so the marker

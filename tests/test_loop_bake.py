@@ -16,20 +16,21 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 import soundfile as sf
-from featherfoley.fx.dsp import fade_in_gain, fade_out_gain
+from featherfoley.fx.dsp import FadeCurve, fade_in_gain, fade_out_gain
 from featherfoley.fx.loop import (
     SEAM_ALIGN_MS,
     BakedEdges,
     LoopLayout,
+    SeamMetrics,
     bake,
     bake_edges,
     bake_range,
     clamp_region,
     crossfade,
     crossfade_part,
+    crossfade_sides,
     layout_for,
     level_deviation,
-    loop_answer,
     loop_layout,
     overview,
     room,
@@ -37,7 +38,7 @@ from featherfoley.fx.loop import (
     seam_view,
     snap_region,
 )
-from featherfoley.fx.loop_spec import LoopCurve, LoopSpec, Placement
+from featherfoley.fx.loop_spec import LoopSpec, Placement
 from featherfoley.riff import read_chunks
 
 from .test_cli_server import library, run, server  # noqa: F401
@@ -49,13 +50,24 @@ RAMP = np.arange(N, dtype=np.float32)[None, :]
 SR = 22050
 
 
-def _whole(x: F32, lay: LoopLayout, curve: LoopCurve = "adaptive", sr: int = SR) -> F32:
-    return bake(x, lay, crossfade(x, lay, curve, sr))
+def _whole(x: F32, lay: LoopLayout, sr: int = SR) -> F32:
+    return bake(x, lay, crossfade(x, lay, sr))
+
+
+def _fixed(x: F32, lay: LoopLayout, curve: FadeCurve) -> F32:
+    """A crossfade with one gain curve, to bake known values."""
+    f = lay.fade
+    t = (np.arange(f, dtype=np.float64) + 0.5) / f
+    out_at, in_at = crossfade_sides(lay)
+    mixed = x[:, out_at : out_at + f].astype(np.float64) * fade_out_gain(curve, t) + x[
+        :, in_at : in_at + f
+    ].astype(np.float64) * fade_in_gain(curve, t)
+    return mixed.astype(np.float32)
 
 
 def _bake(mode: Placement, fade: int = F, start: int = S, end: int = E) -> tuple[Any, F32]:
     layout = loop_layout(start, end, fade, mode, N)
-    return layout, _whole(RAMP, layout, "linear")[0]
+    return layout, bake(RAMP, layout, _fixed(RAMP, layout, "linear"))[0]
 
 
 def test_pre_roll_fades_the_end_into_the_audio_before_s() -> None:
@@ -174,7 +186,7 @@ def test_any_range_of_the_bake_equals_that_part_of_the_whole() -> None:
     x = rng.standard_normal((2, N)).astype(np.float32)
     for mode in ("pre", "post", "head"):
         lay = loop_layout(S, E, F, mode, N)  # type: ignore[arg-type]
-        faded = crossfade(x, lay, "cosine", SR)
+        faded = crossfade(x, lay, SR)
         whole = bake(x, lay, faded)
         for lo, hi in [(0, 10), (lay.length - F - 5, lay.length), (F - 3, F + 3), (50, 60)]:
             assert np.array_equal(bake_range(x, lay, faded, lo, hi), whole[:, lo:hi])
@@ -185,7 +197,7 @@ def test_a_view_from_the_edges_equals_one_from_the_whole_loop() -> None:
     x = rng.standard_normal((2, 5 * SR)).astype(np.float32)
     spec = LoopSpec(fade_ms=200)
     lay = layout_for(x, SR, SR // 2, 4 * SR, spec, False)
-    faded = crossfade(x, lay, spec.curve, SR)
+    faded = crossfade(x, lay, SR)
     edges = bake_edges(x, lay, faded, SR)
     assert edges.head.shape[1] < lay.length // 2  # only the edges were baked
     whole = BakedEdges.of(bake(x, lay, faded))
@@ -222,12 +234,10 @@ def _noise() -> F32:
     return (0.1 * np.random.default_rng(5).standard_normal((2, 5 * RATE))).astype(np.float32)
 
 
-def _seam(
-    x: F32, mode: Placement, fade_ms: float, curve: LoopCurve = "adaptive"
-) -> tuple[LoopLayout, F32, float]:
-    spec = LoopSpec(fade_ms=fade_ms, placement=mode, curve=curve)
+def _seam(x: F32, mode: Placement, fade_ms: float) -> tuple[LoopLayout, F32, float]:
+    spec = LoopSpec(fade_ms=fade_ms, placement=mode)
     lay = layout_for(x, RATE, START, END, spec, False, True)
-    faded = crossfade(x, lay, curve, RATE)
+    faded = crossfade(x, lay, RATE)
     return lay, bake(x, lay, faded), level_deviation(x, lay, faded, RATE)
 
 
@@ -254,7 +264,7 @@ def test_the_crossfade_meets_the_audio_around_it_without_a_step(
 ) -> None:
     for x in (_engine(), _noise()):
         lay, o, _ = _seam(x, mode, fade_ms)
-        faded = crossfade(x, lay, "adaptive", RATE)
+        faded = crossfade(x, lay, RATE)
         out_at = lay.end if mode == "post" else lay.end - lay.fade
         in_at = lay.start - lay.fade if mode == "pre" else lay.start
         last = lay.fade - 1
@@ -311,39 +321,27 @@ def test_a_crossfade_with_silence_or_a_whole_short_loop_still_bakes() -> None:
 def test_a_long_crossfade_does_not_depend_on_the_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     x = _noise()
     lay = loop_layout(START, END, 40_000, "pre", x.shape[1])
-    whole = crossfade(x, lay, "adaptive", RATE)
+    whole = crossfade(x, lay, RATE)
     monkeypatch.setattr("featherfoley.fx.loop.BLEND_BLOCK", 7)
-    assert np.allclose(crossfade(x, lay, "adaptive", RATE), whole, atol=1e-6)
-
-
-@pytest.mark.parametrize("curve", ["equal-power", "cosine", "linear"])
-@pytest.mark.parametrize("mode", MODES)
-def test_the_fixed_curves_move_nothing_and_are_one_gain_each(curve: Any, mode: Placement) -> None:
-    x = _engine()
-    lay, o, _ = _seam(x, mode, 350, curve)
-    assert (lay.start, lay.end) == (START, END)
-    f = lay.fade
-    t = (np.arange(f, dtype=np.float64) + 0.5) / f
-    out_at = lay.end if mode == "post" else lay.end - f
-    in_at = lay.start - f if mode == "pre" else lay.start
-    due = x[:, out_at : out_at + f].astype(np.float64) * fade_out_gain(curve, t) + x[
-        :, in_at : in_at + f
-    ].astype(np.float64) * fade_in_gain(curve, t)
-    got = o[:, :f] if mode == "post" else o[:, -f:]
-    assert np.array_equal(got, due.astype(np.float32))
+    assert np.allclose(crossfade(x, lay, RATE), whole, atol=1e-6)
 
 
 def test_a_dip_in_the_crossfade_lowers_the_seam_score() -> None:
     x = _engine()
-    scores = {}
-    for curve in ("adaptive", "equal-power"):
-        spec = LoopSpec(fade_ms=350, placement="pre", curve=curve)  # type: ignore[arg-type]
-        lay = layout_for(x, RATE, START, END, spec, False, True)
-        raw = loop_answer(x, RATE, lay, spec, False, "f32")
-        scores[curve] = json.loads(raw[4 : 4 + int.from_bytes(raw[:4], "little")])["metrics"]
-    assert scores["adaptive"]["level_continuity"] == 1 and scores["adaptive"]["seam_score"] > 0.9
-    assert scores["equal-power"]["level_dev_db"] < -3
-    assert scores["equal-power"]["seam_score"] < scores["adaptive"]["seam_score"] - 0.3
+    spec = LoopSpec(fade_ms=350, placement="pre")
+    # The points as set: the sides are out of phase, so an equal-power crossfade cancels there.
+    unaligned = layout_for(x, RATE, START, END, spec, False)
+    aligned = layout_for(x, RATE, START, END, spec, False, True)
+    dipped = _seam_scores(x, unaligned, _fixed(x, unaligned, "equal-power"))
+    held = _seam_scores(x, aligned, crossfade(x, aligned, RATE))
+    assert held.level_continuity == 1 and held.seam_score > 0.9
+    assert dipped.level_dev_db < -3
+    assert dipped.seam_score < held.seam_score - 0.3
+
+
+def _seam_scores(x: F32, lay: LoopLayout, faded: F32) -> SeamMetrics:
+    dev = level_deviation(x, lay, faded, RATE)
+    return seam_metrics(BakedEdges.of(bake(x, lay, faded)), RATE, dev)
 
 
 def test_without_a_crossfade_the_level_holds_by_definition() -> None:
@@ -456,15 +454,12 @@ def test_loop_write_writes_a_loop_with_loop_points(run: Any, tmp_path: Path) -> 
     assert (start, end) == (0, len(audio) - 1)
 
 
-def test_loop_write_says_how_the_level_holds_and_hides_the_curve(run: Any, tmp_path: Path) -> None:
+def test_loop_write_says_how_the_level_holds(run: Any, tmp_path: Path) -> None:
     wav, dest = str(_wav(tmp_path)), str(tmp_path / "o")
     res = run("loop", "write", wav, "--to", dest, "--no-json")
     assert res.exit_code == 0 and re.search(r"level [+-]\d\.\d dB", res.output), res.output
     res = run("loop", "write", wav, "--to", dest, "--fade", "0", "--no-json")
     assert res.exit_code == 0 and "level" not in res.output
-    assert "--curve" not in run("loop", "write", "--help").output
-    res = run("loop", "write", wav, "--to", dest, "--curve", "linear")
-    assert res.exit_code == 0, res.output
 
 
 def test_loop_write_by_default_loops_the_whole_sound(run: Any, tmp_path: Path) -> None:

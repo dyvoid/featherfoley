@@ -19,8 +19,7 @@ room falls back the same way.
 
 The crossfade adapts to the sound (ADR 0041). The two sides are first brought into phase by moving
 the point that sets the side fading in (`align`), then blended with gains set per frequency band
-from how alike the sides are there (`_adaptive`), so the level holds through the seam. The fixed
-gain curves stay as a testing override and skip both.
+from how alike the sides are there (`_adaptive`), so the level holds through the seam.
 """
 
 from __future__ import annotations
@@ -37,13 +36,11 @@ from scipy import fft, ndimage
 from .dsp import (
     Audio,
     encode_audio,
-    fade_in_gain,
-    fade_out_gain,
     js_round,
     ms_to_samples,
     snap_to_zero_crossing,
 )
-from .loop_spec import LoopCurve, LoopSpec, Placement
+from .loop_spec import LoopSpec, Placement
 
 Resolved = Literal["pre", "post", "head"]
 
@@ -204,7 +201,7 @@ def layout_for(
     align: bool = False,
 ) -> LoopLayout:
     """The layout of a loop the user asked for: points snapped when asked, clamped, then with
-    `align` moved to bring the crossfade's sides into phase (a fixed curve never does)."""
+    `align` moved to bring the crossfade's sides into phase."""
     length = int(audio.shape[1])
     if length < 2:
         raise ValueError("The sound is too short to loop.")
@@ -213,7 +210,7 @@ def layout_for(
     s, e = clamp_region(start, end, length)
     fade = ms_to_samples(spec.fade_ms, sample_rate)
     layout = loop_layout(s, e, fade, spec.placement, length)
-    if not align or spec.curve != "adaptive" or layout.fade == 0:
+    if not align or layout.fade == 0:
         return layout
 
     def moved(lag: int) -> LoopLayout | None:
@@ -277,19 +274,11 @@ def alignment(audio: Audio, layout: LoopLayout, back: int, ahead: int) -> int:
     return int(lags[np.argmin(np.abs(lags))])
 
 
-def crossfade(audio: Audio, layout: LoopLayout, curve: LoopCurve, sample_rate: int) -> Audio:
+def crossfade(audio: Audio, layout: LoopLayout, sample_rate: int) -> Audio:
     """The baked crossfade, `layout.fade` frames; the bake functions below place it."""
-    f = layout.fade
-    if f == 0:
+    if layout.fade == 0:
         return np.zeros((audio.shape[0], 0), dtype=np.float32)
-    if curve == "adaptive":
-        return _adaptive(audio, layout, sample_rate)
-    out_at, in_at = crossfade_sides(layout)
-    t = _mid_frames(f)
-    mixed = audio[:, out_at : out_at + f].astype(np.float64) * fade_out_gain(curve, t) + audio[
-        :, in_at : in_at + f
-    ].astype(np.float64) * fade_in_gain(curve, t)
-    return mixed.astype(np.float32)
+    return _adaptive(audio, layout, sample_rate)
 
 
 def _mid_frames(fade: int) -> npt.NDArray[np.float64]:
@@ -548,7 +537,7 @@ def loop_answer(
     and with `with_audio` the baked loop in `fmt`."""
     frames = int(audio.shape[1])
     # A view needs only the loop's edges; the whole loop is baked when it is sent.
-    faded = crossfade(audio, layout, spec.curve, sample_rate)
+    faded = crossfade(audio, layout, sample_rate)
     baked = bake(audio, layout, faded) if with_audio else None
     edges = (
         BakedEdges.of(baked) if baked is not None else bake_edges(audio, layout, faded, sample_rate)
