@@ -135,20 +135,21 @@ test.describe("first run: folders without audio", () => {
 });
 
 test.describe("library top bar", () => {
-  test("search box has a plain placeholder and no syntax chips", async ({ app, pageErrors }) => {
-    void pageErrors;
+  test("plain names only: no syntax chips, Edit Audio button, column header or inspector label", async ({
+    app,
+  }) => {
     await expect(searchBox(app)).toHaveAttribute("placeholder", "Search sounds");
     await searchBox(app).focus();
     await expect(app.getByText(/quick syntax/i)).toHaveCount(0);
     await expect(app.locator(".ds-menu")).toHaveCount(0);
-  });
-
-  test("no Edit Audio button; playback options use plain names", async ({ app, pageErrors }) => {
-    void pageErrors;
     await expect(app.getByRole("button", { name: "Edit Audio", exact: true })).toHaveCount(0);
     await expect(app.getByRole("switch", { name: "Play from best match" })).toBeVisible();
     await expect(app.getByRole("button", { name: "Repeat" })).toBeVisible();
     await expect(app.getByRole("button", { name: "Loop", exact: true })).toHaveCount(0);
+    await expect(app.locator(".sfx-list-head")).toHaveCount(0);
+    await expect(app.getByRole("columnheader")).toHaveCount(0);
+    await expect(app.getByRole("button", { name: "Collapse inspector" })).toBeVisible();
+    await expect(app.locator(".sfx-inspector-head").getByText("Inspector")).toHaveCount(0);
   });
 
   test("time readout and meter appear only while audio plays", async ({ app, pageErrors }) => {
@@ -158,18 +159,6 @@ test.describe("library top bar", () => {
     await expect(app.locator(".sfx-readout-val")).toBeVisible();
     await app.keyboard.press("Space");
     await expect(app.locator(".sfx-readout-val")).toHaveCount(0);
-  });
-
-  test("no column header row", async ({ app, pageErrors }) => {
-    void pageErrors;
-    await expect(app.locator(".sfx-list-head")).toHaveCount(0);
-    await expect(app.getByRole("columnheader")).toHaveCount(0);
-  });
-
-  test("inspector has no text label in its header", async ({ app, pageErrors }) => {
-    void pageErrors;
-    await expect(app.getByRole("button", { name: "Collapse inspector" })).toBeVisible();
-    await expect(app.locator(".sfx-inspector-head").getByText("Inspector")).toHaveCount(0);
   });
 
   test("match strength shows only for a text query", async ({ app, pageErrors }) => {

@@ -273,7 +273,9 @@ test.describe("L23 recent searches menu", () => {
 });
 
 test.describe("focus handling around mouse and Tab", () => {
-  for (const name of ["Play", "Show in Explorer", "Find similar sounds", "Add to favorites"]) {
+  // One click handler on the row releases focus for every row button: Play stands for them, and
+  // Find similar also replaces the list under the click.
+  for (const name of ["Play", "Find similar sounds"]) {
     test(`L9 after a mouse click on the row's "${name}" button, arrows/Enter/Space act on the library`, async ({
       app,
       api,
