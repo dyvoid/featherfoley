@@ -12,7 +12,7 @@
                                                      output's (a mono mix's loss) in X-Fx-Output
 - POST /api/fx/loop-candidates  {source_id, chain, mode, ...}  loop suggestions for a chain's
                                                      output (ADR 0030)
-- POST /api/fx/loop?format=f32|i16 {source_id, chain, start, end, snap, spec, audio}
+- POST /api/fx/loop?format=f32|i16 {source_id, chain, start, end, snap, align, spec, audio}
                                                      the Loop page's loop of the chain's output:
                                                      layout, seam view and metrics, the baked
                                                      crossfade, and with `audio` the baked loop
@@ -193,6 +193,8 @@ class LoopBody(BaseModel):
     end: int = Field(ge=0)
     #: Move both points onto the nearest rising zero crossing first.
     snap: bool = False
+    #: Then move the point that brings the crossfade's two sides into phase, if one does.
+    align: bool = False
     spec: LoopSpec = LoopSpec()
     #: Send the baked loop too (the Studio asks once the points settle).
     audio: bool = False
@@ -553,7 +555,9 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             # Usually a cache hit: the Studio rendered this chain to show it.
             result = render(fx_store, src, body.chain)
             sr = result.sample_rate
-            layout = layout_for(result.audio, sr, body.start, body.end, body.spec, body.snap)
+            layout = layout_for(
+                result.audio, sr, body.start, body.end, body.spec, body.snap, body.align
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except RenderError as exc:

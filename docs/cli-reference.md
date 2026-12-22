@@ -622,7 +622,6 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--start` FLOAT | Loop start (s). Default: `0`. |
 | `--end` FLOAT | Loop end (s). Default: the end of the sound. |
 | `--fade` FLOAT | Crossfade length (ms) across the loop's seam; at most the loop. Default 350. |
-| `--curve` STR | Crossfade shape: equal-power keeps the level up through the blend, cosine is an S-curve, linear a straight ramp. Default equal-power. |
 | `--placement` STR | pre: the end blends into the audio just before the start; post: the start blends in from the audio just after the end; head: only the loop itself (it comes out one crossfade shorter); auto: pre, else post, else head, whichever has room. Default auto. |
 | `--snap` / `--no-snap` | Move the points given onto the nearest rising zero crossing. |
 | `--chain` PATH | A chain JSON file run over the sound first. |
@@ -1047,12 +1046,14 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 
 - `destination` (string)
 - `file` (RenderedFile)
-- `start_s` (number): Where the loop starts, after snapping.
-- `end_s` (number): Where the loop ends, after snapping.
+- `start_s` (number): Where the loop starts, once snapped and aligned.
+- `end_s` (number): Where the loop ends, once snapped and aligned.
 - `duration_s` (number): The loop's length (head placement: one fade shorter).
 - `placement` ("pre" \| "post" \| "head"): The crossfade placement used (auto, or one without room, falls back).
 - `fade_ms` (number): The crossfade used (head placement: at most half).
-- `seam_score` (number): How smooth the wrap is, 0 to 1.
+- `seam_score` (number): How smooth the wrap is and how well the crossfade holds the level, 0 to 1.
+- `level_continuity` (number): How well the level holds through the crossfade, 0 to 1 (1 without one).
+- `level_dev_db` (number): The crossfade's largest departure (dB) from the level of its two sides: negative is a dip.
 - `in_library` (boolean): The destination is inside a library root, so `index_files` can index it.
 - `indexed` (IndexFilesResult or null): Set when the CLI indexed the outputs right away.
 

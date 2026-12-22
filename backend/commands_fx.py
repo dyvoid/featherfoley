@@ -1274,7 +1274,8 @@ class LoopWriteParams(LoopSoundParams, OutputParams):
     snap: bool = Field(
         default=True,
         description="Move the points given (start_s above 0, end_s) onto the nearest rising "
-        "zero crossing first; the sound's own start and end stay where they are.",
+        "zero crossing first; the sound's own start and end stay where they are. With a "
+        "crossfade, one point may then move up to 25 ms to bring its two sides into phase.",
     )
     spec: LoopSpec = Field(default_factory=LoopSpec, description="How the seam is blended.")
 
@@ -1282,14 +1283,23 @@ class LoopWriteParams(LoopSoundParams, OutputParams):
 class LoopWriteResult(BaseModel):
     destination: str
     file: RenderedFile
-    start_s: float = Field(description="Where the loop starts, after snapping.")
-    end_s: float = Field(description="Where the loop ends, after snapping.")
+    start_s: float = Field(description="Where the loop starts, once snapped and aligned.")
+    end_s: float = Field(description="Where the loop ends, once snapped and aligned.")
     duration_s: float = Field(description="The loop's length (head placement: one fade shorter).")
     placement: Literal["pre", "post", "head"] = Field(
         description="The crossfade placement used (auto, or one without room, falls back)."
     )
     fade_ms: float = Field(description="The crossfade used (head placement: at most half).")
-    seam_score: float = Field(description="How smooth the wrap is, 0 to 1.")
+    seam_score: float = Field(
+        description="How smooth the wrap is and how well the crossfade holds the level, 0 to 1."
+    )
+    level_continuity: float = Field(
+        description="How well the level holds through the crossfade, 0 to 1 (1 without one)."
+    )
+    level_dev_db: float = Field(
+        description="The crossfade's largest departure (dB) from the level of its two sides: "
+        "negative is a dip."
+    )
     in_library: bool = Field(
         description="The destination is inside a library root, so `index_files` can index it."
     )
@@ -1306,7 +1316,14 @@ def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
     from .commands import _unique_name
     from .export_metadata import SourceLink
     from .fx.dsp import js_round
-    from .fx.loop import BakedEdges, bake, layout_for, seam_metrics
+    from .fx.loop import (
+        BakedEdges,
+        bake,
+        crossfade,
+        layout_for,
+        level_deviation,
+        seam_metrics,
+    )
     from .scan import to_os_path
 
     spec = _encode_spec(p, "wav")
@@ -1324,12 +1341,14 @@ def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
             "invalid_argument", "The loop must end after it starts, inside the sound."
         )
     try:
-        layout = layout_for(audio, sr, start, end, p.spec, p.snap)
+        layout = layout_for(audio, sr, start, end, p.spec, p.snap, align=True)
     except ValueError as exc:
         raise CommandError("invalid_argument", str(exc)) from exc
-    baked = bake(audio, layout, p.spec.curve)
+    faded = crossfade(audio, layout, p.spec.curve, sr)
+    level_dev = level_deviation(audio, layout, faded, sr)
+    baked = bake(audio, layout, faded)
     del audio
-    metrics = seam_metrics(BakedEdges.of(baked), sr)
+    metrics = seam_metrics(BakedEdges.of(baked), sr, level_dev)
 
     os.makedirs(os_dest, exist_ok=True)
     taken = {n.lower() for n in os.listdir(os_dest)}
@@ -1354,6 +1373,8 @@ def loop_write(ctx: CommandContext, p: LoopWriteParams) -> LoopWriteResult:
         placement=layout.mode,
         fade_ms=round(layout.fade / sr * 1000, 1),
         seam_score=round(metrics.seam_score, 3),
+        level_continuity=round(metrics.level_continuity, 3),
+        level_dev_db=round(metrics.level_dev_db, 1) + 0.0,
         in_library=_library_root(ctx, os.path.join(dest, "x")) is not None,
     )
 

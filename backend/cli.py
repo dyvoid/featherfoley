@@ -2319,6 +2319,7 @@ def cmd_loop_write(
             "--curve",
             help=f"{_LOOP['curve'].description} Default {_LOOP['curve'].default}.",
             show_default=False,
+            hidden=True,
         ),
     ] = None,
     placement: Annotated[
@@ -2351,9 +2352,10 @@ def cmd_loop_write(
     gets loop points a sampler reads; an existing file is kept (a new name gets " (2)")."""
 
     def render(res: LoopWriteResult) -> None:
+        level = f", level {res.level_dev_db:+.1f} dB" if res.fade_ms > 0 else ""
         console.print(
             f"[bold green]Wrote[/bold green] {escape(res.file.target or '')}  "
-            f"{res.duration_s:.2f} s, seam {round(res.seam_score * 100)}%"
+            f"{res.duration_s:.2f} s, seam {round(res.seam_score * 100)}%{level}"
         )
 
     given = {"fade_ms": fade, "curve": curve, "placement": placement}

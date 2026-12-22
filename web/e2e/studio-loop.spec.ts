@@ -196,3 +196,102 @@ test.describe("Studio, loop baked on the backend", () => {
     await expect(s).toHaveText(snapped ?? "");
   });
 });
+
+test.describe("Studio, the adaptive crossfade (ADR 0041)", () => {
+  // Low enough that bringing the sides into phase moves a marker by several ms.
+  test.use({ apiOptions: { audioFreqHz: 70 } });
+
+  const startPill = (app: Page) => studioFront(app).locator("span.sfx-hud-pill.start");
+  const level = (app: Page) => app.getByTitle("Largest level change through the crossfade");
+  const slider = (app: Page) => app.getByRole("slider", { name: "Crossfade (ms)", exact: true });
+  const startOf = async (app: Page) =>
+    Number(/S (\d+\.\d+)s/.exec((await startPill(app).textContent()) ?? "")?.[1]);
+  const xAt = async (app: Page, s: number) => {
+    const box = await studioFront(app).locator(".sfx-editor-wave-canvas").boundingBox();
+    if (!box) throw new Error("no waveform");
+    return { x: box.x + ((s / 10 + 0.02) / 1.04) * box.width, y: box.y + box.height / 2 };
+  };
+
+  test("the page has no curve choice, and Level shows only with a crossfade", async ({ app, api }) => {
+    await openStudio(app);
+    await openPage(app, "loop");
+    await expect(level(app)).toHaveText(/^Level [+-]?\d+\.\d dB$/);
+    await expect(app.getByText("Fade curve")).toHaveCount(0);
+    await slider(app).focus();
+    await app.keyboard.press("Home");
+    await expect(app.getByLabel("Crossfade (ms) value")).toHaveValue("0");
+    await expect(level(app)).toHaveCount(0);
+    await expect(app.getByTitle("Loop seam continuity score")).toContainText("%");
+    expect(api.fx.loopCalls.every((c) => !("curve" in c.spec))).toBe(true);
+  });
+
+  test("mouse: dragging the crossfade moves the marker once, then it stays", async ({ app, api }) => {
+    await openStudio(app);
+    await openPage(app, "loop");
+    await expect(level(app)).toBeVisible();
+    await app.locator("label", { hasText: /snap/i }).first().click(); // Snap off: only aligning moves it
+    const from = await xAt(app, await startOf(app));
+    const to = await xAt(app, 3);
+    await app.mouse.move(from.x, from.y);
+    await app.mouse.down();
+    await app.mouse.move(to.x, to.y, { steps: 5 });
+    await app.mouse.up();
+    await expect.poll(() => api.fx.loopCalls.at(-1)?.audio && !!api.fx.loopCalls.at(-1)?.answer).toBe(true);
+    const set = api.fx.loopCalls.filter((c) => c.align).at(-1)?.start ?? -1;
+
+    const box = await slider(app).boundingBox();
+    if (!box) throw new Error("no slider");
+    const y = box.y + box.height / 2;
+    await app.mouse.move(box.x + box.width * 0.08, y);
+    await app.mouse.down();
+    const seen = new Set<number>();
+    for (let i = 1; i <= 12; i++) {
+      await app.mouse.move(box.x + box.width * (0.08 + i * 0.03), y);
+      await app.waitForTimeout(60);
+      seen.add(await startOf(app));
+    }
+    await app.mouse.up();
+    await app.waitForTimeout(500);
+    seen.add(await startOf(app));
+    // Every request asked from where the marker was set, and every answer put it within reach.
+    const calls = api.fx.loopCalls.filter((c) => c.align && c.answer);
+    expect(calls.at(-1)?.start).toBe(set);
+    expect(calls.at(-1)?.snap).toBe(false);
+    for (const s of seen) expect(Math.abs(s * 44100 - set)).toBeLessThanOrEqual(0.0255 * 44100);
+    expect(Math.max(...seen) - Math.min(...seen)).toBeLessThan(0.002);
+    const count = api.fx.loopCalls.length;
+    await app.waitForTimeout(400);
+    expect(api.fx.loopCalls.length).toBe(count); // settled: nothing asked since
+    await expect(level(app)).toHaveText(/^Level [+-]?0\.\d dB$/);
+  });
+
+  test("keys: a nudged marker stays exactly where it is put; a new crossfade aligns it", async ({ app, api }) => {
+    await openStudio(app);
+    await openPage(app, "loop");
+    await expect(level(app)).toBeVisible();
+    const before = await startOf(app);
+    for (let i = 0; i < 3; i++) await app.keyboard.press("Shift+ArrowRight");
+    await expect.poll(() => startOf(app)).toBeCloseTo(before + 0.03, 3);
+    await app.waitForTimeout(500);
+    expect(await startOf(app)).toBeCloseTo(before + 0.03, 3);
+    expect(api.fx.loopCalls.at(-1)?.align).toBe(false);
+
+    await slider(app).focus();
+    for (let i = 0; i < 4; i++) await app.keyboard.press("ArrowRight");
+    await expect.poll(() => api.fx.loopCalls.some((c) => c.align && c.spec.fade_ms === 370)).toBe(true);
+    await app.waitForTimeout(500);
+    const placed = await startOf(app);
+    expect(Math.abs(placed - (before + 0.03))).toBeLessThanOrEqual(0.0255);
+    await app.waitForTimeout(400);
+    expect(await startOf(app)).toBe(placed);
+  });
+
+  test("opening the page is not an edit, though aligning moves the start", async ({ app, api }) => {
+    await openStudio(app);
+    await openPage(app, "loop");
+    await expect.poll(() => api.fx.loopCalls.some((c) => c.align && (c.answer?.start ?? 0) > 0)).toBe(true);
+    await expect(level(app)).toBeVisible();
+
+    await expect(app.getByLabel("has edits")).toHaveCount(0);
+  });
+});

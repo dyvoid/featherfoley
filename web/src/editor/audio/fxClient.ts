@@ -7,7 +7,6 @@
  * served to another machine, which halves the transfer.
  */
 import type { DynamicsTrace } from "../chain/dynamics";
-import type { FadeCurve } from "./fades";
 import type { StoredAs } from "./outputFormat";
 
 export interface FxModuleSpec {
@@ -165,7 +164,6 @@ export type ResolvedMode = "pre" | "post" | "head";
 /** The Loop page's crossfade settings; the defaults come from the registry. */
 export interface LoopSpec {
   fade_ms: number;
-  curve: FadeCurve;
   placement: BakeMode;
 }
 
@@ -175,6 +173,8 @@ export interface LoopRequest {
   end: number;
   /** Move both onto the nearest rising zero crossing first. */
   snap: boolean;
+  /** Then move the point that brings the crossfade's two sides into phase, if one does. */
+  align: boolean;
   spec: LoopSpec;
   /** Also send the baked loop (once the points settle). */
   audio: boolean;
@@ -185,6 +185,10 @@ export interface SeamMetrics {
   stepDelta: number;
   slopeContinuity: number;
   energyMatch: number;
+  /** How well the level holds through the crossfade, in [0, 1]. */
+  levelContinuity: number;
+  /** The crossfade's largest departure (dB) from its two sides' level; negative is a dip. */
+  levelDevDb: number;
   /** All in one, in [0, 1]. */
   seamScore: number;
 }
@@ -194,7 +198,7 @@ export interface LoopResult {
   /** Length of the looped audio, to check it is still the one on screen. */
   frames: number;
   sampleRate: number;
-  /** The loop points used: snapped when asked, clamped. */
+  /** The loop points used: snapped and aligned when asked, clamped. */
   start: number;
   end: number;
   mode: ResolvedMode;
@@ -229,7 +233,14 @@ interface LoopJson {
   length: number;
   fade_at_head: boolean;
   fits: { pre: boolean; post: boolean };
-  metrics: { step_delta: number; slope_continuity: number; energy_match: number; seam_score: number };
+  metrics: {
+    step_delta: number;
+    slope_continuity: number;
+    energy_match: number;
+    level_continuity: number;
+    level_dev_db: number;
+    seam_score: number;
+  };
   seam: { frames: number };
   overview: { at: number; frames: number; block: number; blocks: number; channels: number };
   audio: { format: FxFormat; scale: number; channels: number } | null;
@@ -272,6 +283,8 @@ export function decodeLoop(buf: ArrayBuffer): LoopResult {
       stepDelta: j.metrics.step_delta,
       slopeContinuity: j.metrics.slope_continuity,
       energyMatch: j.metrics.energy_match,
+      levelContinuity: j.metrics.level_continuity,
+      levelDevDb: j.metrics.level_dev_db,
       seamScore: j.metrics.seam_score,
     },
     seam: { tail, head },
@@ -716,6 +729,7 @@ export class FxSession {
           start: req.start,
           end: req.end,
           snap: req.snap,
+          align: req.align,
           spec: req.spec,
           audio: req.audio,
         }),

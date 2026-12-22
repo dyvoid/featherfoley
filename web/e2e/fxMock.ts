@@ -483,12 +483,14 @@ export class FxMock {
   splitMaxInFlight = 0;
   /** Every /api/fx/split/output request body. */
   readonly splitOutputCalls: unknown[] = [];
-  /** Every /api/fx/loop request: its points, snap and whether it asked for audio, and the
-   * points the backend answered with (snapped when asked). */
+  /** Every /api/fx/loop request: its points, snap, align, crossfade settings and whether it asked
+   * for audio, and the points the backend answered with (snapped and aligned when asked). */
   readonly loopCalls: {
     start: number;
     end: number;
     snap: boolean;
+    align: boolean;
+    spec: Record<string, unknown>;
     audio: boolean;
     answer?: { start: number; end: number };
   }[] = [];
@@ -670,6 +672,8 @@ export class FxMock {
         start: number;
         end: number;
         snap?: boolean;
+        align?: boolean;
+        spec?: Record<string, unknown>;
         audio?: boolean;
       };
       const src = this.sources.get(body.source_id);
@@ -682,6 +686,8 @@ export class FxMock {
         start: body.start,
         end: body.end,
         snap: !!body.snap,
+        align: !!body.align,
+        spec: body.spec ?? {},
         audio: !!body.audio,
       };
       this.loopCalls.push(call);

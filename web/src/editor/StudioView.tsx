@@ -152,13 +152,24 @@ interface LoopQuery {
   start: number;
   end: number;
   snap: boolean;
+  align: boolean;
   spec: LoopSpec;
   audio: boolean;
 }
 
+/** The loop points as the user set them, and whether the backend may still move them: onto zero
+ * crossings, and to bring the crossfade's sides into phase. */
+type LoopPoints = Pick<LoopQuery, "start" | "end" | "snap" | "align">;
+
+/** The backend moved the points of such a request: they follow its answer. */
+const movesPoints = (q: Pick<LoopQuery, "snap" | "align">): boolean => q.snap || q.align;
+
+/** The whole sound, `length` frames, as a loop. */
+const wholeLoop = (length: number): LoopPoints => ({ start: 0, end: length, snap: false, align: true });
+
 /** Requests that ask for the same loop share a key (the chain is the one on screen). */
 const loopKey = (q: Omit<LoopQuery, "chain" | "audio">): string =>
-  JSON.stringify([q.len, q.start, q.end, q.snap, q.spec.fade_ms, q.spec.curve, q.spec.placement]);
+  JSON.stringify([q.len, q.start, q.end, q.snap, q.align, q.spec.fade_ms, q.spec.placement]);
 
 /** Answers kept for keys seen lately (their seam views and crossfades are small). */
 const LOOP_ANSWERS_KEPT = 16;
@@ -215,11 +226,15 @@ const LOOP_SETTLE_MS = 120;
 /** How long the Save button says "Saved to Library" after a save lands. */
 const SAVED_CONFIRM_MS = 2000;
 
-const CURVE_NAMES: Record<FadeCurve, string> = {
-  "equal-power": "equal-power",
-  cosine: "cosine",
-  linear: "linear",
-};
+/** The status colour of a seam measure in [0, 1]. */
+const seamStatusColor = (score: number): string =>
+  score >= 0.7 ? "var(--success-500)" : score >= 0.4 ? "var(--warning-500)" : "var(--danger-400)";
+
+/** A level change with its sign and one decimal; no sign on zero. */
+function signedDb(db: number): string {
+  const tenths = Math.round(db * 10) / 10;
+  return `${tenths > 0 ? "+" : ""}${tenths === 0 ? "0.0" : tenths.toFixed(1)} dB`;
+}
 
 interface StudioViewProps {
   /** What this session edits; fixed for the session (a new source is a new session). */
@@ -348,22 +363,33 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Loop page state. The whole sound loops by default; nothing needs changing for that.
   const [loopStart, setLoopStart] = useState<number>(0);
   const [loopEnd, setLoopEnd] = useState<number>(0);
-  /** Snap both loop points to zero crossings when the backend bakes them next (they were just
-   * moved with Snap on); the answer's snapped points replace them. */
-  const [loopSnap, setLoopSnap] = useState<boolean>(false);
+  /** The points as last set by hand (loopStart and loopEnd are where the backend put them). A new
+   * crossfade starts from these, so however often it changes, the points stay near where they
+   * were set. */
+  const [loopSet, setLoopSet] = useState<LoopPoints>(() => wholeLoop(0));
+  /** The backend has yet to place `loopSet`; its answer's points replace the ones shown. */
+  const [loopUnplaced, setLoopUnplaced] = useState<boolean>(false);
+  const placeLoop = useCallback((points: LoopPoints, shown: { start: number; end: number } = points) => {
+    setLoopSet(points);
+    setLoopStart(shown.start);
+    setLoopEnd(shown.end);
+    setLoopUnplaced(true);
+  }, []);
   /** The crossfade settings, and their defaults from the backend; null until the registry has
    * loaded. */
   const [loopDefaults, setLoopDefaults] = useState<LoopSpec | null>(null);
   const [loopSpec, setLoopSpec] = useState<LoopSpec | null>(null);
   const fadeMs = loopSpec?.fade_ms ?? 0;
-  const setFadeMs = useCallback((ms: number) => setLoopSpec((s) => s && { ...s, fade_ms: ms }), []);
-  const setFadeCurve = useCallback(
-    (curve: FadeCurve) => setLoopSpec((s) => s && { ...s, curve }),
-    []
-  );
+  /** Another crossfade has other sides to bring into phase. The markers stay until it answers. */
+  const changeCrossfade = useCallback((change: Partial<LoopSpec>) => {
+    setLoopSpec((s) => s && { ...s, ...change });
+    setLoopSet((p) => ({ ...p, align: true }));
+    setLoopUnplaced(true);
+  }, []);
+  const setFadeMs = useCallback((ms: number) => changeCrossfade({ fade_ms: ms }), [changeCrossfade]);
   const setBakeMode = useCallback(
-    (placement: BakeMode) => setLoopSpec((s) => s && { ...s, placement }),
-    []
+    (placement: BakeMode) => changeCrossfade({ placement }),
+    [changeCrossfade]
   );
   const [snapZero, setSnapZero] = useState<boolean>(true);
   const [activeMarker, setActiveMarker] = useState<"start" | "end">("start");
@@ -800,9 +826,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const len = chs[0]?.length ?? 0;
       setSourceChannels(chs);
       setSampleRate(sr);
-      setLoopStart(0);
-      setLoopEnd(len);
-      setLoopSnap(false);
+      placeLoop(wholeLoop(len));
       cursorRef.current = 0;
       cursorVisibleRef.current = false;
       setTimePosText("0:00.00");
@@ -964,9 +988,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       ) {
         // The markers pointed into the old audio, even when the length stayed
         // the same (a shifted trim): loop the whole edited sound again.
-        setLoopStart(0);
-        setLoopEnd(newLen);
-        setLoopSnap(false);
+        placeLoop(wholeLoop(newLen));
         setCandidates([]);
         setNoLoopsReason(null);
         setCandIndex(-1);
@@ -1429,7 +1451,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // The loop (ADR 0029): the backend bakes it. Every change to the points or the crossfade asks
   // for its layout, seam view, metrics and crossfade (coalesced: one request in flight, only the
   // latest waits); once the points settle, the baked loop itself comes, to play and output.
-  /** Answers without audio, by request key, newest last: a change back, or the snapped points'
+  /** Answers without audio, by request key, newest last: a change back, or the placed points'
    * own request, needs no round trip. Cleared with the sound. */
   const loopAnswers = useRef(new Map<string, LoopResult>());
   /** The key of the loop on screen now; an answer for another one is only shown, never played. */
@@ -1447,16 +1469,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
     loopViewKeyRef.current = key;
     setLoopView({ q, res });
   };
-  /** An answer to a request that snapped the points: they move to where the backend put them,
+  /** An answer to a request that may move the points: they move to where the backend put them,
    * and the answer stands for those points too. Returns the key it stands for now. */
-  const adoptSnapped = (q: Omit<LoopQuery, "audio">, res: LoopResult): string => {
-    const snapped = loopKey({ ...q, start: res.start, end: res.end, snap: false });
-    rememberLoop(loopAnswers.current, snapped, res);
-    loopKeyRef.current = snapped;
+  const adoptPlaced = (q: Omit<LoopQuery, "audio">, res: LoopResult): string => {
+    const placed = loopKey({ ...q, start: res.start, end: res.end, snap: false, align: false });
+    rememberLoop(loopAnswers.current, placed, res);
+    loopKeyRef.current = placed;
     setLoopStart(res.start);
     setLoopEnd(res.end);
-    setLoopSnap(false);
-    return snapped;
+    setLoopUnplaced(false);
+    return placed;
   };
   const loopRequests = useMemo(
     () =>
@@ -1476,8 +1498,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           const current = key === loopKeyRef.current;
           const keys = [key];
           rememberLoop(loopAnswers.current, key, res);
-          if (current && q.snap) {
-            keys.push(adoptSnapped(q, res));
+          if (current && movesPoints(q)) {
+            keys.push(adoptPlaced(q, res));
           }
           // An answer for points left behind is shown while it is the newest there is, never
           // over the view of the points on screen.
@@ -1525,13 +1547,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
         ? {
             chain: processedChainRef.current ?? DRY_CHAIN,
             len: processedChannels[0]?.length ?? 0,
-            start: loopStart,
-            end: loopEnd,
-            snap: loopSnap,
+            ...(loopUnplaced ? loopSet : { start: loopStart, end: loopEnd, snap: false, align: false }),
             spec: loopSpec,
           }
         : null,
-    [onLoopPage, processedChannels, loopSpec, loopStart, loopEnd, loopSnap]
+    [onLoopPage, processedChannels, loopSpec, loopStart, loopEnd, loopSet, loopUnplaced]
   );
   useEffect(() => {
     if (!loopQuery) {
@@ -1543,8 +1563,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     loopKeyRef.current = key;
     const baked = loopBakedRef.current;
     if (baked?.keys.includes(key)) {
-      if (loopQuery.snap) {
-        setLoopBaked({ keys: [...baked.keys, adoptSnapped(loopQuery, baked.res)], res: baked.res });
+      if (movesPoints(loopQuery)) {
+        setLoopBaked({ keys: [...baked.keys, adoptPlaced(loopQuery, baked.res)], res: baked.res });
       }
       showLoop(key, { ...loopQuery, audio: true }, baked.res);
       // Play asked for while the points were elsewhere: this loop is baked and loaded already.
@@ -1559,8 +1579,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       return;
     }
     const known = loopAnswers.current.get(key);
-    if (known && loopQuery.snap) {
-      adoptSnapped(loopQuery, known);
+    if (known && movesPoints(loopQuery)) {
+      adoptPlaced(loopQuery, known);
       return;
     }
     // Nothing to play yet: the baked loop comes at once, with the rest of the answer.
@@ -1640,12 +1660,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
   }, [onLoopPage, bakedChannels, processedChannels]);
 
   /** Move the loop points (kept inside the sound, at least two frames apart). With `shouldSnap`
-   * the backend moves them onto zero crossings when it bakes them, and they follow. */
+   * and `align` the backend moves them (onto zero crossings, the crossfade's sides into phase)
+   * when it bakes them, and they follow; a marker nudged by key stays exactly where it is put. */
   const updateLoopPoints = useCallback(
     (
       nextStart: number,
       nextEnd: number,
-      shouldSnap = snapZero
+      shouldSnap = snapZero,
+      align = true
     ): [number, number] | null => {
       const len = (processedChannels ?? sourceChannels)?.[0]?.length ?? 0;
       if (len < 2) {
@@ -1653,12 +1675,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
       }
       const s = Math.max(0, Math.min(Math.round(nextStart), len - 2));
       const e = Math.max(s + 2, Math.min(Math.round(nextEnd), len));
-      setLoopStart(s);
-      setLoopEnd(e);
-      setLoopSnap(shouldSnap);
+      // The marker left alone keeps the place it was set to, not the one it was aligned to, or
+      // it would wander off as the other one is dragged.
+      const kept = align
+        ? { start: s === loopStart ? loopSet.start : s, end: e === loopEnd ? loopSet.end : e }
+        : { start: s, end: e };
+      placeLoop({ ...kept, snap: shouldSnap, align }, { start: s, end: e });
       return [s, e];
     },
-    [processedChannels, sourceChannels, snapZero]
+    [processedChannels, sourceChannels, snapZero, loopStart, loopEnd, loopSet, placeLoop]
   );
 
   // Playhead RAF loop (only for the session in front)
@@ -1957,7 +1982,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (tp?.playing) {
         const len = processedChannels[0]?.length ?? 0;
         const newKey = loopSpec
-          ? loopKey({ len, start: pts[0], end: pts[1], snap: snapZero, spec: loopSpec })
+          ? loopKey({ len, start: pts[0], end: pts[1], snap: snapZero, align: true, spec: loopSpec })
           : null;
         const same = newKey !== null && loopBaked?.keys.includes(newKey);
         if (loopAudition && same) {
@@ -2084,15 +2109,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
   ]);
 
   const resetLoop = useCallback(() => {
-    setLoopStart(0);
-    setLoopEnd(processedChannels?.[0]?.length ?? 0);
-    setLoopSnap(false);
+    placeLoop(wholeLoop(processedChannels?.[0]?.length ?? 0));
     setLoopSpec(loopDefaults);
     setCandidates([]);
     setNoLoopsReason(null);
     setCandIndex(-1);
     setStatusMsg("The whole sound loops again");
-  }, [processedChannels, loopDefaults]);
+  }, [processedChannels, loopDefaults, placeLoop]);
 
   /** The baked loop of the points and crossfade on screen, and the frame of the edited sound
    * it starts at: the one playing when it is current, else baked now. */
@@ -3104,12 +3127,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // ----- Status for the app: tab label and the guards around replacing work -----
   const procLen = processedChannels?.[0]?.length ?? 0;
   const loopTouched =
-    loopStart !== 0 ||
-    (procLen > 0 && loopEnd !== procLen) ||
+    loopSet.start !== 0 ||
+    (procLen > 0 && loopSet.end !== procLen) ||
     (loopSpec !== null &&
       loopDefaults !== null &&
       (loopSpec.fade_ms !== loopDefaults.fade_ms ||
-        loopSpec.curve !== loopDefaults.curve ||
         loopSpec.placement !== loopDefaults.placement));
   const chainActive =
     doc.modules.some((m) => m.enabled) || Math.abs(doc.outputGainDb) > 0.01 || doc.mono !== "off";
@@ -3394,8 +3416,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           } else {
             const next =
               activeMarker === "start"
-                ? updateLoopPoints(m.loopStart + delta, m.loopEnd, false)
-                : updateLoopPoints(m.loopStart, m.loopEnd + delta, false);
+                ? updateLoopPoints(m.loopStart + delta, m.loopEnd, false, false)
+                : updateLoopPoints(m.loopStart, m.loopEnd + delta, false, false);
             if (next) {
               [m.loopStart, m.loopEnd] = next;
             }
@@ -3521,7 +3543,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
       fadeAtHead: res?.fadeAtHead ?? false,
       startLabel: "S",
       endLabel: "E",
-      curve: loopView?.q.spec.curve,
       mode: res?.mode,
       crossfade,
     };
@@ -3532,6 +3553,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const placementRoom = loopView?.res.fits ?? { pre: false, post: false };
   const resolvedMode = loopView?.res.mode;
   const seamScore = loopView?.res.metrics.seamScore ?? null;
+  /** How the level holds through the crossfade; null without one. */
+  const seamLevel = loopView && loopView.res.fade > 0 ? loopView.res.metrics : null;
 
   const resolvedModeLabel =
     resolvedMode === "pre"
@@ -3565,7 +3588,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       ? [
           fromEdit,
           loopSpec && fadeMs > 0
-            ? `${Math.round(fadeMs)} ms ${CURVE_NAMES[loopSpec.curve]} crossfade baked in`
+            ? `${Math.round(fadeMs)} ms crossfade baked in`
             : "No crossfade",
         ]
       : page === "split"
@@ -4174,17 +4197,18 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   Seam{" "}
                   <strong
                     style={{
-                      color:
-                        seamScore === null
-                          ? undefined
-                          : seamScore >= 0.7
-                          ? "var(--success-500)"
-                          : seamScore >= 0.4
-                          ? "var(--warning-500)"
-                          : "var(--danger-400)",
+                      color: seamScore === null ? undefined : seamStatusColor(seamScore),
                     }}
                   >
                     {seamScore === null ? "—" : `${Math.round(seamScore * 100)}%`}
+                  </strong>
+                </span>
+              )}
+              {loopStage && seamLevel && (
+                <span title="Largest level change through the crossfade">
+                  Level{" "}
+                  <strong style={{ color: seamStatusColor(seamLevel.levelContinuity) }}>
+                    {signedDb(seamLevel.levelDevDb)}
                   </strong>
                 </span>
               )}
@@ -4543,8 +4567,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     loopDurationS={loopDurationS}
                     fadeMs={fadeMs}
                     setFadeMs={setFadeMs}
-                    fadeCurve={loopSpec.curve}
-                    setFadeCurve={setFadeCurve}
                     bakeMode={loopSpec.placement}
                     setBakeMode={setBakeMode}
                     resolvedMode={resolvedMode}
@@ -4553,10 +4575,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     onToggleSnap={() => {
                       const next = !snapZero;
                       setSnapZero(next);
-                      // Off: a snap still on its way no longer moves the points.
-                      setLoopSnap(false);
                       if (next) {
                         updateLoopPoints(loopStart, loopEnd, true);
+                      } else {
+                        // A snap still on its way no longer moves the points, nor a later one.
+                        setLoopSet((p) =>
+                          p.snap ? { ...p, start: loopStart, end: loopEnd, snap: false } : p
+                        );
                       }
                     }}
                     onResetLoop={resetLoop}

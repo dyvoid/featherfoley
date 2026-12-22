@@ -15,7 +15,7 @@ export interface LoopMarkers {
   /** Optional boundary fade-in / fade-out lengths in samples (for Trim & Gain visualization). */
   fadeInSamples?: number;
   fadeOutSamples?: number;
-  /** Curve of the fades and crossfade; drawn as the overlay and applied to the waveform. */
+  /** Curve of the fade in and out; drawn as the overlay and applied to the waveform. */
   curve?: FadeCurve;
   /** Crossfade placement as baked (an Internal loop's head is dimmed). */
   mode?: ResolvedMode;
@@ -1027,24 +1027,13 @@ export const EditorWaveform = React.forwardRef<
             }
           }
 
-          // Crossfade zone + diagonal envelope lines
+          // Crossfade zone: no gain lines, as the blend differs per frequency (ADR 0041)
           if (st.loop.fade > 0 && fx1 > fx0) {
             const cfx0 = Math.max(0, fx0);
             const cfx1 = Math.min(w, fx1);
             if (cfx1 > cfx0) {
               g.fillStyle = COLORS.fade;
               g.fillRect(cfx0, 0, cfx1 - cfx0, wh);
-
-              // The two crossfade gains, in the selected curve
-              const curve = st.loop.curve ?? "linear";
-              g.save();
-              g.strokeStyle = COLORS.fadeLabel;
-              g.globalAlpha = 0.65;
-              g.beginPath();
-              traceCurve(g, fx0, fx1, wh, (t) => fadeOutGain(curve, t));
-              traceCurve(g, fx0, fx1, wh, (t) => fadeInGain(curve, t));
-              g.stroke();
-              g.restore();
 
               if (cfx1 - cfx0 > 72) {
                 g.fillStyle = COLORS.fadeLabel;

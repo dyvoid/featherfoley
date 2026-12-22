@@ -223,8 +223,9 @@ writes one WAV with a marker per piece, with each piece faded in and out at its 
 end times, best first, each with how cleanly its end joins its start (`score`) and whether the
 length is the sound's own repetition (`period`). `--min-length` sets the shortest loop; `--end`
 keeps the end and finds starts for it. Then `featherfoley loop write --start <s> --end <s> --to
-<folder>` writes `<name>.loop`, its end crossfaded into its start (`--fade` ms, `--curve`,
-`--placement`); the result gives the seam score. A WAV gets loop points a sampler reads. Output
+<folder>` writes `<name>.loop`, its end crossfaded into its start (`--fade` ms,
+`--placement`); one point may move a few ms to bring the two sides into phase. The result gives the
+seam score and how far the level strays in the crossfade (`level_dev_db`, negative is a dip). A WAV gets loop points a sampler reads. Output
 formats and indexing work as for `fx render`.
 
 ## Deliver files

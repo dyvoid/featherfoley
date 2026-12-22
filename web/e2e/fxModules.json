@@ -2271,7 +2271,6 @@
   },
   "loop": {
     "fade_ms": 350,
-    "curve": "equal-power",
     "placement": "auto"
   },
   "output_gain": {

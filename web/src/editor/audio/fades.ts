@@ -1,7 +1,7 @@
 /**
  * Fade gain curves, drawn live over the waveform (ADR 0029 decision 2). They mirror
- * `fade_in_gain` and `fade_out_gain` in backend/fx/dsp.py, which renders every fade and
- * crossfade; e2e/live-parity.spec.ts checks the two agree.
+ * `fade_in_gain` and `fade_out_gain` in backend/fx/dsp.py, which render the Fades
+ * module; e2e/live-parity.spec.ts checks the two agree.
  */
 
 export type FadeCurve = "linear" | "equal-power" | "cosine";

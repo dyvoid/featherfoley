@@ -75,7 +75,7 @@ def _split_output(audio: Any, sr: int, body: dict[str, Any]) -> dict[str, Any]:
 
 def _loop(audio: Any, sr: int, body: dict[str, Any], fmt: str) -> dict[str, Any]:
     spec = LoopSpec(**body.get("spec", {}))
-    layout = layout_for(audio, sr, body["start"], body["end"], spec, bool(body.get("snap")))
+    layout = layout_for(audio, sr, body["start"], body["end"], spec, bool(body.get("snap")), bool(body.get("align")))
     raw = loop_answer(audio, sr, layout, spec, bool(body.get("audio")), "i16" if fmt == "i16" else "f32")
     return {"bytes": base64.b64encode(raw).decode("ascii")}
 

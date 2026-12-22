@@ -1,7 +1,6 @@
 import React from "react";
 import { Wand2 } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
-import type { FadeCurve } from "../audio/fades";
 import type { BakeMode, LoopCandidate, ResolvedMode } from "../audio/fxClient";
 import { SeamScope } from "../SeamScope";
 import { LabelWithTip } from "./LabelWithTip";
@@ -17,8 +16,6 @@ interface LoopPanelsProps {
   loopDurationS: number;
   fadeMs: number;
   setFadeMs: (ms: number) => void;
-  fadeCurve: FadeCurve;
-  setFadeCurve: (c: FadeCurve) => void;
   bakeMode: BakeMode;
   setBakeMode: (m: BakeMode) => void;
   /** The placement in use (Auto, or a pick that does not fit, falls back to it); unknown until
@@ -95,28 +92,6 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
               onChange={(e) => p.setFadeMs(Math.max(0, Number(e.target.value) || 0))}
               className="sfx-num-input ds-tnum"
             />
-          </div>
-        </div>
-
-        <div className="sfx-rack-row">
-          <label className="sfx-rack-label">Fade curve</label>
-          <div className="ds-segmented" role="group" aria-label="Fade curve">
-            {(
-              [
-                ["equal-power", "Equal power"],
-                ["cosine", "Cosine"],
-                ["linear", "Linear"],
-              ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => p.setFadeCurve(val)}
-                className={`ds-segmented-item ${p.fadeCurve === val ? "active" : ""}`}
-              >
-                {label}
-              </button>
-            ))}
           </div>
         </div>
 
