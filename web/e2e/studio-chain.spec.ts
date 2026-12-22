@@ -857,6 +857,8 @@ test.describe("Studio chain memory", () => {
 });
 
 test.describe("Studio chain card sizes", () => {
+  // A render per value: a short sound keeps each one quick, and card widths do not depend on it.
+  test.use({ apiOptions: { audioSeconds: 1 } });
   test("P12 cards keep their width as values change, and values fit", async ({ app }) => {
     await app.setViewportSize({ width: 2400, height: 900 });
     await openStudio(app);
