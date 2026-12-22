@@ -225,10 +225,10 @@ test.describe("Studio chain", () => {
     await expect(picker).toHaveCount(0);
     await expect(add).toBeFocused();
     await expect(moduleCard(app, "Gain")).toBeVisible();
-    // After a click on blank space in the picker.
+    // After a click on blank space in the picker (below its shortest, first column).
     await add.click();
     const box = (await picker.boundingBox())!;
-    await app.mouse.click(box.x + box.width - 20, box.y + box.height - 20);
+    await app.mouse.click(box.x + 40, box.y + box.height - 20);
     await expect(picker.getByRole("combobox")).not.toBeFocused();
     await app.keyboard.press("Escape");
     await expect(picker).toHaveCount(0);
