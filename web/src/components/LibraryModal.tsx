@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Folder, RefreshCw, Trash2, X } from "lucide-react";
 import { IndexingProgress, LibraryStats } from "../types";
 import { AddFolderControl } from "./AddFolderControl";
+import { dialogFocusables, trapTab } from "../editor/outputDialogShared";
 
 interface LibraryModalProps {
   open: boolean;
@@ -52,37 +53,10 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    const focusables = (): HTMLElement[] =>
-      Array.from(
-        dlgRef.current?.querySelectorAll<HTMLElement>(
-          "input, button, select, textarea, a[href], [tabindex]:not([tabindex='-1'])"
-        ) ?? []
-      ).filter((el) => !(el as HTMLButtonElement).disabled);
-    (focusables()[0] ?? dlgRef.current)?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || !dlgRef.current) {
-        return;
-      }
-      const f = focusables();
-      if (f.length === 0) {
-        e.preventDefault();
-        dlgRef.current.focus();
-        return;
-      }
-      const first = f[0];
-      const last = f[f.length - 1];
-      const active = document.activeElement;
-      if (!dlgRef.current.contains(active)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      } else if (e.shiftKey && (active === first || active === dlgRef.current)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
+    if (dlgRef.current) {
+      (dialogFocusables(dlgRef.current)[0] ?? dlgRef.current).focus();
+    }
+    const onKeyDown = (e: KeyboardEvent) => trapTab(e, dlgRef.current);
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);

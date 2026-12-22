@@ -97,7 +97,18 @@ export function useOpenerFocus(): { remember: () => void; restore: () => void } 
   return useMemo(() => ({ remember, restore }), [remember, restore]);
 }
 
-/** Keep Tab inside the dialog `root`: wrap at either end and pull focus in from outside. */
+/** The controls Tab can reach inside a dialog `root`, in order, leaving out disabled ones and a
+ * DsSelect's open list (it handles its own keys). */
+export function dialogFocusables(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>(
+      "input, button, select, textarea, a[href], [tabindex]:not([tabindex='-1'])"
+    )
+  ).filter((el) => !el.matches(":disabled") && !el.closest(".ds-select-pop"));
+}
+
+/** Keep Tab inside the dialog `root`: wrap at either end and pull focus in from outside. Every
+ * dialog and modal uses this one trap. */
 export function trapTab(e: KeyboardEvent, root: HTMLElement | null): void {
   if (e.key !== "Tab" || !root) {
     return;
@@ -106,10 +117,11 @@ export function trapTab(e: KeyboardEvent, root: HTMLElement | null): void {
     // DsSelect closes its own menu on Tab; let it finish rather than trapping on an option.
     return;
   }
-  const f = Array.from(
-    root.querySelectorAll<HTMLElement>("input, button, [tabindex]:not([tabindex='-1'])")
-  ).filter((el) => !el.matches(":disabled") && !el.closest(".ds-select-pop"));
+  const f = dialogFocusables(root);
   if (f.length === 0) {
+    // Nothing to reach (every control disabled): focus stays on the dialog itself.
+    e.preventDefault();
+    root.focus();
     return;
   }
   const first = f[0];
@@ -118,7 +130,7 @@ export function trapTab(e: KeyboardEvent, root: HTMLElement | null): void {
   if (!root.contains(active)) {
     e.preventDefault();
     (e.shiftKey ? last : first).focus();
-  } else if (e.shiftKey && active === first) {
+  } else if (e.shiftKey && (active === first || active === root)) {
     e.preventDefault();
     last.focus();
   } else if (!e.shiftKey && active === last) {
