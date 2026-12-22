@@ -577,35 +577,65 @@ COMB_RESONATOR_PRESETS = (
 
 
 class MultibandCompressorParams(MixParams):
-    low_pct: float = _num(
-        60.0,
+    low_up_pct: float = _num(
+        80.0,
         0.0,
         100.0,
-        "Low",
+        "Low up",
         "%",
         step=1,
-        tip="How much the low band is evened out: loud parts turned down and quiet parts turned"
-        " up, towards the band's own average level. 0 leaves the band as it is.",
+        tip="How much the quiet parts of the low band are turned up, towards one level shared by all"
+        " bands. 100 lifts them the most, noise included; 0 lifts nothing.",
     )
-    mid_pct: float = _num(
-        60.0,
+    low_down_pct: float = _num(
+        80.0,
         0.0,
         100.0,
-        "Mid",
+        "Low down",
         "%",
         step=1,
-        tip="How much the mid band is evened out: loud parts turned down and quiet parts turned"
-        " up, towards the band's own average level. 0 leaves the band as it is.",
+        tip="How much the loud parts of the low band are turned down, towards one level shared by all"
+        " bands. 100 holds them nearly flat; 0 turns nothing down.",
     )
-    high_pct: float = _num(
-        60.0,
+    mid_up_pct: float = _num(
+        80.0,
         0.0,
         100.0,
-        "High",
+        "Mid up",
         "%",
         step=1,
-        tip="How much the high band is evened out: loud parts turned down and quiet parts turned"
-        " up, towards the band's own average level. 0 leaves the band as it is.",
+        tip="How much the quiet parts of the mid band are turned up, towards one level shared by all"
+        " bands. 100 lifts them the most, noise included; 0 lifts nothing.",
+    )
+    mid_down_pct: float = _num(
+        80.0,
+        0.0,
+        100.0,
+        "Mid down",
+        "%",
+        step=1,
+        tip="How much the loud parts of the mid band are turned down, towards one level shared by all"
+        " bands. 100 holds them nearly flat; 0 turns nothing down.",
+    )
+    high_up_pct: float = _num(
+        80.0,
+        0.0,
+        100.0,
+        "High up",
+        "%",
+        step=1,
+        tip="How much the quiet parts of the high band are turned up, towards one level shared by all"
+        " bands. 100 lifts them the most, noise included; 0 lifts nothing.",
+    )
+    high_down_pct: float = _num(
+        80.0,
+        0.0,
+        100.0,
+        "High down",
+        "%",
+        step=1,
+        tip="How much the loud parts of the high band are turned down, towards one level shared by all"
+        " bands. 100 holds them nearly flat; 0 turns nothing down.",
     )
     depth_pct: float = _num(
         100.0,
@@ -614,7 +644,7 @@ class MultibandCompressorParams(MixParams):
         "Depth",
         "%",
         step=1,
-        tip="Scales all three bands together. Lower values keep more of the original dynamics;"
+        tip="Scales all three bands together, both ways. Lower values keep more of the original dynamics;"
         " it changes how much each band is evened out, where Mix blends the whole sound back.",
     )
     low_hz: float = _num(
@@ -639,7 +669,7 @@ class MultibandCompressorParams(MixParams):
         " above the low / mid split.",
     )
     attack_ms: float = _num(
-        10.0,
+        2.0,
         0.1,
         100.0,
         "Attack",
@@ -664,8 +694,12 @@ class MultibandCompressorParams(MixParams):
 
 def _multiband_settings(
     p: MultibandCompressorParams,
-) -> tuple[float, float, tuple[float, float, float], float, float, float]:
-    amounts = (p.low_pct, p.mid_pct, p.high_pct)
+) -> tuple[float, float, multiband.Amounts, float, float, float]:
+    amounts = (
+        (p.low_up_pct, p.low_down_pct),
+        (p.mid_up_pct, p.mid_down_pct),
+        (p.high_up_pct, p.high_down_pct),
+    )
     return p.low_hz, p.high_hz, amounts, p.depth_pct, p.attack_ms, p.release_ms
 
 
@@ -680,17 +714,77 @@ def _multiband_trace(
 
 
 MULTIBAND_COMPRESSOR_PRESETS = (
-    Preset("Even out", {"low_pct": 40.0, "mid_pct": 50.0, "high_pct": 40.0, "depth_pct": 100.0}),
     Preset(
-        "Dense and loud", {"low_pct": 80.0, "mid_pct": 90.0, "high_pct": 80.0, "depth_pct": 100.0}
+        "Dense and loud",
+        {
+            "low_up_pct": 100.0,
+            "low_down_pct": 100.0,
+            "mid_up_pct": 100.0,
+            "mid_down_pct": 100.0,
+            "high_up_pct": 100.0,
+            "high_down_pct": 100.0,
+            "attack_ms": 1.0,
+            "release_ms": 80.0,
+        },
     ),
     Preset(
-        "Tight low end", {"low_pct": 90.0, "mid_pct": 30.0, "high_pct": 20.0, "depth_pct": 100.0}
+        "Even out",
+        {
+            "low_up_pct": 40.0,
+            "low_down_pct": 40.0,
+            "mid_up_pct": 40.0,
+            "mid_down_pct": 40.0,
+            "high_up_pct": 40.0,
+            "high_down_pct": 40.0,
+        },
     ),
     Preset(
-        "Bring up detail", {"low_pct": 20.0, "mid_pct": 60.0, "high_pct": 90.0, "depth_pct": 100.0}
+        "Bring up detail",
+        {
+            "low_up_pct": 30.0,
+            "low_down_pct": 20.0,
+            "mid_up_pct": 80.0,
+            "mid_down_pct": 20.0,
+            "high_up_pct": 100.0,
+            "high_down_pct": 20.0,
+        },
     ),
-    Preset("Gentle glue", {"low_pct": 50.0, "mid_pct": 50.0, "high_pct": 50.0, "depth_pct": 50.0}),
+    Preset(
+        "Hold the peaks",
+        {
+            "low_up_pct": 0.0,
+            "low_down_pct": 80.0,
+            "mid_up_pct": 0.0,
+            "mid_down_pct": 80.0,
+            "high_up_pct": 0.0,
+            "high_down_pct": 80.0,
+        },
+    ),
+    Preset(
+        "Tight low end",
+        {
+            "low_up_pct": 30.0,
+            "low_down_pct": 100.0,
+            "mid_up_pct": 20.0,
+            "mid_down_pct": 20.0,
+            "high_up_pct": 20.0,
+            "high_down_pct": 20.0,
+        },
+    ),
+    Preset(
+        "Gentle glue",
+        {
+            "low_up_pct": 50.0,
+            "low_down_pct": 50.0,
+            "mid_up_pct": 50.0,
+            "mid_down_pct": 50.0,
+            "high_up_pct": 50.0,
+            "high_down_pct": 50.0,
+            "depth_pct": 50.0,
+            "attack_ms": 10.0,
+            "release_ms": 200.0,
+        },
+    ),
 )
 
 

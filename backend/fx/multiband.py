@@ -1,11 +1,12 @@
-"""Multiband compressor: three bands, each evened out both ways, for dense, loud-sounding results.
+"""Multiband compressor: three bands, each pulled towards one level, for dense, loud results.
 
-The sound is split at two crossover frequencies into a low, a mid and a high band. Each band is
-compressed downward (what rises above its own typical level is turned down) and upward (what
-falls well below it is turned up), then the bands are added back together. Both directions
-work from the band's own loudness, so the module behaves the same on a quiet sound as on a
-loud one and nothing needs a threshold. On a short sound this fills the gaps between hits and
-evens out the hits themselves.
+The sound is split at two crossover frequencies into a low, a mid and a high band. Every band is
+pulled towards the same level: what is above it is turned down hard, what is below it is turned
+up, each by its own amount per band. That level follows from the loudness of the whole sound, so
+the module does the same to a quiet file as to a loud one and nothing needs a threshold. One
+level for all three is what makes it work on a steady sound too: a band is measured against the
+others, not against itself. The bands are then added back together, and the result gets the peak
+level of the input again.
 
 Split: each band edge is a zero-phase 2nd-order Butterworth low-pass run forwards and backwards,
 and the upper band is what is left of the sound after it. The bands therefore add back to the
@@ -13,42 +14,50 @@ input exactly, with no phase shift and no delay at the crossovers, and a band le
 returns the sound unchanged.
 
 Level and gain: one level curve per band is taken from all channels together (the image holds),
-the RMS over a short window at about 1 ms steps. The attack and release smooth it. The
-gain follows from it in dB and is read as a smooth curve between the steps. Nothing is delayed
-and the length is kept.
+the RMS over a short window at about 1 ms steps. The turning down follows it with the attack and
+release. The turning up lets go a few ms before a rise, whatever the attack: the lift from the
+quiet part before a hit would otherwise land on the hit itself. The gain is read as a smooth
+curve between the steps. Nothing is delayed and the length is kept.
 """
 
 from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
+from scipy.ndimage import maximum_filter1d
 from scipy.signal import butter, sosfiltfilt
 
 from . import dsp
 from .traces import Trace, hop_count, rms_level_db, trace_hop
 
-#: Levels more than this much (dB) above the band's own RMS are turned down. Lower it to
-#: compress more of the louder parts.
-DOWN_START_DB = 3.0
-#: Levels more than this much (dB) below the band's own RMS are turned up. Raise it (towards 0)
-#: to lift more of the quieter parts, which brings up more of the noise floor too.
-UP_START_DB = 12.0
-#: Compression ratio (n:1) both ways at full Amount and Depth.
-RATIO = 4.0
+#: The level every band is pulled towards (dB from the whole sound's RMS). Lower it to turn down
+#: more and lift less.
+TARGET_DB = -10.0
+#: Levels this close around the target (dB from edge to edge) are left alone. Narrow it for a
+#: denser, flatter result.
+DEAD_ZONE_DB = 6.0
+#: Compression ratio (n:1) above the zone at a full Down amount.
+DOWN_RATIO = 20.0
+#: Compression ratio (n:1) below the zone at a full Up amount. Raising it lifts more noise too.
+UP_RATIO = 4.0
 #: The most any band is turned up (dB); more would only raise noise.
-MAX_UP_DB = 18.0
+MAX_UP_DB = 24.0
 #: The most any band is turned down (dB).
 MAX_DOWN_DB = 24.0
+#: How long (ms) before a rise in level the lift lets go.
+UP_LOOKAHEAD_MS = 5.0
 #: The bands' names, low to high, as the Studio and `fx_trace` report them.
 BANDS = ("low", "mid", "high")
 #: The mid band is at least this wide (upper edge over lower edge): 2 is an octave. Narrower, it
 #: holds next to nothing and its handles in the Studio have no room.
 MIN_SPLIT_RATIO = 2.0
-#: Levels under this (dBFS) count as silence: they are neither turned up nor read as the band's
-#: loudness, so a gap of digital silence stays silent.
+#: Levels under this (dBFS) count as silence: they are neither turned up nor read as the
+#: sound's loudness, so a gap of digital silence stays silent.
 SILENCE_DB = -80.0
 
 F64 = npt.NDArray[np.float64]
+#: Per band, low to high: how much (%) it is turned up and turned down.
+Amounts = tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
 
 
 def split(audio: dsp.Audio, sample_rate: int, low_hz: float, high_hz: float) -> list[F64]:
@@ -75,55 +84,89 @@ def split(audio: dsp.Audio, sample_rate: int, low_hz: float, high_hz: float) -> 
     return bands
 
 
-def _band_gain_db(band: F64, sample_rate: int, attack_ms: float, release_ms: float) -> F64:
-    """The gain (dB) per 1 ms hop for one band at full Amount, before Amount and Depth."""
+def _linked(audio: F64) -> F64:
+    """One curve for all channels: their RMS per sample."""
+    return np.asarray(np.sqrt(np.mean(np.square(audio), axis=0)))
+
+
+def _loudness_db(audio: F64, sample_rate: int) -> float | None:
+    """The sound's RMS (dBFS) over the parts that are not silence, or None if it is all silence."""
     hop = trace_hop(sample_rate)
-    frames = band.shape[1]
-    n = hop_count(frames, hop)
-    if n == 0:
-        return np.zeros(0)
-    linked = np.sqrt(np.mean(np.square(band), axis=0))
-    level = rms_level_db(linked, hop, sample_rate).astype(np.float64)
-    audible = level > SILENCE_DB
+    linked = _linked(audio)
+    audible = rms_level_db(linked, hop, sample_rate) > SILENCE_DB
     if not audible.any():
-        return np.zeros(n)
-    # The band's own loudness over the parts that are not silence.
-    ref = float(
-        10.0 * np.log10(np.mean(np.square(linked)[np.repeat(audible, hop)[:frames]]) + 1e-18)
-    )
-    # Attack and release smooth the level, in dB at hop rate: it follows a rise with the attack
-    # and a fall with the release (a loop over hops, about a thousand per second of sound).
-    a_att = float(np.exp(-hop / (max(attack_ms, 0.01) * 1e-3 * sample_rate)))
-    a_rel = float(np.exp(-hop / (max(release_ms, 0.01) * 1e-3 * sample_rate)))
-    env = np.empty(n)
-    prev = level[0]
-    for i in range(n):
-        x = level[i]
-        a = a_att if x > prev else a_rel
+        return None
+    heard = np.square(linked)[np.repeat(audible, hop)[: len(linked)]]
+    return float(10.0 * np.log10(np.mean(heard) + 1e-18))
+
+
+def _follow(level: F64, attack: float, release: float) -> F64:
+    """`level` smoothed: it follows a rise with the attack and a fall with the release (one-pole
+    coefficients per hop; a loop over hops, about a thousand per second of sound)."""
+    env = np.empty(len(level))
+    prev = float(level[0])
+    for i, x in enumerate(level.tolist()):
+        a = attack if x > prev else release
         prev = a * prev + (1.0 - a) * x
         env[i] = prev
-    over = np.maximum(env - (ref + DOWN_START_DB), 0.0)
-    under = np.maximum((ref - UP_START_DB) - env, 0.0)
-    down = -np.minimum(over * (1.0 - 1.0 / RATIO), MAX_DOWN_DB)
-    up = np.minimum(under * (1.0 - 1.0 / RATIO), MAX_UP_DB)
-    # Silence stays silent: no upward gain where there is nothing to lift.
-    up = np.where(env > SILENCE_DB, up, 0.0)
-    return down + up
+    return env
+
+
+def _band_gain_db(
+    band: F64,
+    sample_rate: int,
+    target_db: float,
+    up: float,
+    down: float,
+    attack_ms: float,
+    release_ms: float,
+) -> F64:
+    """The gain (dB) per 1 ms hop for one band, pulled towards `target_db`: `up` and `down` (0 to
+    1) are how much of each direction it gets."""
+    hop = trace_hop(sample_rate)
+    level = rms_level_db(_linked(band), hop, sample_rate).astype(np.float64)
+    attack, release = (
+        float(np.exp(-hop / (max(ms, 0.01) * 1e-3 * sample_rate))) for ms in (attack_ms, release_ms)
+    )
+    gain = np.zeros(len(level))
+    if down > 0.0:
+        over = np.maximum(_follow(level, attack, release) - (target_db + DEAD_ZONE_DB / 2.0), 0.0)
+        gain -= down * np.minimum(over * (1.0 - 1.0 / DOWN_RATIO), MAX_DOWN_DB)
+    if up > 0.0:
+        ahead = max(1, round(UP_LOOKAHEAD_MS * 1e-3 * sample_rate / hop))
+        rises = maximum_filter1d(level, 2 * ahead + 1, mode="nearest")
+        under = np.maximum((target_db - DEAD_ZONE_DB / 2.0) - _follow(rises, 0.0, release), 0.0)
+        lift = np.minimum(under * (1.0 - 1.0 / UP_RATIO), MAX_UP_DB)
+        # Silence stays silent: no lift where there is nothing to lift.
+        gain += up * np.where(level > SILENCE_DB, lift, 0.0)
+    return gain
 
 
 def band_gains_db(
+    audio: dsp.Audio,
     bands: list[F64],
     sample_rate: int,
-    amounts_pct: tuple[float, float, float],
+    amounts_pct: Amounts,
     depth_pct: float,
     attack_ms: float,
     release_ms: float,
 ) -> list[F64]:
-    """The gain (dB, either way) each band gets per 1 ms hop. `compress` applies these and the
-    trace reports them, so the two cannot differ."""
+    """The gain (dB, either way) each of `audio`'s bands gets per 1 ms hop. `compress` applies
+    these and the trace reports them, so the two cannot differ."""
+    loudness = _loudness_db(np.asarray(audio, dtype=np.float64), sample_rate)
+    if loudness is None:
+        return [np.zeros(hop_count(audio.shape[1], trace_hop(sample_rate))) for _ in bands]
     return [
-        amount / 100.0 * depth_pct / 100.0 * _band_gain_db(band, sample_rate, attack_ms, release_ms)
-        for band, amount in zip(bands, amounts_pct, strict=True)
+        _band_gain_db(
+            band,
+            sample_rate,
+            loudness + TARGET_DB,
+            up / 100.0 * depth_pct / 100.0,
+            down / 100.0 * depth_pct / 100.0,
+            attack_ms,
+            release_ms,
+        )
+        for band, (up, down) in zip(bands, amounts_pct, strict=True)
     ]
 
 
@@ -132,17 +175,18 @@ def trace(
     sample_rate: int,
     low_hz: float,
     high_hz: float,
-    amounts_pct: tuple[float, float, float],
+    amounts_pct: Amounts,
     depth_pct: float,
     attack_ms: float,
     release_ms: float,
 ) -> Trace:
     """What `compress` does to `audio` per hop: every band's gain, and as the overall reduction
-    the most any band is turned down (ADR 0042)."""
+    the most any band is turned down (ADR 0042). The level brought back afterwards is the same
+    for all bands and not in it."""
     hop = trace_hop(sample_rate)
-    linked = np.sqrt(np.mean(np.square(np.asarray(audio, dtype=np.float64)), axis=0))
-    level = rms_level_db(linked, hop, sample_rate)
+    level = rms_level_db(_linked(np.asarray(audio, dtype=np.float64)), hop, sample_rate)
     gains = band_gains_db(
+        audio,
         split(audio, sample_rate, low_hz, high_hz),
         sample_rate,
         amounts_pct,
@@ -161,13 +205,13 @@ def compress(
     sample_rate: int,
     low_hz: float,
     high_hz: float,
-    amounts_pct: tuple[float, float, float],
+    amounts_pct: Amounts,
     depth_pct: float,
     attack_ms: float,
     release_ms: float,
 ) -> dsp.Audio:
     frames = audio.shape[1]
-    if frames == 0 or depth_pct <= 0.0 or max(amounts_pct) <= 0.0:
+    if frames == 0 or depth_pct <= 0.0 or not any(map(any, amounts_pct)):
         return np.ascontiguousarray(audio, dtype=np.float32)
     hop = trace_hop(sample_rate)
     bands = split(audio, sample_rate, low_hz, high_hz)
@@ -175,11 +219,15 @@ def compress(
     centres = np.arange(hop_count(frames, hop)) * hop + hop / 2.0
     at = np.arange(frames, dtype=np.float64)
     out = np.zeros_like(bands[0])
-    gains = band_gains_db(bands, sample_rate, amounts_pct, depth_pct, attack_ms, release_ms)
+    gains = band_gains_db(audio, bands, sample_rate, amounts_pct, depth_pct, attack_ms, release_ms)
     for band, gain_db in zip(bands, gains, strict=True):
         if np.any(gain_db != 0.0):
             gain = np.power(10.0, np.interp(at, centres, gain_db) / 20.0)
             out += band * gain[np.newaxis, :]
         else:
             out += band
+    # Pulled down to one level the sound is quieter: give it the peak level it came in with.
+    peak = float(np.max(np.abs(out)))
+    if peak > 0.0:
+        out *= float(np.max(np.abs(audio))) / peak
     return np.ascontiguousarray(out, dtype=np.float32)

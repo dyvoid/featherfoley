@@ -20,7 +20,8 @@ the three bands to the output, were at times more than 10 dB off around hits.
    render itself (`multiband.band_gains_db`), not a second implementation. The render and the
    trace cannot differ, which is what decision 4 of ADR 0029 is for.
 2. A trace may carry bands (`Trace.bands_db`, dB either way). Its overall reduction is then the
-   most any band is turned down, so a reader of one curve still gets a true one.
+   most any band is turned down, so a reader of one curve still gets a true one. What the module does to
+   all bands alike afterwards (its output gets the input's peak level) is not in the bands.
 3. The other dynamics modules keep measuring from their two stages: their gain can be read back
    exactly, and their detectors live in the bundled filters.
 

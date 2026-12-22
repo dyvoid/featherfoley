@@ -1626,22 +1626,26 @@ Even out the low, mid and high bands separately, turning loud parts down and qui
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
-| `low_pct` | number | 0.0 to 100.0 | 60.0 | % | How much the low band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is. |
-| `mid_pct` | number | 0.0 to 100.0 | 60.0 | % | How much the mid band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is. |
-| `high_pct` | number | 0.0 to 100.0 | 60.0 | % | How much the high band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is. |
-| `depth_pct` | number | 0.0 to 100.0 | 100.0 | % | Scales all three bands together. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back. |
+| `low_up_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the quiet parts of the low band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing. |
+| `low_down_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the loud parts of the low band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down. |
+| `mid_up_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the quiet parts of the mid band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing. |
+| `mid_down_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the loud parts of the mid band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down. |
+| `high_up_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the quiet parts of the high band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing. |
+| `high_down_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the loud parts of the high band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down. |
+| `depth_pct` | number | 0.0 to 100.0 | 100.0 | % | Scales all three bands together, both ways. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back. |
 | `low_hz` | number | 40.0 to 1000.0 | 120.0 | Hz | Where the low band ends and the mid band begins. |
 | `high_hz` | number | 500.0 to 12000.0 | 2500.0 | Hz | Where the mid band ends and the high band begins. Kept at least an octave above the low / mid split. |
-| `attack_ms` | number | 0.1 to 100.0 | 10.0 | ms | How fast the turning down follows a rise in level. Short ones catch every hit but can sound grabby; longer ones let the start of each hit through. |
+| `attack_ms` | number | 0.1 to 100.0 | 2.0 | ms | How fast the turning down follows a rise in level. Short ones catch every hit but can sound grabby; longer ones let the start of each hit through. |
 | `release_ms` | number | 5.0 to 1000.0 | 120.0 | ms | How fast the gain lets go after a fall in level. Short ones sound dense and lively (and can pump); longer ones sound smoother. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Even out: `{"mix_pct": 100.0, "low_pct": 40.0, "mid_pct": 50.0, "high_pct": 40.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
-- Dense and loud: `{"mix_pct": 100.0, "low_pct": 80.0, "mid_pct": 90.0, "high_pct": 80.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
-- Tight low end: `{"mix_pct": 100.0, "low_pct": 90.0, "mid_pct": 30.0, "high_pct": 20.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
-- Bring up detail: `{"mix_pct": 100.0, "low_pct": 20.0, "mid_pct": 60.0, "high_pct": 90.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
-- Gentle glue: `{"mix_pct": 100.0, "low_pct": 50.0, "mid_pct": 50.0, "high_pct": 50.0, "depth_pct": 50.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 120.0}`
+- Dense and loud: `{"mix_pct": 100.0, "low_up_pct": 100.0, "low_down_pct": 100.0, "mid_up_pct": 100.0, "mid_down_pct": 100.0, "high_up_pct": 100.0, "high_down_pct": 100.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 1.0, "release_ms": 80.0}`
+- Even out: `{"mix_pct": 100.0, "low_up_pct": 40.0, "low_down_pct": 40.0, "mid_up_pct": 40.0, "mid_down_pct": 40.0, "high_up_pct": 40.0, "high_down_pct": 40.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
+- Bring up detail: `{"mix_pct": 100.0, "low_up_pct": 30.0, "low_down_pct": 20.0, "mid_up_pct": 80.0, "mid_down_pct": 20.0, "high_up_pct": 100.0, "high_down_pct": 20.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
+- Hold the peaks: `{"mix_pct": 100.0, "low_up_pct": 0.0, "low_down_pct": 80.0, "mid_up_pct": 0.0, "mid_down_pct": 80.0, "high_up_pct": 0.0, "high_down_pct": 80.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
+- Tight low end: `{"mix_pct": 100.0, "low_up_pct": 30.0, "low_down_pct": 100.0, "mid_up_pct": 20.0, "mid_down_pct": 20.0, "high_up_pct": 20.0, "high_down_pct": 20.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
+- Gentle glue: `{"mix_pct": 100.0, "low_up_pct": 50.0, "low_down_pct": 50.0, "mid_up_pct": 50.0, "mid_down_pct": 50.0, "high_up_pct": 50.0, "high_down_pct": 50.0, "depth_pct": 50.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 200.0}`
 
 ### `pitch` (version 1, Creative): Pitch
 

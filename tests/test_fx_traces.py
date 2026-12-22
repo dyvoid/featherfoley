@@ -309,7 +309,12 @@ def test_api_trace(tmp_path: Path) -> None:
 def test_api_trace_carries_each_band_of_a_multiband_module(tmp_path: Path) -> None:
     client, fid = _client(tmp_path)
     sid = client.post("/api/fx/sources/library", json={"file_id": fid}).json()["source_id"]
-    mod = {"id": "m", "type": "multiband_compressor", "version": 1, "params": {"high_pct": 0}}
+    mod = {
+        "id": "m",
+        "type": "multiband_compressor",
+        "version": 1,
+        "params": {"high_up_pct": 0, "high_down_pct": 0},
+    }
     body = {"source_id": sid, "chain": {"modules": [mod], "stop_after": "m"}}
     r = client.post("/api/fx/trace", json=body)
     assert r.status_code == 200, r.text
@@ -357,7 +362,7 @@ def test_fx_trace_command_reports_the_multiband_s_bands(
 ) -> None:
     fade = {"id": "f", "type": "fades", "version": 1, "params": {"fade_in_ms": 1500.0}}
     rev = {"id": "r", "type": "reverse", "version": 1, "params": {}}
-    mb = {"id": "m", "type": "multiband_compressor", "version": 1, "params": {"mid_pct": 100}}
+    mb = {"id": "m", "type": "multiband_compressor", "version": 1, "params": {"mid_up_pct": 100}}
     fid = compute_file_id(library["wind"])
     for mods, name in (([fade, mb], "plain.json"), ([fade, rev, mb], "rev.json")):
         path = tmp_path / name

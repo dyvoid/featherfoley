@@ -1261,7 +1261,7 @@
       "delta": true,
       "trace": true,
       "tables": {
-        "max_up_db": 18.0,
+        "max_up_db": 24.0,
         "max_down_db": 24.0,
         "min_split_ratio": 2.0
       },
@@ -1280,42 +1280,75 @@
             "type": "number",
             "unit": "%"
           },
-          "low_pct": {
-            "default": 60.0,
-            "description": "How much the low band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is.",
+          "low_up_pct": {
+            "default": 80.0,
+            "description": "How much the quiet parts of the low band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing.",
             "maximum": 100.0,
             "minimum": 0.0,
             "scale": "linear",
             "step": 1,
-            "title": "Low",
+            "title": "Low up",
             "type": "number",
             "unit": "%"
           },
-          "mid_pct": {
-            "default": 60.0,
-            "description": "How much the mid band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is.",
+          "low_down_pct": {
+            "default": 80.0,
+            "description": "How much the loud parts of the low band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down.",
             "maximum": 100.0,
             "minimum": 0.0,
             "scale": "linear",
             "step": 1,
-            "title": "Mid",
+            "title": "Low down",
             "type": "number",
             "unit": "%"
           },
-          "high_pct": {
-            "default": 60.0,
-            "description": "How much the high band is evened out: loud parts turned down and quiet parts turned up, towards the band's own average level. 0 leaves the band as it is.",
+          "mid_up_pct": {
+            "default": 80.0,
+            "description": "How much the quiet parts of the mid band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing.",
             "maximum": 100.0,
             "minimum": 0.0,
             "scale": "linear",
             "step": 1,
-            "title": "High",
+            "title": "Mid up",
+            "type": "number",
+            "unit": "%"
+          },
+          "mid_down_pct": {
+            "default": 80.0,
+            "description": "How much the loud parts of the mid band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mid down",
+            "type": "number",
+            "unit": "%"
+          },
+          "high_up_pct": {
+            "default": 80.0,
+            "description": "How much the quiet parts of the high band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "High up",
+            "type": "number",
+            "unit": "%"
+          },
+          "high_down_pct": {
+            "default": 80.0,
+            "description": "How much the loud parts of the high band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "High down",
             "type": "number",
             "unit": "%"
           },
           "depth_pct": {
             "default": 100.0,
-            "description": "Scales all three bands together. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back.",
+            "description": "Scales all three bands together, both ways. Lower values keep more of the original dynamics; it changes how much each band is evened out, where Mix blends the whole sound back.",
             "maximum": 100.0,
             "minimum": 0.0,
             "scale": "linear",
@@ -1347,7 +1380,7 @@
             "unit": "Hz"
           },
           "attack_ms": {
-            "default": 10.0,
+            "default": 2.0,
             "description": "How fast the turning down follows a rise in level. Short ones catch every hit but can sound grabby; longer ones let the start of each hit through.",
             "maximum": 100.0,
             "minimum": 0.1,
@@ -1374,44 +1407,36 @@
       },
       "presets": [
         {
-          "name": "Even out",
-          "params": {
-            "mix_pct": 100.0,
-            "low_pct": 40.0,
-            "mid_pct": 50.0,
-            "high_pct": 40.0,
-            "depth_pct": 100.0,
-            "low_hz": 120.0,
-            "high_hz": 2500.0,
-            "attack_ms": 10.0,
-            "release_ms": 120.0
-          }
-        },
-        {
           "name": "Dense and loud",
           "params": {
             "mix_pct": 100.0,
-            "low_pct": 80.0,
-            "mid_pct": 90.0,
-            "high_pct": 80.0,
+            "low_up_pct": 100.0,
+            "low_down_pct": 100.0,
+            "mid_up_pct": 100.0,
+            "mid_down_pct": 100.0,
+            "high_up_pct": 100.0,
+            "high_down_pct": 100.0,
             "depth_pct": 100.0,
             "low_hz": 120.0,
             "high_hz": 2500.0,
-            "attack_ms": 10.0,
-            "release_ms": 120.0
+            "attack_ms": 1.0,
+            "release_ms": 80.0
           }
         },
         {
-          "name": "Tight low end",
+          "name": "Even out",
           "params": {
             "mix_pct": 100.0,
-            "low_pct": 90.0,
-            "mid_pct": 30.0,
-            "high_pct": 20.0,
+            "low_up_pct": 40.0,
+            "low_down_pct": 40.0,
+            "mid_up_pct": 40.0,
+            "mid_down_pct": 40.0,
+            "high_up_pct": 40.0,
+            "high_down_pct": 40.0,
             "depth_pct": 100.0,
             "low_hz": 120.0,
             "high_hz": 2500.0,
-            "attack_ms": 10.0,
+            "attack_ms": 2.0,
             "release_ms": 120.0
           }
         },
@@ -1419,13 +1444,50 @@
           "name": "Bring up detail",
           "params": {
             "mix_pct": 100.0,
-            "low_pct": 20.0,
-            "mid_pct": 60.0,
-            "high_pct": 90.0,
+            "low_up_pct": 30.0,
+            "low_down_pct": 20.0,
+            "mid_up_pct": 80.0,
+            "mid_down_pct": 20.0,
+            "high_up_pct": 100.0,
+            "high_down_pct": 20.0,
             "depth_pct": 100.0,
             "low_hz": 120.0,
             "high_hz": 2500.0,
-            "attack_ms": 10.0,
+            "attack_ms": 2.0,
+            "release_ms": 120.0
+          }
+        },
+        {
+          "name": "Hold the peaks",
+          "params": {
+            "mix_pct": 100.0,
+            "low_up_pct": 0.0,
+            "low_down_pct": 80.0,
+            "mid_up_pct": 0.0,
+            "mid_down_pct": 80.0,
+            "high_up_pct": 0.0,
+            "high_down_pct": 80.0,
+            "depth_pct": 100.0,
+            "low_hz": 120.0,
+            "high_hz": 2500.0,
+            "attack_ms": 2.0,
+            "release_ms": 120.0
+          }
+        },
+        {
+          "name": "Tight low end",
+          "params": {
+            "mix_pct": 100.0,
+            "low_up_pct": 30.0,
+            "low_down_pct": 100.0,
+            "mid_up_pct": 20.0,
+            "mid_down_pct": 20.0,
+            "high_up_pct": 20.0,
+            "high_down_pct": 20.0,
+            "depth_pct": 100.0,
+            "low_hz": 120.0,
+            "high_hz": 2500.0,
+            "attack_ms": 2.0,
             "release_ms": 120.0
           }
         },
@@ -1433,14 +1495,17 @@
           "name": "Gentle glue",
           "params": {
             "mix_pct": 100.0,
-            "low_pct": 50.0,
-            "mid_pct": 50.0,
-            "high_pct": 50.0,
+            "low_up_pct": 50.0,
+            "low_down_pct": 50.0,
+            "mid_up_pct": 50.0,
+            "mid_down_pct": 50.0,
+            "high_up_pct": 50.0,
+            "high_down_pct": 50.0,
             "depth_pct": 50.0,
             "low_hz": 120.0,
             "high_hz": 2500.0,
             "attack_ms": 10.0,
-            "release_ms": 120.0
+            "release_ms": 200.0
           }
         }
       ]
