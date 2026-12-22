@@ -13,10 +13,14 @@ export interface MultibandTables {
 }
 
 export const BANDS = [
-  { key: "low_pct", name: "Low" },
-  { key: "mid_pct", name: "Mid" },
-  { key: "high_pct", name: "High" },
+  { name: "Low", up: "low_up_pct", down: "low_down_pct" },
+  { name: "Mid", up: "mid_up_pct", down: "mid_down_pct" },
+  { name: "High", up: "high_up_pct", down: "high_down_pct" },
 ] as const;
+
+/** A band's two amounts, and the edge of its window that sets each. */
+export const EDGES = ["up", "down"] as const;
+export type Edge = (typeof EDGES)[number];
 
 export type SplitKey = "low_hz" | "high_hz";
 
@@ -45,9 +49,9 @@ export function splitRange(
     : [Math.min(max, Math.max(min, lowHz * t.min_split_ratio)), max];
 }
 
-/** How far (dB) a band may be turned up and down at `pct` of its amount. */
-export function limitsDb(pct: number, t: MultibandTables): { up: number; down: number } {
-  return { up: (t.max_up_db * pct) / 100, down: (-t.max_down_db * pct) / 100 };
+/** How far (dB, signed) a band may be turned in one direction at `pct` of that amount. */
+export function limitDb(edge: Edge, pct: number, t: MultibandTables): number {
+  return ((edge === "up" ? t.max_up_db : -t.max_down_db) * pct) / 100;
 }
 
 /** The range each band's gain covers over the sound, zero included. */

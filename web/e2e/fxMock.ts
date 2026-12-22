@@ -364,9 +364,11 @@ function mockTrace(
   if (m.type === "multiband_compressor") {
     // Not the module's gains (tests/test_fx_multiband.py has those): each band's sound is taken
     // as its limits, down while the sound is loud and up while it is quiet.
-    const bandsDb = ["low_pct", "mid_pct", "high_pct"].map((key) => {
-      const amount = (num(p, key, 50) / 100) * (num(p, "depth_pct", 100) / 100);
-      return levelDb.map((level) => (level > -20 ? -24 * amount : level > -60 ? 18 * amount : 0));
+    const depth = num(p, "depth_pct", 100) / 100;
+    const bandsDb = ["low", "mid", "high"].map((band) => {
+      const up = 24 * depth * (num(p, `${band}_up_pct`, 80) / 100);
+      const down = -24 * depth * (num(p, `${band}_down_pct`, 80) / 100);
+      return levelDb.map((level) => (level > -20 ? down : level > -60 ? up : 0));
     });
     gainDb.forEach((_, h) => (gainDb[h] = Math.min(0, ...bandsDb.map((b) => b[h]))));
     return { hop, levelDb, gainDb, bandsDb };

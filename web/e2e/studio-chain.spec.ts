@@ -1570,44 +1570,60 @@ test.describe("Multiband compressor card", () => {
     await renderSettled(app);
   });
 
-  test("P12 band amounts, splits, a Mix, and presets that set the amounts", async ({ app }) => {
-    const names = ["Low amount", "Mid amount", "High amount", "Low / mid split", "Mid / high split"];
-    for (const name of [...names, "Depth", "Attack", "Release", "Mix"]) {
+  test("P12 up and down per band, splits, a Mix, and presets that set the amounts", async ({ app }) => {
+    const names = ["Low up", "Low down", "Mid up", "Mid down", "High up", "High down"];
+    for (const name of [...names, "Low / mid split", "Mid / high split", "Depth", "Attack", "Release", "Mix"]) {
       await expect(slider(app, name)).toBeVisible();
     }
     await card(app).getByRole("button", { name: /Presets/ }).click();
     await app.getByRole("menuitem", { name: "Tight low end" }).click();
-    expect(await value(app, "Low amount")).toBe(90);
-    expect(await value(app, "High amount")).toBe(20);
+    expect(await value(app, "Low up")).toBe(30);
+    expect(await value(app, "Low down")).toBe(100);
+    expect(await value(app, "High up")).toBe(20);
   });
 
-  test("S29 a band's edges drag its amount, either way, and one drag undoes in one step", async ({ app }) => {
-    const before = await value(app, "Mid amount");
-    await drag(app, slider(app, "Mid amount"), 0, -20, false);
-    // While dragging the label gives how far the band may move, up and down.
-    await expect(gains(app)).toHaveText([/^\+\d+\/-\d+$/]);
-    await app.mouse.up();
-    const up = await value(app, "Mid amount");
-    expect(up).toBeGreaterThan(before + 15);
-    await expect(slider(app, "Mid amount")).toBeFocused();
+  test("S29 each edge drags its own amount, and one drag undoes in one step", async ({ app }) => {
+    await drag(app, slider(app, "Mid up"), 0, 20);
+    const up = await value(app, "Mid up");
+    expect(up).toBeLessThan(65);
+    expect(up % 1).toBe(0);
+    expect(await value(app, "Mid down")).toBe(80);
+    await expect(slider(app, "Mid up")).toBeFocused();
     await app.keyboard.press("Control+z");
-    expect(await value(app, "Mid amount")).toBe(before);
+    expect(await value(app, "Mid up")).toBe(80);
 
-    // The lower edge is the same value: away from the zero line is more.
-    const lower = card(app).locator(".sfx-mb-amount").nth(1).locator(".sfx-mb-edge").nth(1);
-    await drag(app, lower, 0, 20);
-    expect(await value(app, "Mid amount")).toBeGreaterThan(before + 10);
-    await lower.dblclick();
-    expect(await value(app, "Mid amount")).toBe(60);
-    // The other bands kept theirs.
-    expect(await value(app, "Low amount")).toBe(60);
+    // The lower edge: away from the zero line is more.
+    await drag(app, slider(app, "Mid down"), 0, 10);
+    expect(await value(app, "Mid down")).toBeGreaterThan(85);
+    expect(await value(app, "Mid up")).toBe(80);
+    await slider(app, "Mid down").dblclick();
+    expect(await value(app, "Mid down")).toBe(80);
+    expect(await value(app, "Low down")).toBe(80);
   });
 
-  test("S29 an amount of 0 can still be grabbed", async ({ app }) => {
-    await typeIn(app, "Low amount", "0");
-    expect(await value(app, "Low amount")).toBe(0);
-    await drag(app, slider(app, "Low amount"), 0, -30);
-    expect(await value(app, "Low amount")).toBeGreaterThan(20);
+  test("S29 Alt while dragging moves both edges of the band together", async ({ app }) => {
+    await typeIn(app, "Mid down", "50");
+    await app.waitForTimeout(700); // past the time in which edits join into one undo step
+    await app.keyboard.down("Alt");
+    await drag(app, slider(app, "Mid up"), 0, 20);
+    await app.keyboard.up("Alt");
+    const [up, down] = [await value(app, "Mid up"), await value(app, "Mid down")];
+    expect(up).toBeLessThan(65);
+    // Both moved by the same amount, so they keep their distance.
+    expect(Math.abs(up - down - 30)).toBeLessThanOrEqual(1);
+    expect(await value(app, "Low up")).toBe(80);
+    await app.keyboard.press("Control+z");
+    expect(await value(app, "Mid up")).toBe(80);
+    expect(await value(app, "Mid down")).toBe(50);
+  });
+
+  test("S29 an amount of 0 can still be grabbed, both ways", async ({ app }) => {
+    for (const [name, dy] of [["Low up", -30], ["Low down", 30]] as const) {
+      await typeIn(app, name, "0");
+      expect(await value(app, name)).toBe(0);
+      await drag(app, slider(app, name), 0, dy);
+      expect(await value(app, name)).toBeGreaterThan(20);
+    }
   });
 
   test("S29 the splits drag by line or tag and stay an octave apart", async ({ app }) => {
@@ -1625,8 +1641,17 @@ test.describe("Multiband compressor card", () => {
   });
 
   test("S29 the handles take the slider keys, in Tab order from low to high", async ({ app }) => {
-    await slider(app, "Low amount").focus();
-    const order = ["Low amount", "Low / mid split", "Mid amount", "Mid / high split", "High amount"];
+    await slider(app, "Low up").focus();
+    const order = [
+      "Low up",
+      "Low down",
+      "Low / mid split",
+      "Mid up",
+      "Mid down",
+      "Mid / high split",
+      "High up",
+      "High down",
+    ];
     for (const name of order) {
       await expect(slider(app, name)).toBeFocused();
       const before = await value(app, name);
@@ -1634,34 +1659,33 @@ test.describe("Multiband compressor card", () => {
       expect(await value(app, name)).toBeGreaterThan(before);
       await app.keyboard.press("PageDown");
       expect(await value(app, name)).toBeLessThan(before);
-      // From a split's handle the next stop is its typed value.
+      // After a handle comes its typed value.
       await app.keyboard.press("Tab");
-      if (name.includes("split")) {
-        await app.keyboard.press("Tab");
-      }
+      await expect(card(app).getByRole("button", { name: `${name} value, type to set` })).toBeFocused();
+      await app.keyboard.press("Tab");
     }
-    await slider(app, "Mid amount").focus();
+    await slider(app, "Mid up").focus();
     await app.keyboard.press("End");
-    expect(await value(app, "Mid amount")).toBe(100);
+    expect(await value(app, "Mid up")).toBe(100);
     await app.keyboard.press("Home");
-    expect(await value(app, "Mid amount")).toBe(0);
+    expect(await value(app, "Mid up")).toBe(0);
     expect(await keydownPrevented(app, { key: "ArrowRight", code: "ArrowRight", shiftKey: true })).toBe(true);
-    await expect(slider(app, "Mid amount")).toHaveAttribute("aria-valuetext", "0.1%");
+    await expect(slider(app, "Mid up")).toHaveAttribute("aria-valuetext", "0.1%");
   });
 
   test("S29 a value can be typed; Escape keeps the old one and the Studio open", async ({ app }) => {
-    await typeIn(app, "High amount", "35");
-    expect(await value(app, "High amount")).toBe(35);
-    await typeIn(app, "High amount", "80", "Escape");
-    expect(await value(app, "High amount")).toBe(35);
-    await expect(card(app).getByRole("button", { name: "High amount value, type to set" })).toBeFocused();
+    await typeIn(app, "High down", "35");
+    expect(await value(app, "High down")).toBe(35);
+    await typeIn(app, "High down", "80", "Escape");
+    expect(await value(app, "High down")).toBe(35);
+    await expect(card(app).getByRole("button", { name: "High down value, type to set" })).toBeFocused();
     await expect(card(app)).toBeVisible();
     // Opened and left as it was: not an edit, so undo still reaches the last real one.
-    await card(app).getByRole("button", { name: "Mid amount value, type to set" }).click();
+    await card(app).getByRole("button", { name: "Mid up value, type to set" }).click();
     await app.keyboard.press("Tab");
-    await slider(app, "Low amount").focus();
+    await slider(app, "Low up").focus();
     await app.keyboard.press("Control+z");
-    expect(await value(app, "High amount")).toBe(60);
+    expect(await value(app, "High down")).toBe(80);
     await typeIn(app, "Mid / high split", "4k");
     expect(await value(app, "Mid / high split")).toBe(4000);
   });

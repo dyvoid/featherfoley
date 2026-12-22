@@ -34,9 +34,9 @@ After v1:
   envelope were tuned on synthetic takes, not recordings: run `featherfoley hits` on real
   knocks, footsteps and ringing metal and check the cuts; the constants top `backend/hits.py`.
 
-- Multiband compressor: its pull, limits and thresholds top `backend/fx/multiband.py` and were set
-  on measurements, not listening. Footsteps move by up to about 7 dB and a steady machine not at
-  all, so it may need to act sooner or further.
+- Multiband compressor: its target level and zone top `backend/fx/multiband.py`. It lifts a
+  recording's noise with its quiet parts (by up to about 17 dB on footsteps at full Up); if that
+  gets in the way, a floor below which nothing is lifted is the fix, not a lower limit.
 
 - Loop search ([ADR 0030](docs/adr/0030-loop-search-on-the-backend.md)) still gives one-shots
   with a long decaying tail (low-scoring) suggestions.

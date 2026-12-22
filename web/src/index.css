@@ -5119,7 +5119,7 @@ button.ds-check:focus-visible {
   box-shadow: none;
 }
 
-/* A band's Amount: the line at each edge of its window with a grip in its middle, on a taller
+/* A band's Up or Down: the line at that edge of its window with a grip in its middle, on a taller
    strip that takes the pointer, reaching outwards so the two never meet. */
 .sfx-mb-edge {
   position: absolute;
@@ -5155,22 +5155,22 @@ button.ds-check:focus-visible {
   opacity: 0.75;
 }
 
-.sfx-mb-edge.lower {
+.sfx-mb-edge.down {
   margin-top: -9px;
 }
 
-.sfx-mb-edge.lower::before {
+.sfx-mb-edge.down::before {
   top: 8.5px;
 }
 
-.sfx-mb-edge.lower::after {
+.sfx-mb-edge.down::after {
   top: 6px;
 }
 
-.sfx-mb-amount:hover .sfx-mb-edge::before,
-.sfx-mb-amount:hover .sfx-mb-edge::after,
-.sfx-mb-amount:focus-within .sfx-mb-edge::before,
-.sfx-mb-amount:focus-within .sfx-mb-edge::after {
+.sfx-mb-edge:hover::before,
+.sfx-mb-edge:hover::after,
+.sfx-mb-edge:focus::before,
+.sfx-mb-edge:focus::after {
   opacity: 1;
 }
 
@@ -5178,8 +5178,23 @@ button.ds-check:focus-visible {
   outline: none;
 }
 
-.sfx-mb-edge:focus-visible {
+.sfx-mb-edge:focus-visible::after {
   box-shadow: var(--focus-ring);
+}
+
+/* Its value, on the outside and clear of the grip. */
+.sfx-mb-edge-value {
+  position: absolute;
+  display: flex;
+  transform: translate(-50%, 7px);
+}
+
+.sfx-mb-edge-value.up {
+  transform: translate(-50%, calc(-100% - 7px));
+}
+
+.sfx-mb-edge-value .sfx-mb-value {
+  height: 22px;
 }
 
 .sfx-mb-split-line {

@@ -1,8 +1,8 @@
 /**
  * The Multiband compressor's card: one picture that is both the display and most of the controls.
  * Over the spectrum of the sound reaching it, each band has a window for how far it may be
- * turned up and down (its edges are the band's Amount), and the splits between the bands are
- * lines to drag. While playing, a bright line in each window is the gain the band gets right now;
+ * turned up and down (its top edge is the band's Up amount, its bottom edge the Down amount), and
+ * the splits between the bands are lines to drag. While playing, a bright line in each window is the gain the band gets right now;
  * stopped, a dashed range shows how far it moves over the whole sound. The handles follow the
  * pointer at once; the gains come with the render, from the backend's trace (ADR 0042).
  */
@@ -16,8 +16,10 @@ import {
   bandRanges,
   BANDS,
   effectiveSplits,
-  limitsDb,
+  EDGES,
+  limitDb,
   splitRange,
+  type Edge,
   type MultibandTables,
   type SplitKey,
 } from "../multiband";
@@ -32,7 +34,7 @@ const PLOT_H = 216;
 const AXIS_H = 28;
 const MID = TOP + PLOT_H / 2;
 /** dB of gain from the zero line to the plot's edge. */
-const GAIN_SPAN_DB = 26;
+const GAIN_SPAN_DB = 33;
 const MIN_HZ = 20;
 const DECADES = 3;
 /** dB of spectrum the plot shows, from a little above its loudest point. */
@@ -58,7 +60,7 @@ const HZ_TICKS: readonly [number, string][] = [
   [5000, "5k"],
   [10000, "10k"],
 ];
-const DB_TICKS = [12, 0, -12, -24];
+const DB_TICKS = [24, 12, 0, -12, -24];
 
 const FREQS = Float64Array.from({ length: POINTS }, (_, i) => MIN_HZ * 10 ** ((i / (POINTS - 1)) * DECADES));
 
@@ -135,7 +137,7 @@ const parsePercent = (text: string): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** A press on a handle's other part (a band's lower edge, a split's line) focuses its slider, as a
+/** A press on a handle's other part (a split's line) focuses its slider, as a
  * press on the slider itself does. */
 const focusOnPress = (slider: React.RefObject<HTMLElement>) => ({
   onMouseDown: (e: React.MouseEvent) => {
@@ -148,7 +150,7 @@ const focusOnPress = (slider: React.RefObject<HTMLElement>) => ({
  * event (Shift: a tenth of it), so Shift can be pressed mid-drag without a jump. */
 function useHandleDrag(opts: {
   start: () => void;
-  move: (dx: number, dy: number) => void;
+  move: (dx: number, dy: number, e: React.PointerEvent) => void;
   end: () => void;
   reset: () => void;
 }) {
@@ -180,7 +182,7 @@ function useHandleDrag(opts: {
       }
       const k = e.shiftKey ? FINE : 1;
       last.current = { ...d, x: e.clientX, y: e.clientY };
-      opts.move((e.clientX - d.x) * k, (e.clientY - d.y) * k);
+      opts.move((e.clientX - d.x) * k, (e.clientY - d.y) * k, e);
     },
     onPointerUp: stop,
     onPointerCancel: stop,
@@ -214,64 +216,77 @@ function sliderKey(e: React.KeyboardEvent): number | "min" | "max" | null {
   }
 }
 
-/** One band's Amount: a handle on both edges of its window. The upper one takes the focus and
- * the keys; both are the same value. */
-const AmountHandles: React.FC<{
-  name: string;
+/** One of a band's two amounts: a handle on that edge of its window, with its value outside it. */
+const AmountHandle: React.FC<{
+  edge: Edge;
+  label: string;
   tip: string;
   pct: number;
+  /** The band's other amount, which Alt moves along. */
+  otherPct: number;
   defaultPct: number;
-  tables: MultibandTables;
+  /** Pixels from the zero line to this edge at 100%. */
+  fullPx: number;
   left: number;
   width: number;
-  upY: number;
-  downY: number;
-  onChange: (pct: number) => void;
-  onActive: (on: boolean) => void;
-}> = ({ name, tip, pct, defaultPct, tables, left, width, upY, downY, onChange, onActive }) => {
-  // The unrounded value of a drag, so slow and Shift drags add up.
-  const raw = useRef(pct);
-  const slider = useRef<HTMLDivElement>(null);
-  const set = (v: number) => {
-    const next = Number(clamp(v, [0, 100]).toFixed(1));
-    if (next !== pct) {
-      onChange(next);
+  y: number;
+  onChange: (pct: number, otherPct?: number) => void;
+}> = ({ edge, label, tip, pct, otherPct, defaultPct, fullPx, left, width, y, onChange }) => {
+  // The unrounded values of a drag, so slow and Shift drags add up; null while not dragging.
+  const raw = useRef<{ pct: number; other: number } | null>(null);
+  const set = (v: number, other = otherPct, digits = 1) => {
+    const next = Number(clamp(v, [0, 100]).toFixed(digits));
+    if (next !== pct || other !== otherPct) {
+      onChange(next, other === otherPct ? undefined : other);
     }
   };
-  const drag = (edge: "up" | "down") => {
-    const fullPx = Math.abs(toY(edge === "up" ? tables.max_up_db : -tables.max_down_db) - MID);
-    return {
-      start: () => {
-        raw.current = pct;
-        onActive(true);
-      },
-      move: (_dx: number, dy: number) => {
-        raw.current = clamp(raw.current + ((edge === "up" ? -dy : dy) / fullPx) * 100, [0, 100]);
-        set(raw.current);
-      },
-      end: () => onActive(false),
-      reset: () => set(defaultPct),
-    };
+  const drag = useHandleDrag({
+    start: () => {
+      raw.current = { pct, other: otherPct };
+    },
+    move: (_dx, dy, e) => {
+      const d = raw.current;
+      if (!d) {
+        return;
+      }
+      // Away from the zero line is more.
+      const by = ((edge === "up" ? -dy : dy) / fullPx) * 100;
+      const digits = e.shiftKey ? 1 : 0;
+      d.pct = clamp(d.pct + by, [0, 100]);
+      if (e.altKey) {
+        d.other = clamp(d.other + by, [0, 100]);
+        set(d.pct, Number(d.other.toFixed(digits)), digits);
+      } else {
+        set(d.pct, otherPct, digits);
+      }
+    },
+    end: () => {
+      raw.current = null;
+    },
+    reset: () => set(defaultPct),
+  });
+  // Alt is part of the drag here, not a trip to the browser's menu.
+  const keepAlt = (e: React.KeyboardEvent) => {
+    if (e.key === "Alt" && raw.current) {
+      e.preventDefault();
+    }
   };
-  const up = useHandleDrag(drag("up"));
-  const down = useHandleDrag(drag("down"));
-  const title = `${name}: ${pct}% (drag or arrows; Shift: fine; double-click or Ctrl+click: reset). ${tip}`;
   return (
-    <div className="sfx-mb-amount">
+    <>
       <div
-        ref={slider}
         role="slider"
         tabIndex={0}
-        aria-label={`${name} amount`}
+        aria-label={label}
         aria-orientation="vertical"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={pct}
         aria-valuetext={`${pct}%`}
-        className="sfx-mb-edge"
-        style={{ left, width, top: upY }}
-        title={title}
+        className={`sfx-mb-edge ${edge}`}
+        style={{ left, width, top: y }}
+        title={`${label}: ${pct}% (drag or arrows; Shift: fine; Alt: both edges; double-click or Ctrl+click: reset). ${tip}`}
         onKeyDown={(e) => {
+          keepAlt(e);
           const step = sliderKey(e);
           if (step !== null) {
             e.preventDefault();
@@ -279,10 +294,19 @@ const AmountHandles: React.FC<{
             set(step === "min" ? 0 : step === "max" ? 100 : pct + step);
           }
         }}
-        {...up}
+        onKeyUp={keepAlt}
+        {...drag}
       />
-      <div className="sfx-mb-edge lower" aria-hidden="true" style={{ left, width, top: downY }} title={title} {...down} {...focusOnPress(slider)} />
-    </div>
+      <div className={`sfx-mb-edge-value ${edge}`} style={{ left: left + width / 2, top: y }}>
+        <TypedValue
+          label={label}
+          text={`${Number(pct.toFixed(1))}%`}
+          value={pct}
+          parse={parsePercent}
+          onCommit={(v) => set(v)}
+        />
+      </div>
+    </>
   );
 };
 
@@ -388,7 +412,6 @@ function useSpectrum(live: DynamicsLive | null, hop: number | null): { db: Float
 
 export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> = (p) => {
   const tables = p.def.tables as unknown as MultibandTables;
-  const [dragging, setDragging] = useState<number | null>(null);
   const trace = p.live?.trace ?? null;
   const marked = useMarkedHop(trace, p.live);
   const hop = marked?.now ? marked.hop : null;
@@ -396,7 +419,6 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
   const spectrum = useSpectrum(p.live, hop);
 
   const depth = valueOf(p, "depth_pct", 100) / 100;
-  const amounts = BANDS.map((b) => valueOf(p, b.key, 0));
   // A sound's highs end at half its sample rate: the splits and the curve end there too.
   const nyquist = (p.live?.sampleRate ?? 48000) / 2;
   const splits = effectiveSplits(valueOf(p, "low_hz", 120), valueOf(p, "high_hz", 2500), nyquist, tables);
@@ -420,23 +442,16 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
     return `0,${TOP + PLOT_H} ${pts.join(" ")} ${x.toFixed(1)},${TOP + PLOT_H}`;
   }, [spectrum, nyquist]);
 
-  const bands = BANDS.map((b, i) => {
-    const s = schemaOf(p.def, b.key);
-    const limits = limitsDb(amounts[i], tables);
-    return {
-      ...b,
-      i,
-      schema: s,
-      pct: amounts[i],
-      limits,
-      x: edges[i] + PAD_X,
-      width: Math.max(0, edges[i + 1] - edges[i] - 2 * PAD_X),
-      upY: Math.min(toY(limits.up), MID - MIN_GRIP_PX),
-      downY: Math.max(toY(limits.down), MID + MIN_GRIP_PX),
-      range: p.module.enabled ? ranges?.[i] ?? null : null,
-      now: p.module.enabled && hop !== null ? trace?.bandsDb?.[i]?.[hop] ?? null : null,
-    };
-  });
+  const bands = BANDS.map((b, i) => ({
+    name: b.name,
+    x: edges[i] + PAD_X,
+    width: Math.max(0, edges[i + 1] - edges[i] - 2 * PAD_X),
+    // The window is what the band may do at this Depth; its handles show the amounts alone.
+    top: toY(limitDb("up", valueOf(p, b.up, 0), tables) * depth),
+    bottom: toY(limitDb("down", valueOf(p, b.down, 0), tables) * depth),
+    range: p.module.enabled ? ranges?.[i] ?? null : null,
+    now: p.module.enabled && hop !== null ? trace?.bandsDb?.[i]?.[hop] ?? null : null,
+  }));
   const splitProps = (["low_hz", "high_hz"] as const).map((key: SplitKey, i) => {
     const s = schemaOf(p.def, key);
     return {
@@ -457,25 +472,35 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
     };
   });
 
-  const amountHandles = (i: number) => {
-    const b = bands[i];
-    return (
-      <AmountHandles
-        key={b.key}
-        name={b.name}
-        tip={b.schema.description ?? ""}
-        pct={b.pct}
-        defaultPct={Number(b.schema.default)}
-        tables={tables}
-        left={GUTTER + b.x}
-        width={b.width}
-        upY={b.upY}
-        downY={b.downY}
-        onChange={(v) => setParam(p, b.key, v)}
-        onActive={(on) => setDragging(on ? i : null)}
-      />
-    );
-  };
+  const amountHandles = (i: number) =>
+    EDGES.map((edge) => {
+      const [key, otherKey] = edge === "up" ? [BANDS[i].up, BANDS[i].down] : [BANDS[i].down, BANDS[i].up];
+      const s = schemaOf(p.def, key);
+      const pct = valueOf(p, key, 0);
+      const y = toY(limitDb(edge, pct, tables));
+      return (
+        <AmountHandle
+          key={edge}
+          edge={edge}
+          label={s.title ?? key}
+          tip={s.description ?? ""}
+          pct={pct}
+          otherPct={valueOf(p, otherKey, 0)}
+          defaultPct={Number(s.default)}
+          fullPx={Math.abs(toY(limitDb(edge, 100, tables)) - MID)}
+          left={GUTTER + bands[i].x}
+          width={bands[i].width}
+          y={edge === "up" ? Math.min(y, MID - MIN_GRIP_PX) : Math.max(y, MID + MIN_GRIP_PX)}
+          // One undo step per drag, also when Alt is pressed halfway: named by the band.
+          onChange={(v, other) =>
+            p.onChange(
+              { ...p.module.params, [key]: v, ...(other === undefined ? {} : { [otherKey]: other }) },
+              BANDS[i].name
+            )
+          }
+        />
+      );
+    });
 
   return (
     <div className="sfx-card-layout sfx-card-row">
@@ -516,13 +541,13 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
           ))}
           {area && <polygon className="sfx-mb-input" points={area} />}
           {bands.map((b) => (
-            <g key={b.key}>
+            <g key={b.name}>
               <rect
                 className="sfx-mb-window"
                 x={b.x}
-                y={toY(b.limits.up * depth)}
+                y={b.top}
                 width={b.width}
-                height={toY(b.limits.down * depth) - toY(b.limits.up * depth)}
+                height={b.bottom - b.top}
               />
               <line className="sfx-mb-zero" x1={b.x} y1={MID} x2={b.x + b.width} y2={MID} />
               {b.range && b.now === null && (
@@ -561,25 +586,16 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
             </g>
           ))}
         </svg>
-        {bands.map((b) => (
-          <div key={b.key} className="sfx-mb-label" style={{ left: GUTTER + b.i * LABEL_W, width: LABEL_W }}>
-            <Tip text={b.schema.description ?? ""} label={b.name} className="sfx-mb-name">
+        {bands.map((b, i) => (
+          <div key={b.name} className="sfx-mb-label" style={{ left: GUTTER + i * LABEL_W, width: LABEL_W }}>
+            <Tip
+              text={[BANDS[i].up, BANDS[i].down].map((k) => schemaOf(p.def, k).description ?? "").join(" ")}
+              label={b.name}
+              className="sfx-mb-name"
+            >
               {b.name}
             </Tip>
-            <TypedValue
-              label={`${b.name} amount`}
-              text={`${Number(b.pct.toFixed(1))}%`}
-              value={b.pct}
-              parse={parsePercent}
-              onCommit={(v) => setParam(p, b.key, Number(clamp(v, [0, 100]).toFixed(1)))}
-            />
-            {dragging === b.i ? (
-              <span className="sfx-mb-db ds-tnum">
-                {signed(b.limits.up * depth, 0)}/{signed(b.limits.down * depth, 0)}
-              </span>
-            ) : (
-              b.now !== null && <span className="sfx-mb-db ds-tnum">{signed(b.now, 1)} dB</span>
-            )}
+            {b.now !== null && <span className="sfx-mb-db ds-tnum">{signed(b.now, 1)} dB</span>}
           </div>
         ))}
         {/* Tab goes through the picture left to right: Low, a split, Mid, a split, High. */}
