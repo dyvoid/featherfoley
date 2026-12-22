@@ -104,7 +104,6 @@ test.describe("Studio, nothing focused", () => {
       await expect(studioPlayButton(app)).not.toHaveClass(/playing/, { timeout: 3000 });
       await expect(timeNow(app)).toHaveText("0:00.00");
       await app.keyboard.press("Space");
-      await app.waitForTimeout(300);
       await expect(studioPlayButton(app)).toHaveClass(/playing/);
       await expect(timeNow(app)).not.toHaveText("0:01.00");
     });

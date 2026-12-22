@@ -4,6 +4,8 @@ import {
   expect,
   openPage,
   openStudio,
+  playheadAdvances,
+  playheadWraps,
   studioFront,
   studioPlayButton,
   test,
@@ -24,11 +26,12 @@ test.describe("Studio, Seamless Loop candidates", () => {
     await chips.last().click();
     await studioPlayButton(app).click();
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await app.waitForTimeout(500);
+    await playheadAdvances(app);
     await chips.first().click();
 
-    // Falling back to file playback would run to the end (~5.6 s) and stop.
-    await app.waitForTimeout(6_500);
+    // Falling back to file playback would run to the end (~5.6 s) and stop without coming round
+    // again: the first jump back may be the switch itself, the second is the loop.
+    await playheadWraps(app, 2, 15_000);
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
   });
 });
@@ -155,7 +158,7 @@ test.describe("Studio, loop baked on the backend", () => {
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
     await expect.poll(() => api.fx.loopCalls.some((c) => c.audio && c.answer)).toBe(true);
-    await app.waitForTimeout(1500);
+    await playheadAdvances(app, 0.5);
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).not.toHaveClass(/playing/);

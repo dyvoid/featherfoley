@@ -753,6 +753,39 @@ export const inspector = (page: Page) => page.locator(".sfx-inspector");
 export const studioPlayButton = (page: Page) =>
   studioFront(page).locator(".sfx-tp-play-btn:visible");
 
+/** The Studio transport's position readout, in seconds. */
+export async function playheadSeconds(page: Page): Promise<number> {
+  const text = (await studioFront(page).locator(".sfx-tp-time:visible span").first().textContent()) ?? "";
+  const [m, s] = text.split(":");
+  return Number(m) * 60 + Number(s);
+}
+
+/**
+ * Wait until the Studio playhead has jumped back `times` times while playing: a loop came round
+ * (a jump made by picking another region counts too). Proves looping without a fixed wait.
+ */
+export async function playheadWraps(page: Page, times = 1, timeout = 10_000): Promise<void> {
+  let last = await playheadSeconds(page);
+  let wraps = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await playheadSeconds(page);
+        if (now < last) wraps++;
+        last = now;
+        return wraps;
+      },
+      { timeout, intervals: [50] }
+    )
+    .toBeGreaterThanOrEqual(times);
+}
+
+/** Wait until the Studio playhead has moved on by `seconds` from where it is now. */
+export async function playheadAdvances(page: Page, seconds = 0.2): Promise<void> {
+  const from = await playheadSeconds(page);
+  await expect.poll(() => playheadSeconds(page), { intervals: [50] }).toBeGreaterThanOrEqual(from + seconds);
+}
+
 /** The Studio toolbar's Download button (opens the Download dialog). */
 export const downloadButton = (page: Page) => page.getByRole("button", { name: "Download", exact: true });
 

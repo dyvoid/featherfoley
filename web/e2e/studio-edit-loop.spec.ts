@@ -5,6 +5,7 @@ import {
   expect,
   openPage,
   openStudio,
+  playheadWraps,
   showTab,
   studioFront,
   studioPlayButton,
@@ -26,7 +27,7 @@ test.describe("Studio edit page, Loop toggle", () => {
     await expect(loopToggle(app)).toHaveAttribute("aria-pressed", "true");
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await app.waitForTimeout(1800);
+    await playheadWraps(app);
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
 
     // Switching it off while playing lets it run out and stop.
@@ -55,7 +56,7 @@ test.describe("Studio edit page, Loop toggle", () => {
     await expect(loopToggle(app)).toHaveCount(0);
     await app.keyboard.press("Space");
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
-    await app.waitForTimeout(1800);
+    await playheadWraps(app);
     await expect(studioPlayButton(app)).toHaveClass(/playing/);
   });
 });
