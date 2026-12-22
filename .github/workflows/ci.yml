@@ -79,8 +79,15 @@ jobs:
         run: sh scripts/check.sh web
 
   web-e2e:
-    name: Web E2E (Playwright · mocked API)
+    name: Web E2E (Playwright · mocked API) ${{ matrix.shard }}
     runs-on: ubuntu-latest
+    # The suite is the slowest job: split it over two runners.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    env:
+      E2E_SHARD: ${{ matrix.shard }}
     defaults:
       run:
         working-directory: web
@@ -112,6 +119,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ strategy.job-index }}
           path: web/playwright-report/
           retention-days: 7
