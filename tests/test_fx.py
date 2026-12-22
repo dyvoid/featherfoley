@@ -894,6 +894,7 @@ def test_mix_is_declared_with_its_parameter() -> None:
         "transient_shaper",
         "saturation",
         "bitcrusher",
+        "ring_modulator",
         "de_noise",
     }
     for m in MODULES.values():

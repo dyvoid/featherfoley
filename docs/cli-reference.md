@@ -1558,6 +1558,23 @@ Presets (use their `params` as they are, or as a starting point):
 - Downsampled: `{"mix_pct": 100.0, "bits": 24.0, "rate_hz": 4000.0}`
 - Broken toy: `{"mix_pct": 100.0, "bits": 3.0, "rate_hz": 2500.0}`
 
+### `ring_modulator` (version 1, Creative): Ring modulator
+
+Multiply the sound by a tone for metallic, robotic or bell-like timbres.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `freq_hz` | number | 1.0 to 8000.0 | 440.0 | Hz | The frequency of the tone the sound is multiplied by. Low values throb and roughen it, values near its own pitch turn it metallic, high ones add glassy, bell-like partials. Never above what the sound's sample rate can hold. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Throb: `{"mix_pct": 100.0, "freq_hz": 8.0}`
+- Robot: `{"mix_pct": 100.0, "freq_hz": 50.0}`
+- Metallic: `{"mix_pct": 100.0, "freq_hz": 440.0}`
+- Bell: `{"mix_pct": 100.0, "freq_hz": 1250.0}`
+- Glass: `{"mix_pct": 100.0, "freq_hz": 3000.0}`
+
 ### `pitch` (version 1, Creative): Pitch
 
 Shift the pitch without changing the length.

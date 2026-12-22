@@ -11,7 +11,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from . import bitcrush, dsp, pitch, saturation, traces, transient
+from . import bitcrush, dsp, pitch, ringmod, saturation, traces, transient
 from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -458,6 +458,37 @@ BITCRUSHER_PRESETS = (
 )
 
 
+# ----- Ring modulator -----
+
+
+class RingModulatorParams(MixParams):
+    freq_hz: float = _num(
+        440.0,
+        1.0,
+        8000.0,
+        "Tone",
+        "Hz",
+        scale="log",
+        step=1,
+        tip="The frequency of the tone the sound is multiplied by. Low values throb and roughen"
+        " it, values near its own pitch turn it metallic, high ones add glassy, bell-like"
+        " partials. Never above what the sound's sample rate can hold.",
+    )
+
+
+def _ring_modulator(x: dsp.Audio, sr: int, p: RingModulatorParams) -> Processed:
+    return Processed(ringmod.modulate(x, sr, p.freq_hz))
+
+
+RING_MODULATOR_PRESETS = (
+    Preset("Throb", {"freq_hz": 8.0}),
+    Preset("Robot", {"freq_hz": 50.0}),
+    Preset("Metallic", {"freq_hz": 440.0}),
+    Preset("Bell", {"freq_hz": 1250.0}),
+    Preset("Glass", {"freq_hz": 3000.0}),
+)
+
+
 # ----- EQ -----
 
 EQ_MIN_HZ = 20.0
@@ -670,6 +701,18 @@ MODULES: dict[str, ModuleDef] = {
             _bitcrusher,
             category="Creative",
             presets=BITCRUSHER_PRESETS,
+            delta=True,
+            mix=True,
+        ),
+        ModuleDef(
+            "ring_modulator",
+            1,
+            "Ring modulator",
+            "Multiply the sound by a tone for metallic, robotic or bell-like timbres.",
+            RingModulatorParams,
+            _ring_modulator,
+            category="Creative",
+            presets=RING_MODULATOR_PRESETS,
             delta=True,
             mix=True,
         ),

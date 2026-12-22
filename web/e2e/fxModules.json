@@ -1002,6 +1002,84 @@
       ]
     },
     {
+      "type": "ring_modulator",
+      "version": 1,
+      "label": "Ring modulator",
+      "description": "Multiply the sound by a tone for metallic, robotic or bell-like timbres.",
+      "category": "Creative",
+      "changes_length": false,
+      "delta": true,
+      "trace": false,
+      "tables": {},
+      "mix": true,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "mix_pct": {
+            "default": 100.0,
+            "description": "How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "scale": "linear",
+            "step": 1,
+            "title": "Mix",
+            "type": "number",
+            "unit": "%"
+          },
+          "freq_hz": {
+            "default": 440.0,
+            "description": "The frequency of the tone the sound is multiplied by. Low values throb and roughen it, values near its own pitch turn it metallic, high ones add glassy, bell-like partials. Never above what the sound's sample rate can hold.",
+            "maximum": 8000.0,
+            "minimum": 1.0,
+            "scale": "log",
+            "step": 1,
+            "title": "Tone",
+            "type": "number",
+            "unit": "Hz"
+          }
+        },
+        "title": "RingModulatorParams",
+        "type": "object"
+      },
+      "presets": [
+        {
+          "name": "Throb",
+          "params": {
+            "mix_pct": 100.0,
+            "freq_hz": 8.0
+          }
+        },
+        {
+          "name": "Robot",
+          "params": {
+            "mix_pct": 100.0,
+            "freq_hz": 50.0
+          }
+        },
+        {
+          "name": "Metallic",
+          "params": {
+            "mix_pct": 100.0,
+            "freq_hz": 440.0
+          }
+        },
+        {
+          "name": "Bell",
+          "params": {
+            "mix_pct": 100.0,
+            "freq_hz": 1250.0
+          }
+        },
+        {
+          "name": "Glass",
+          "params": {
+            "mix_pct": 100.0,
+            "freq_hz": 3000.0
+          }
+        }
+      ]
+    },
+    {
       "type": "pitch",
       "version": 1,
       "label": "Pitch",

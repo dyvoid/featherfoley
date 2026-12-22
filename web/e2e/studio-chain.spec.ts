@@ -1502,3 +1502,15 @@ test("P12 the De-noise card: Floor stays in view, disabled while Auto floor sets
   await expect(auto).toHaveAttribute("aria-checked", "true");
   await expect(card.getByRole("slider", { name: "Reduction", exact: true })).toHaveAttribute("aria-valuenow", "24");
 });
+
+test("P12 the Ring modulator's card: a Tone knob, a Mix, and presets that set the tone", async ({ app }) => {
+  await openStudio(app);
+  await addModule(app, "Ring modulator");
+  const card = moduleCard(app, "Ring modulator");
+  for (const knob of ["Tone", "Mix"]) {
+    await expect(card.getByRole("slider", { name: knob, exact: true })).toBeVisible();
+  }
+  await card.getByRole("button", { name: /Presets/ }).click();
+  await app.getByRole("menuitem", { name: "Bell" }).click();
+  await expect(card.getByRole("slider", { name: "Tone", exact: true })).toHaveAttribute("aria-valuenow", "1250");
+});

@@ -216,9 +216,10 @@ function renderModule(
     case "transient_shaper":
     case "saturation":
     case "bitcrusher":
+    case "ring_modulator":
     case "de_noise":
       // Stand-ins: the processing itself is in backend/fx/ (transient.py, saturation.py,
-      // bitcrush.py), tested in pytest.
+      // bitcrush.py, ringmod.py), tested in pytest.
       return chs.map((ch) => ch.slice());
     default:
       throw new Error(`unknown module type ${m.type}`);
