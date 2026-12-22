@@ -1656,6 +1656,12 @@ test.describe("Multiband compressor card", () => {
     expect(await value(app, "High amount")).toBe(35);
     await expect(card(app).getByRole("button", { name: "High amount value, type to set" })).toBeFocused();
     await expect(card(app)).toBeVisible();
+    // Opened and left as it was: not an edit, so undo still reaches the last real one.
+    await card(app).getByRole("button", { name: "Mid amount value, type to set" }).click();
+    await app.keyboard.press("Tab");
+    await slider(app, "Low amount").focus();
+    await app.keyboard.press("Control+z");
+    expect(await value(app, "High amount")).toBe(60);
     await typeIn(app, "Mid / high split", "4k");
     expect(await value(app, "Mid / high split")).toBe(4000);
   });

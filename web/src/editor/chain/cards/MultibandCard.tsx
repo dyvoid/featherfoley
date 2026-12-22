@@ -13,7 +13,7 @@ import { averageSpectrumDb, binsToCurveDb, frameSpectrumDb } from "../../audio/s
 import { parseHz } from "../../panels/EqBandPopover";
 import { formatParam } from "../describe";
 import {
-  bandReadout,
+  bandRanges,
   BANDS,
   effectiveSplits,
   limitsDb,
@@ -46,7 +46,7 @@ const MIN_GRIP_PX = 10;
 const LABEL_W = W / 3;
 /** Room between a band's window and its splits (px). */
 const PAD_X = 5;
-const TAG_W = 82;
+const TAG_W = 88;
 /** Shift drags at this share of the speed, as on the knobs. */
 const FINE = 0.1;
 const SEMITONE = Math.pow(2, 1 / 12);
@@ -81,12 +81,14 @@ const TypedValue: React.FC<{
   const [typing, setTyping] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const done = useRef(false);
+  const shown = String(Number(value.toPrecision(6)));
   const finish = (commit: boolean, refocus: boolean) => {
     if (done.current || typing === null) {
       return;
     }
     done.current = true;
-    const v = commit && typing.trim() !== "" ? parse(typing) : null;
+    // Left as it was: no edit, so no undo step.
+    const v = commit && typing.trim() !== shown ? parse(typing) : null;
     if (v !== null && Number.isFinite(v)) {
       onCommit(v);
     }
@@ -103,7 +105,7 @@ const TypedValue: React.FC<{
       aria-label={`${label} value, type to set`}
       onClick={() => {
         done.current = false;
-        setTyping(String(Number(value.toPrecision(6))));
+        setTyping(shown);
       }}
     >
       {text}
@@ -279,7 +281,7 @@ const AmountHandles: React.FC<{
         }}
         {...up}
       />
-      <div className="sfx-mb-edge" aria-hidden="true" style={{ left, width, top: downY }} title={title} {...down} {...focusOnPress(slider)} />
+      <div className="sfx-mb-edge lower" aria-hidden="true" style={{ left, width, top: downY }} title={title} {...down} {...focusOnPress(slider)} />
     </div>
   );
 };
@@ -390,21 +392,20 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
   const trace = p.live?.trace ?? null;
   const marked = useMarkedHop(trace, p.live);
   const hop = marked?.now ? marked.hop : null;
-  const readout = useMemo(() => bandReadout(trace?.bandsDb, hop), [trace, hop]);
+  const ranges = useMemo(() => bandRanges(trace?.bandsDb), [trace]);
   const spectrum = useSpectrum(p.live, hop);
 
   const depth = valueOf(p, "depth_pct", 100) / 100;
   const amounts = BANDS.map((b) => valueOf(p, b.key, 0));
-  const splits = effectiveSplits(valueOf(p, "low_hz", 120), valueOf(p, "high_hz", 2500), tables);
+  // A sound's highs end at half its sample rate: the splits and the curve end there too.
+  const nyquist = (p.live?.sampleRate ?? 48000) / 2;
+  const splits = effectiveSplits(valueOf(p, "low_hz", 120), valueOf(p, "high_hz", 2500), nyquist, tables);
   const edges = [0, toX(splits[0]), toX(splits[1]), W];
   // The splits' tags sit under their lines, apart when the lines are too close for both.
-  const tagsMeet = edges[2] - edges[1] < TAG_W + 4;
-  const tagLefts = tagsMeet
-    ? [(edges[1] + edges[2]) / 2 - TAG_W - 2, (edges[1] + edges[2]) / 2 + 2]
-    : [edges[1] - TAG_W / 2, edges[2] - TAG_W / 2];
+  const pair = Math.max(edges[2] - edges[1], TAG_W + 4);
+  const middle = (edges[1] + edges[2]) / 2;
+  const tagLefts = [middle - pair / 2 - TAG_W / 2, Math.min(W, middle + pair / 2 + TAG_W / 2) - TAG_W];
 
-  // A sound's highs end at half its sample rate: the curve ends there too.
-  const nyquist = (p.live?.sampleRate ?? 48000) / 2;
   const area = useMemo(() => {
     if (!spectrum) {
       return null;
@@ -432,7 +433,8 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
       width: Math.max(0, edges[i + 1] - edges[i] - 2 * PAD_X),
       upY: Math.min(toY(limits.up), MID - MIN_GRIP_PX),
       downY: Math.max(toY(limits.down), MID + MIN_GRIP_PX),
-      gain: p.module.enabled ? readout?.[i] ?? null : null,
+      range: p.module.enabled ? ranges?.[i] ?? null : null,
+      now: p.module.enabled && hop !== null ? trace?.bandsDb?.[i]?.[hop] ?? null : null,
     };
   });
   const splitProps = (["low_hz", "high_hz"] as const).map((key: SplitKey, i) => {
@@ -446,7 +448,12 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
       range: splitRange(key, [Number(s.minimum), Number(s.maximum)], splits, tables),
       defaultHz: Number(s.default),
       tagLeft: tagLefts[i],
-      onChange: (v: number) => setParam(p, key, v),
+      // A chain made elsewhere can hold an upper split closer than an octave. It is shown where it
+      // works; moving the lower one keeps it there instead of letting it follow.
+      onChange: (v: number) =>
+        key === "low_hz" && splits[1] > valueOf(p, "high_hz", 2500)
+          ? p.onChange({ ...p.module.params, low_hz: v, high_hz: splits[1] }, key)
+          : setParam(p, key, v),
     };
   });
 
@@ -518,36 +525,36 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
                 height={toY(b.limits.down * depth) - toY(b.limits.up * depth)}
               />
               <line className="sfx-mb-zero" x1={b.x} y1={MID} x2={b.x + b.width} y2={MID} />
-              {b.gain && b.gain.now === null && (
+              {b.range && b.now === null && (
                 <>
                   <rect
                     className="sfx-mb-range"
                     x={b.x}
-                    y={toY(b.gain.max)}
+                    y={toY(b.range.max)}
                     width={b.width}
-                    height={toY(b.gain.min) - toY(b.gain.max)}
+                    height={toY(b.range.min) - toY(b.range.max)}
                   />
                   <path
                     className="sfx-mb-range-edge"
-                    d={`M${b.x} ${toY(b.gain.max)}h${b.width}M${b.x} ${toY(b.gain.min)}h${b.width}`}
+                    d={`M${b.x} ${toY(b.range.max)}h${b.width}M${b.x} ${toY(b.range.min)}h${b.width}`}
                   />
                 </>
               )}
-              {b.gain && b.gain.now !== null && (
+              {b.now !== null && (
                 <>
                   <rect
                     className="sfx-mb-gain"
                     x={b.x}
-                    y={Math.min(MID, toY(b.gain.now))}
+                    y={Math.min(MID, toY(b.now))}
                     width={b.width}
-                    height={Math.abs(toY(b.gain.now) - MID)}
+                    height={Math.abs(toY(b.now) - MID)}
                   />
                   <line
                     className="sfx-mb-now"
                     x1={b.x}
-                    y1={toY(b.gain.now)}
+                    y1={toY(b.now)}
                     x2={b.x + b.width}
-                    y2={toY(b.gain.now)}
+                    y2={toY(b.now)}
                   />
                 </>
               )}
@@ -571,8 +578,7 @@ export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> 
                 {signed(b.limits.up * depth, 0)}/{signed(b.limits.down * depth, 0)}
               </span>
             ) : (
-              b.gain &&
-              b.gain.now !== null && <span className="sfx-mb-db ds-tnum">{signed(b.gain.now, 1)} dB</span>
+              b.now !== null && <span className="sfx-mb-db ds-tnum">{signed(b.now, 1)} dB</span>
             )}
           </div>
         ))}

@@ -20,9 +20,16 @@ export const BANDS = [
 
 export type SplitKey = "low_hz" | "high_hz";
 
-/** The splits the module works with: the upper one is kept its least distance from the lower. */
-export function effectiveSplits(lowHz: number, highHz: number, t: MultibandTables): [number, number] {
-  return [lowHz, Math.max(highHz, lowHz * t.min_split_ratio)];
+/** The splits the module works with (multiband.split): the upper one keeps its least distance
+ * from the lower, and neither passes the sound's own highs. */
+export function effectiveSplits(
+  lowHz: number,
+  highHz: number,
+  nyquist: number,
+  t: MultibandTables
+): [number, number] {
+  const top = 0.98 * nyquist;
+  return [Math.min(lowHz, top), Math.min(Math.max(highHz, lowHz * t.min_split_ratio), top)];
 }
 
 /** Where a split may go: its own range, narrowed by the other split. */
@@ -43,16 +50,12 @@ export function limitsDb(pct: number, t: MultibandTables): { up: number; down: n
   return { up: (t.max_up_db * pct) / 100, down: (-t.max_down_db * pct) / 100 };
 }
 
-/** Each band's gain at `hop` (null while stopped), and the range it covers over the sound. */
-export function bandReadout(
-  bandsDb: readonly Float32Array[] | undefined,
-  hop: number | null
-): { now: number | null; min: number; max: number }[] | null {
+/** The range each band's gain covers over the sound, zero included. */
+export function bandRanges(bandsDb: readonly Float32Array[] | undefined): { min: number; max: number }[] | null {
   if (!bandsDb?.length || bandsDb[0].length === 0) {
     return null;
   }
   return bandsDb.map((g) => ({
-    now: hop === null ? null : g[Math.min(hop, g.length - 1)],
     min: g.reduce((a, b) => Math.min(a, b), 0),
     max: g.reduce((a, b) => Math.max(a, b), 0),
   }));

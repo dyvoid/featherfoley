@@ -120,6 +120,7 @@ FX_HEADERS = [
     "X-Fx-Trace-Count",
     "X-Fx-Trace-Min-Db",
     "X-Fx-Trace-Min-At",
+    "X-Fx-Trace-Bands",
 ]
 
 

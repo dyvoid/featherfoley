@@ -184,9 +184,10 @@ unknown sound fails the whole command and changes nothing.
    `best_offset_s` and `best_end_s` fit). `--trim-silence` (on `render` and `apply`) cuts the
    silence from both ends, inside `--start`/`--end` when given; `--silence-threshold -60`
    keeps quieter tails, `-40` cuts a noise floor (default -50 dBFS).
-6. Check a compressor, gate, de-esser or limiter: `featherfoley fx trace chain.json <sound> -m <module id>
-   --json` gives the most it turns the sound down and where, and the reduction over time
-   (`reduction_db`, one value per `step_s`). Same `--start`/`--end` as `render`.
+6. Check a compressor, gate, de-esser, limiter or multiband compressor:
+   `featherfoley fx trace chain.json <sound> -m <module id> --json` gives the most it turns the sound down and where, and the reduction over time
+   (`reduction_db`, one value per `step_s`). For a multiband compressor `bands` adds each band's gain, up and down.
+   Same `--start`/`--end` as `render`.
 
 Output format follows the file extension or `--format` (wav, flac, mp3, ogg, opus), with
 `--bit-depth`, `--bitrate` and `--sample-rate`. Existing files are never overwritten: `render`
