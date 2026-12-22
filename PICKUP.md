@@ -38,6 +38,10 @@ After v1:
   on measurements, not listening. Footsteps move by up to about 7 dB and a steady machine not at
   all, so it may need to act sooner or further.
 
+- The fixed loop crossfade curves ([ADR 0041](docs/adr/0041-loop-crossfade-adapts-per-frequency.md))
+  exist only to compare against the adaptive one: remove `LoopSpec.curve` and the hidden
+  `loop write --curve` once it works well on real sounds.
+
 - Loop search ([ADR 0030](docs/adr/0030-loop-search-on-the-backend.md)) still gives one-shots
   with a long decaying tail (low-scoring) suggestions.
 
