@@ -69,12 +69,19 @@ test.describe("module cards at the panel's full height", () => {
       .locator(".sfx-chain-cards")
       .evaluate((el: HTMLElement) => ({ bar: el.offsetHeight - el.clientHeight, overflows: el.scrollWidth > el.clientWidth }));
 
-  test("every module card fits without scrolling, selected or not", async ({ app }) => {
+  test("every module card fits without scrolling, selected or not; one card alone keeps its height", async ({
+    app,
+  }) => {
     // It adds every module, one render each: it grows with the registry.
     test.slow();
     await app.setViewportSize({ width: 1440, height: 900 });
     await openStudio(app);
-    for (const mod of MODS) await addModule(app, mod);
+    // One card: the rail keeps its scrollbar and the card the height it has with all of them.
+    await addModule(app, "Compressor");
+    expect(await railScrollbar(app)).toEqual({ bar: 10, overflows: false });
+    const alone = (await moduleCard(app, "Compressor").boundingBox())?.height;
+    for (const mod of MODS.filter((m) => m !== "Compressor")) await addModule(app, mod);
+    expect((await moduleCard(app, "Compressor").boundingBox())?.height).toBe(alone);
     const rack = await studioShell(app).locator(".sfx-editor-rack.sfx-studio-panel").evaluate((el) => {
       const probe = document.createElement("div");
       probe.style.height = "var(--sfx-rack-height)";
@@ -85,7 +92,7 @@ test.describe("module cards at the panel's full height", () => {
     });
     expect(rack.height).toBeCloseTo(rack.basis, 0);
     expect(await railScrollbar(app)).toEqual({ bar: 10, overflows: true });
-    // Gain leads the chain and is selected, so each dynamics card shows its hint, not its meter.
+    // With Gain selected, each dynamics card shows its hint, not its meter.
     await moduleRow(app, "Gain").getByRole("button", { name: "Gain", exact: true }).click();
     for (const mod of MODS) {
       expect(await bodyOverflow(app, mod), `${mod} card body scrolls`).toBeLessThanOrEqual(0);
@@ -99,16 +106,5 @@ test.describe("module cards at the panel's full height", () => {
       expect(await bodyOverflow(app, mod), `${mod} card body scrolls when selected`).toBeLessThanOrEqual(0);
       expect((await card.boundingBox())?.height, `${mod} card changes height`).toBe(before?.height);
     }
-  });
-
-  test("with one card the rail keeps its scrollbar and the card its height", async ({ app }) => {
-    await app.setViewportSize({ width: 1440, height: 900 });
-    await openStudio(app);
-    await addModule(app, "Compressor");
-    expect(await railScrollbar(app)).toEqual({ bar: 10, overflows: false });
-    const alone = (await moduleCard(app, "Compressor").boundingBox())?.height;
-    for (const mod of MODS.filter((m) => m !== "Compressor")) await addModule(app, mod);
-    expect((await railScrollbar(app)).overflows).toBe(true);
-    expect((await moduleCard(app, "Compressor").boundingBox())?.height).toBe(alone);
   });
 });
