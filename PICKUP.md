@@ -9,8 +9,9 @@ What to do next and why.
 
 ## Next task
 
-Studio: Multiband compressor card ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): the
-module works on a generated card; its per-band meters need a trace that reports gain both ways.
+Design system: Contribute components back ([Roadmap's priority order](docs/ROADMAP.md#priority-order)):
+the module cards and dialogs built after it take the knob and the folded-row disclosure from the
+kit instead of re-vendoring changed copies.
 
 ## Open work
 
@@ -32,6 +33,10 @@ After v1:
 - Hits ([ADR 0038](docs/adr/0038-hit-finder-is-a-read-only-command.md)) and `analyze`'s
   envelope were tuned on synthetic takes, not recordings: run `featherfoley hits` on real
   knocks, footsteps and ringing metal and check the cuts; the constants top `backend/hits.py`.
+
+- Multiband compressor: its pull, limits and thresholds top `backend/fx/multiband.py` and were set
+  on measurements, not listening. Footsteps move by up to about 7 dB and a steady machine not at
+  all, so it may need to act sooner or further.
 
 - Loop search ([ADR 0030](docs/adr/0030-loop-search-on-the-backend.md)) still gives one-shots
   with a long decaying tail (low-scoring) suggestions.

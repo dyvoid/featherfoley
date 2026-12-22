@@ -306,6 +306,21 @@ def test_api_trace(tmp_path: Path) -> None:
     assert client.post("/api/fx/trace", json=missing).status_code == 404
 
 
+def test_api_trace_carries_each_band_of_a_multiband_module(tmp_path: Path) -> None:
+    client, fid = _client(tmp_path)
+    sid = client.post("/api/fx/sources/library", json={"file_id": fid}).json()["source_id"]
+    mod = {"id": "m", "type": "multiband_compressor", "version": 1, "params": {"high_pct": 0}}
+    body = {"source_id": sid, "chain": {"modules": [mod], "stop_after": "m"}}
+    r = client.post("/api/fx/trace", json=body)
+    assert r.status_code == 200, r.text
+    count = int(r.headers["X-Fx-Trace-Count"])
+    assert int(r.headers["X-Fx-Trace-Bands"]) == 3
+    series = np.frombuffer(r.content, dtype="<f4").reshape(-1, count)
+    assert len(series) == 5
+    np.testing.assert_allclose(series[1], np.minimum(series[2:].min(axis=0), 0), atol=1e-5)
+    assert not series[4].any()
+
+
 def test_fx_trace_command(run: Any, library: dict[str, Any], tmp_path: Path) -> None:
     chain = tmp_path / "chain.json"
     gate = {"id": "gate1", "type": "gate", "version": 1, "params": {"threshold_db": -3}}

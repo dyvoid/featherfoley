@@ -5002,6 +5002,256 @@ button.ds-check:focus-visible {
   opacity: 0.5;
 }
 
+/* The Multiband compressor's card: the sound's spectrum behind each band's window (how far it may
+   be turned up and down), its gain now or its range, and the handles over them. */
+.sfx-mb {
+  position: relative;
+  user-select: none;
+}
+
+.sfx-mb-graph {
+  display: block;
+}
+
+.sfx-mb-axis {
+  fill: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.sfx-mb-grid {
+  stroke: var(--border-subtle);
+}
+
+.sfx-mb-input {
+  fill: var(--accent-2-muted-bg);
+  opacity: 0.8;
+}
+
+.sfx-mb-window {
+  fill: var(--accent-1-400);
+  opacity: 0.09;
+}
+
+.sfx-mb-zero {
+  stroke: var(--text-tertiary);
+  opacity: 0.7;
+}
+
+.sfx-mb-range {
+  fill: var(--accent-1-400);
+  opacity: 0.14;
+}
+
+.sfx-mb-range-edge {
+  stroke: var(--accent-1-400);
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+}
+
+.sfx-mb-gain {
+  fill: var(--accent-1-400);
+  opacity: 0.45;
+}
+
+.sfx-mb-now {
+  stroke: var(--accent-1-400);
+  stroke-width: 3;
+}
+
+.sfx-mb-label {
+  position: absolute;
+  top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  white-space: nowrap;
+}
+
+.sfx-mb-name {
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: help;
+}
+
+.sfx-mb-name:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.sfx-mb-db {
+  margin-left: 2px;
+  color: var(--accent-1-400);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.sfx-mb-value {
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-align: left;
+  cursor: text;
+}
+
+.sfx-mb-value:hover {
+  border-color: var(--border-subtle);
+}
+
+.sfx-mb-value:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.sfx-mb-value.typing {
+  width: calc(5ch + 8px);
+  border-color: var(--primary);
+  background: var(--surface-sunken);
+  outline: none;
+  box-shadow: none;
+}
+
+/* A band's Amount: the line at each edge of its window with a grip in its middle, on a taller
+   strip that takes the pointer. */
+.sfx-mb-edge {
+  position: absolute;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: var(--radius-xs);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.sfx-mb-edge::before,
+.sfx-mb-edge::after {
+  content: "";
+  position: absolute;
+  background: var(--accent-1-400);
+}
+
+.sfx-mb-edge::before {
+  inset: 7.5px 0;
+  opacity: 0.5;
+}
+
+.sfx-mb-edge::after {
+  top: 5px;
+  left: 50%;
+  width: min(28px, 100%);
+  height: 6px;
+  border-radius: var(--radius-xs);
+  transform: translateX(-50%);
+  opacity: 0.75;
+}
+
+.sfx-mb-amount:hover .sfx-mb-edge::before,
+.sfx-mb-amount:hover .sfx-mb-edge::after,
+.sfx-mb-amount:focus-within .sfx-mb-edge::before,
+.sfx-mb-amount:focus-within .sfx-mb-edge::after {
+  opacity: 1;
+}
+
+.sfx-mb-edge:focus {
+  outline: none;
+}
+
+.sfx-mb-edge:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.sfx-mb-split-line {
+  position: absolute;
+  width: 9px;
+  margin-left: -4.5px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.sfx-mb-split-line::before {
+  content: "";
+  position: absolute;
+  inset: 0 4px -4px;
+  background: var(--text-secondary);
+  opacity: 0.6;
+}
+
+.sfx-mb-split:hover .sfx-mb-split-line::before,
+.sfx-mb-split:focus-within .sfx-mb-split-line::before {
+  opacity: 1;
+}
+
+.sfx-mb-tag {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.sfx-mb-tag-grip {
+  position: relative;
+  flex: none;
+  width: 14px;
+  height: 100%;
+  border-radius: var(--radius-xs);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.sfx-mb-tag-grip::before {
+  content: "";
+  position: absolute;
+  inset: 5px 5px;
+  border: solid var(--text-tertiary);
+  border-width: 0 1px;
+}
+
+.sfx-mb-tag-grip:focus {
+  outline: none;
+}
+
+.sfx-mb-tag-grip:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.sfx-mb-tag .sfx-mb-value {
+  flex: 1;
+  min-width: 0;
+  padding: 0 2px;
+  white-space: nowrap;
+}
+
+.sfx-mb-hint {
+  position: absolute;
+  right: 0;
+  bottom: 36px;
+  left: 30px;
+  margin: 0;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Bypassed: it acts on nothing, so its marks lose the processing colour (they still move). */
+.sfx-mb.off .sfx-mb-edge::before,
+.sfx-mb.off .sfx-mb-edge::after {
+  background: var(--text-tertiary);
+}
+
+.sfx-mb.off .sfx-mb-window {
+  fill: var(--text-tertiary);
+}
+
 .sfx-graph-knee-zone {
   fill: var(--accent-1-muted-bg);
   opacity: 0.5;

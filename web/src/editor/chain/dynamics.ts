@@ -17,6 +17,8 @@ export interface DynamicsTrace {
   /** The most taken off anywhere (dB, <= 0), and where (hop index). */
   minGainDb: number;
   minAt: number;
+  /** A module that works in bands: each band's gain (dB, either way) per hop (ADR 0042). */
+  bandsDb?: Float32Array[];
 }
 
 /** The cubic Hermite the filters ease their knees with (x0..x1, values p0..p1, slopes m0..m1). */

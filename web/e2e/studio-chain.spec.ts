@@ -1,6 +1,6 @@
 // The Studio's effects chain on the Edit tab: module list keys (S22), undo / redo (S23) and
 // the chain's behavior (P12). Spec: docs/testing/keyboard-contract.md
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import {
   addModule,
@@ -1540,15 +1540,138 @@ test("P12 the Comb / resonator's card: Pitch and Amount knobs, a Mix, and preset
   await expect(card.getByRole("slider", { name: "Amount", exact: true })).toHaveAttribute("aria-valuenow", "85");
 });
 
-test("P12 the Multiband compressor's card: band amounts, splits, a Mix, and presets that set the amounts", async ({ app }) => {
-  await openStudio(app);
-  await addModule(app, "Multiband compressor");
-  const card = moduleCard(app, "Multiband compressor");
-  for (const knob of ["Low", "Mid", "High", "Depth", "Low / mid split", "Mid / high split", "Attack", "Release", "Mix"]) {
-    await expect(card.getByRole("slider", { name: knob, exact: true })).toBeVisible();
-  }
-  await card.getByRole("button", { name: /Presets/ }).click();
-  await app.getByRole("menuitem", { name: "Tight low end" }).click();
-  await expect(card.getByRole("slider", { name: "Low", exact: true })).toHaveAttribute("aria-valuenow", "90");
-  await expect(card.getByRole("slider", { name: "High", exact: true })).toHaveAttribute("aria-valuenow", "20");
+test.describe("Multiband compressor card", () => {
+  const card = (page: Page) => moduleCard(page, "Multiband compressor");
+  const slider = (page: Page, name: string) => card(page).getByRole("slider", { name, exact: true });
+  const value = async (page: Page, name: string) => Number(await slider(page, name).getAttribute("aria-valuenow"));
+  const gains = (page: Page) => card(page).locator(".sfx-mb-db");
+  const typeIn = async (page: Page, name: string, text: string, key = "Enter") => {
+    await card(page).getByRole("button", { name: `${name} value, type to set` }).click();
+    const field = card(page).getByRole("textbox", { name: `${name} value` });
+    await field.fill(text);
+    await field.press(key);
+    await expect(field).toHaveCount(0);
+  };
+  /** Drag a handle by its middle. */
+  const drag = async (page: Page, handle: Locator, dx: number, dy: number, release = true) => {
+    const b = (await handle.boundingBox())!;
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 5 });
+    if (release) {
+      await page.mouse.up();
+    }
+  };
+
+  test.beforeEach(async ({ app }) => {
+    await openStudio(app);
+    await addModule(app, "Multiband compressor");
+    await renderSettled(app);
+  });
+
+  test("P12 band amounts, splits, a Mix, and presets that set the amounts", async ({ app }) => {
+    const names = ["Low amount", "Mid amount", "High amount", "Low / mid split", "Mid / high split"];
+    for (const name of [...names, "Depth", "Attack", "Release", "Mix"]) {
+      await expect(slider(app, name)).toBeVisible();
+    }
+    await card(app).getByRole("button", { name: /Presets/ }).click();
+    await app.getByRole("menuitem", { name: "Tight low end" }).click();
+    expect(await value(app, "Low amount")).toBe(90);
+    expect(await value(app, "High amount")).toBe(20);
+  });
+
+  test("S29 a band's edges drag its amount, either way, and one drag undoes in one step", async ({ app }) => {
+    const before = await value(app, "Mid amount");
+    await drag(app, slider(app, "Mid amount"), 0, -20, false);
+    // While dragging the label gives how far the band may move, up and down.
+    await expect(gains(app)).toHaveText([/^\+\d+\/-\d+$/]);
+    await app.mouse.up();
+    const up = await value(app, "Mid amount");
+    expect(up).toBeGreaterThan(before + 15);
+    await expect(slider(app, "Mid amount")).toBeFocused();
+    await app.keyboard.press("Control+z");
+    expect(await value(app, "Mid amount")).toBe(before);
+
+    // The lower edge is the same value: away from the zero line is more.
+    const lower = card(app).locator(".sfx-mb-amount").nth(1).locator(".sfx-mb-edge").nth(1);
+    await drag(app, lower, 0, 20);
+    expect(await value(app, "Mid amount")).toBeGreaterThan(before + 10);
+    await lower.dblclick();
+    expect(await value(app, "Mid amount")).toBe(60);
+    // The other bands kept theirs.
+    expect(await value(app, "Low amount")).toBe(60);
+  });
+
+  test("S29 an amount of 0 can still be grabbed", async ({ app }) => {
+    await typeIn(app, "Low amount", "0");
+    expect(await value(app, "Low amount")).toBe(0);
+    await drag(app, slider(app, "Low amount"), 0, -30);
+    expect(await value(app, "Low amount")).toBeGreaterThan(20);
+  });
+
+  test("S29 the splits drag by line or tag and stay an octave apart", async ({ app }) => {
+    const lines = card(app).locator(".sfx-mb-split-line");
+    await drag(app, lines.nth(0), 40, 0);
+    expect(await value(app, "Low / mid split")).toBeGreaterThan(200);
+    // Pushed at each other, each stops an octave from the one that stays.
+    await drag(app, slider(app, "Mid / high split"), -300, 0);
+    const low = await value(app, "Low / mid split");
+    expect(await value(app, "Mid / high split")).toBe(Math.max(500, 2 * low));
+    await drag(app, slider(app, "Low / mid split"), 300, 0);
+    expect(await value(app, "Low / mid split")).toBeCloseTo((await value(app, "Mid / high split")) / 2, 0);
+    await typeIn(app, "Low / mid split", "1k");
+    expect(await value(app, "Low / mid split")).toBeCloseTo((await value(app, "Mid / high split")) / 2, 0);
+  });
+
+  test("S29 the handles take the slider keys, in Tab order from low to high", async ({ app }) => {
+    await slider(app, "Low amount").focus();
+    const order = ["Low amount", "Low / mid split", "Mid amount", "Mid / high split", "High amount"];
+    for (const name of order) {
+      await expect(slider(app, name)).toBeFocused();
+      const before = await value(app, name);
+      await app.keyboard.press("ArrowUp");
+      expect(await value(app, name)).toBeGreaterThan(before);
+      await app.keyboard.press("PageDown");
+      expect(await value(app, name)).toBeLessThan(before);
+      // From a split's handle the next stop is its typed value.
+      await app.keyboard.press("Tab");
+      if (name.includes("split")) {
+        await app.keyboard.press("Tab");
+      }
+    }
+    await slider(app, "Mid amount").focus();
+    await app.keyboard.press("End");
+    expect(await value(app, "Mid amount")).toBe(100);
+    await app.keyboard.press("Home");
+    expect(await value(app, "Mid amount")).toBe(0);
+    expect(await keydownPrevented(app, { key: "ArrowRight", code: "ArrowRight", shiftKey: true })).toBe(true);
+    await expect(slider(app, "Mid amount")).toHaveAttribute("aria-valuetext", "0.1%");
+  });
+
+  test("S29 a value can be typed; Escape keeps the old one and the Studio open", async ({ app }) => {
+    await typeIn(app, "High amount", "35");
+    expect(await value(app, "High amount")).toBe(35);
+    await typeIn(app, "High amount", "80", "Escape");
+    expect(await value(app, "High amount")).toBe(35);
+    await expect(card(app).getByRole("button", { name: "High amount value, type to set" })).toBeFocused();
+    await expect(card(app)).toBeVisible();
+    await typeIn(app, "Mid / high split", "4k");
+    expect(await value(app, "Mid / high split")).toBe(4000);
+  });
+
+  test("P13 the bands show their range while stopped and their gain while playing", async ({ app }) => {
+    await expect(card(app).locator(".sfx-mb-range")).toHaveCount(3);
+    await expect(card(app).locator(".sfx-mb-input")).toHaveCount(1);
+    await expect(gains(app)).toHaveCount(0);
+    await studioPlayButton(app).click();
+    await expect(gains(app)).toHaveCount(3);
+    await expect(gains(app).first()).toHaveText(/^[+-]?\d+\.\d dB$/);
+    await expect(card(app).locator(".sfx-mb-now")).toHaveCount(3);
+    await studioPlayButton(app).click();
+    await expect(gains(app)).toHaveCount(0);
+    // Bypassed it does nothing: no range either.
+    await card(app).getByRole("switch").first().click();
+    await expect(card(app).locator(".sfx-mb-range")).toHaveCount(0);
+  });
 });

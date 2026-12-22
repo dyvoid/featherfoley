@@ -626,6 +626,7 @@ export class FxSession {
       }
       const h = res.headers;
       const count = Number(h.get("X-Fx-Trace-Count"));
+      const bands = Number(h.get("X-Fx-Trace-Bands") ?? 0);
       const body = new Float32Array(await res.arrayBuffer());
       return {
         hop: Number(h.get("X-Fx-Trace-Hop")),
@@ -633,6 +634,7 @@ export class FxSession {
         gainDb: body.slice(count, 2 * count),
         minGainDb: Number(h.get("X-Fx-Trace-Min-Db")),
         minAt: Number(h.get("X-Fx-Trace-Min-At")),
+        bandsDb: Array.from({ length: bands }, (_, b) => body.slice((2 + b) * count, (3 + b) * count)),
       };
     }
   }

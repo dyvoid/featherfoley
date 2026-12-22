@@ -69,6 +69,7 @@ import type { DynamicsLive } from "./chain/cards/DynamicsParts";
 import { DeEsserCard } from "./chain/cards/DeEsserCard";
 import { GateCard } from "./chain/cards/GateCard";
 import { LimiterCard } from "./chain/cards/LimiterCard";
+import { MultibandCard } from "./chain/cards/MultibandCard";
 import { MIX_KEY } from "./chain/cards/MixStrip";
 import type { DynamicsTrace } from "./chain/dynamics";
 import { outputScale, type OutputRange } from "./chain/outputScale";
@@ -4252,7 +4253,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
    * reaching it and the playhead for its live readouts. */
   const dynamicsCardBody = (m: ChainModule): React.ReactNode | null => {
     const def = moduleDefs?.find((d) => d.type === m.type);
-    if (!(isDynamics(m.type) || m.type === "clipper") || !def) {
+    if (!(isDynamics(m.type) || m.type === "clipper" || m.type === "multiband_compressor") || !def) {
       return null;
     }
     const at = doc.modules.findIndex((x) => x.id === m.id);
@@ -4296,6 +4297,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
     if (m.type === "clipper") {
       return <ClipperCard {...props} />;
+    }
+    if (m.type === "multiband_compressor") {
+      return <MultibandCard {...props} />;
     }
     return m.type === "de_esser" ? <DeEsserCard {...props} /> : <CompressorCard {...props} />;
   };

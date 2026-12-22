@@ -1,0 +1,589 @@
+/**
+ * The Multiband compressor's card: one picture that is both the display and most of the controls.
+ * Over the spectrum of the sound reaching it, each band has a window for how far it may be
+ * turned up and down (its edges are the band's Amount), and the splits between the bands are
+ * lines to drag. While playing, a bright line in each window is the gain the band gets right now;
+ * stopped, a dashed range shows how far it moves over the whole sound. The handles follow the
+ * pointer at once; the gains come with the render, from the backend's trace (ADR 0042).
+ */
+
+import React, { useMemo, useRef, useState } from "react";
+import { Tip } from "../../../components/Tip";
+import { averageSpectrumDb, binsToCurveDb, frameSpectrumDb } from "../../audio/spectrum";
+import { parseHz } from "../../panels/EqBandPopover";
+import { formatParam } from "../describe";
+import {
+  bandReadout,
+  BANDS,
+  effectiveSplits,
+  limitsDb,
+  splitRange,
+  type MultibandTables,
+  type SplitKey,
+} from "../multiband";
+import { useMarkedHop, type DynamicsLive } from "./DynamicsParts";
+import { ParamKnob, schemaOf, setParam, valueOf, type CardProps } from "./params";
+
+/** The picture's size (px, drawn 1:1): the dB scale, the plot, the labels above, the splits below. */
+const GUTTER = 30;
+const W = 402;
+const TOP = 26;
+const PLOT_H = 216;
+const AXIS_H = 28;
+const MID = TOP + PLOT_H / 2;
+/** dB of gain from the zero line to the plot's edge. */
+const GAIN_SPAN_DB = 26;
+const MIN_HZ = 20;
+const DECADES = 3;
+/** dB of spectrum the plot shows, from a little above its loudest point. */
+const SPECTRUM_SPAN_DB = 78;
+const SPECTRUM_HEADROOM_DB = 6;
+const POINTS = 160;
+/** An amount's handles stay this far (px) from the zero line, so 0% can still be grabbed. */
+const MIN_GRIP_PX = 10;
+/** A label takes a third of the width and stays put: bands get narrower than their label, and a
+ * gain that comes and goes with playback must not move its neighbours. */
+const LABEL_W = W / 3;
+/** Room between a band's window and its splits (px). */
+const PAD_X = 5;
+const TAG_W = 82;
+/** Shift drags at this share of the speed, as on the knobs. */
+const FINE = 0.1;
+const SEMITONE = Math.pow(2, 1 / 12);
+
+const HZ_TICKS: readonly [number, string][] = [
+  [50, "50"],
+  [200, "200"],
+  [1000, "1k"],
+  [5000, "5k"],
+  [10000, "10k"],
+];
+const DB_TICKS = [12, 0, -12, -24];
+
+const FREQS = Float64Array.from({ length: POINTS }, (_, i) => MIN_HZ * 10 ** ((i / (POINTS - 1)) * DECADES));
+
+const toX = (hz: number) => (Math.log10(hz / MIN_HZ) / DECADES) * W;
+const toY = (db: number) => MID - (db / GAIN_SPAN_DB) * (PLOT_H / 2);
+const clamp = (v: number, [min, max]: readonly [number, number]) => Math.max(min, Math.min(max, v));
+const signed = (v: number, digits: number) => {
+  const text = Math.abs(v).toFixed(digits);
+  return Number(text) === 0 ? text : `${v > 0 ? "+" : "-"}${text}`;
+};
+
+/** A value shown as text that turns into a field when clicked, as a knob's readout does. */
+const TypedValue: React.FC<{
+  label: string;
+  text: string;
+  value: number;
+  parse: (text: string) => number | null;
+  onCommit: (v: number) => void;
+}> = ({ label, text, value, parse, onCommit }) => {
+  const [typing, setTyping] = useState<string | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const done = useRef(false);
+  const finish = (commit: boolean, refocus: boolean) => {
+    if (done.current || typing === null) {
+      return;
+    }
+    done.current = true;
+    const v = commit && typing.trim() !== "" ? parse(typing) : null;
+    if (v !== null && Number.isFinite(v)) {
+      onCommit(v);
+    }
+    setTyping(null);
+    if (refocus) {
+      requestAnimationFrame(() => button.current?.focus({ preventScroll: true }));
+    }
+  };
+  return typing === null ? (
+    <button
+      ref={button}
+      type="button"
+      className="sfx-mb-value ds-tnum"
+      aria-label={`${label} value, type to set`}
+      onClick={() => {
+        done.current = false;
+        setTyping(String(Number(value.toPrecision(6))));
+      }}
+    >
+      {text}
+    </button>
+  ) : (
+    <input
+      className="sfx-mb-value typing ds-tnum"
+      aria-label={`${label} value`}
+      autoFocus
+      value={typing}
+      onChange={(e) => setTyping(e.target.value)}
+      onFocus={(e) => e.currentTarget.select()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          finish(e.key === "Enter", true);
+        }
+      }}
+      onBlur={() => finish(true, false)}
+    />
+  );
+};
+
+const parsePercent = (text: string): number | null => {
+  const n = parseFloat(text.trim().replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+};
+
+/** A press on a handle's other part (a band's lower edge, a split's line) focuses its slider, as a
+ * press on the slider itself does. */
+const focusOnPress = (slider: React.RefObject<HTMLElement>) => ({
+  onMouseDown: (e: React.MouseEvent) => {
+    e.preventDefault();
+    slider.current?.focus({ preventScroll: true });
+  },
+});
+
+/** Pointer handlers for a handle that moves by pixels: `onMove` gets the distance since the last
+ * event (Shift: a tenth of it), so Shift can be pressed mid-drag without a jump. */
+function useHandleDrag(opts: {
+  start: () => void;
+  move: (dx: number, dy: number) => void;
+  end: () => void;
+  reset: () => void;
+}) {
+  const last = useRef<{ x: number; y: number; id: number } | null>(null);
+  const stop = (e: React.PointerEvent) => {
+    if (last.current?.id === e.pointerId) {
+      last.current = null;
+      opts.end();
+    }
+  };
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        opts.reset(); // Ctrl+click (Cmd+click) resets, as on the knobs
+        return;
+      }
+      e.currentTarget.setPointerCapture(e.pointerId);
+      last.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      opts.start();
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const d = last.current;
+      if (!d || d.id !== e.pointerId) {
+        return;
+      }
+      const k = e.shiftKey ? FINE : 1;
+      last.current = { ...d, x: e.clientX, y: e.clientY };
+      opts.move((e.clientX - d.x) * k, (e.clientY - d.y) * k);
+    },
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    onDoubleClick: () => opts.reset(),
+  };
+}
+
+/** The steps a slider key asks for (Shift: a tenth), "min" / "max", or null for other keys. */
+function sliderKey(e: React.KeyboardEvent): number | "min" | "max" | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) {
+    return null;
+  }
+  const fine = e.shiftKey ? FINE : 1;
+  switch (e.key) {
+    case "ArrowUp":
+    case "ArrowRight":
+      return fine;
+    case "ArrowDown":
+    case "ArrowLeft":
+      return -fine;
+    case "PageUp":
+      return 10;
+    case "PageDown":
+      return -10;
+    case "Home":
+      return "min";
+    case "End":
+      return "max";
+    default:
+      return null;
+  }
+}
+
+/** One band's Amount: a handle on both edges of its window. The upper one takes the focus and
+ * the keys; both are the same value. */
+const AmountHandles: React.FC<{
+  name: string;
+  tip: string;
+  pct: number;
+  defaultPct: number;
+  tables: MultibandTables;
+  left: number;
+  width: number;
+  upY: number;
+  downY: number;
+  onChange: (pct: number) => void;
+  onActive: (on: boolean) => void;
+}> = ({ name, tip, pct, defaultPct, tables, left, width, upY, downY, onChange, onActive }) => {
+  // The unrounded value of a drag, so slow and Shift drags add up.
+  const raw = useRef(pct);
+  const slider = useRef<HTMLDivElement>(null);
+  const set = (v: number) => {
+    const next = Number(clamp(v, [0, 100]).toFixed(1));
+    if (next !== pct) {
+      onChange(next);
+    }
+  };
+  const drag = (edge: "up" | "down") => {
+    const fullPx = Math.abs(toY(edge === "up" ? tables.max_up_db : -tables.max_down_db) - MID);
+    return {
+      start: () => {
+        raw.current = pct;
+        onActive(true);
+      },
+      move: (_dx: number, dy: number) => {
+        raw.current = clamp(raw.current + ((edge === "up" ? -dy : dy) / fullPx) * 100, [0, 100]);
+        set(raw.current);
+      },
+      end: () => onActive(false),
+      reset: () => set(defaultPct),
+    };
+  };
+  const up = useHandleDrag(drag("up"));
+  const down = useHandleDrag(drag("down"));
+  const title = `${name}: ${pct}% (drag or arrows; Shift: fine; double-click or Ctrl+click: reset). ${tip}`;
+  return (
+    <div className="sfx-mb-amount">
+      <div
+        ref={slider}
+        role="slider"
+        tabIndex={0}
+        aria-label={`${name} amount`}
+        aria-orientation="vertical"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-valuetext={`${pct}%`}
+        className="sfx-mb-edge"
+        style={{ left, width, top: upY }}
+        title={title}
+        onKeyDown={(e) => {
+          const step = sliderKey(e);
+          if (step !== null) {
+            e.preventDefault();
+            e.stopPropagation(); // not a marker nudge (S7)
+            set(step === "min" ? 0 : step === "max" ? 100 : pct + step);
+          }
+        }}
+        {...up}
+      />
+      <div className="sfx-mb-edge" aria-hidden="true" style={{ left, width, top: downY }} title={title} {...down} {...focusOnPress(slider)} />
+    </div>
+  );
+};
+
+const SplitHandle: React.FC<{
+  label: string;
+  tip: string;
+  hz: number;
+  text: string;
+  range: readonly [number, number];
+  defaultHz: number;
+  tagLeft: number;
+  onChange: (hz: number) => void;
+}> = ({ label, tip, hz, text, range, defaultHz, tagLeft, onChange }) => {
+  const raw = useRef(hz);
+  const slider = useRef<HTMLDivElement>(null);
+  const set = (v: number) => {
+    const next = clamp(Number(v.toPrecision(4)), range);
+    if (next !== hz) {
+      onChange(next);
+    }
+  };
+  const drag = useHandleDrag({
+    start: () => {
+      raw.current = hz;
+    },
+    move: (dx) => {
+      raw.current = clamp(raw.current * 10 ** ((dx / W) * DECADES), range);
+      set(raw.current);
+    },
+    end: () => {},
+    reset: () => set(defaultHz),
+  });
+  const title = `${label}: ${text} (drag or arrows; Shift: fine; double-click or Ctrl+click: reset). ${tip}`;
+  return (
+    <div className="sfx-mb-split">
+      <div className="sfx-mb-split-line" aria-hidden="true" style={{ left: GUTTER + toX(hz), top: TOP, height: PLOT_H }} title={title} {...drag} {...focusOnPress(slider)} />
+      <div className="sfx-mb-tag" style={{ left: GUTTER + tagLeft, top: TOP + PLOT_H + 4, width: TAG_W }}>
+        <div
+          ref={slider}
+          role="slider"
+          tabIndex={0}
+          aria-label={label}
+          aria-valuemin={Math.round(range[0])}
+          aria-valuemax={Math.round(range[1])}
+          aria-valuenow={Math.round(hz)}
+          aria-valuetext={text}
+          className="sfx-mb-tag-grip"
+          title={title}
+          onKeyDown={(e) => {
+            const step = sliderKey(e);
+            if (step !== null) {
+              e.preventDefault();
+              e.stopPropagation();
+              // A semitone per press, as an EQ node's frequency.
+              set(step === "min" ? range[0] : step === "max" ? range[1] : hz * SEMITONE ** step);
+            }
+          }}
+          {...drag}
+        />
+        <TypedValue label={label} text={text} value={hz} parse={parseHz} onCommit={set} />
+      </div>
+    </div>
+  );
+};
+
+/** The spectrum behind the bands: the frame at the playhead, or the average while stopped, and
+ * the level (dB) at the plot's top. */
+function useSpectrum(live: DynamicsLive | null, hop: number | null): { db: Float32Array; ceil: number } | null {
+  const input = live?.input ?? null;
+  const trace = live?.trace ?? null;
+  const sampleRate = live?.sampleRate ?? 48000;
+  const curve = (bins: Float32Array) => binsToCurveDb(bins, sampleRate, FREQS);
+  const top = (db: Float32Array) => db.reduce((a, b) => Math.max(a, b), -140) + SPECTRUM_HEADROOM_DB;
+  const average = useMemo(() => {
+    if (!input) {
+      return null;
+    }
+    const db = curve(averageSpectrumDb(input, 0, input[0]?.length ?? 0));
+    return { db, ceil: top(db) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [input, sampleRate]);
+  // While playing the scale stays put: its top is the loudest moment's.
+  const ceil = useMemo(() => {
+    if (!input || !trace || trace.levelDb.length === 0) {
+      return null;
+    }
+    let at = 0;
+    trace.levelDb.forEach((v, i) => {
+      if (v > trace.levelDb[at]) {
+        at = i;
+      }
+    });
+    return top(curve(frameSpectrumDb(input, (at + 0.5) * trace.hop)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [input, trace, sampleRate]);
+  const frame = useMemo(
+    () => (input && trace && hop !== null ? curve(frameSpectrumDb(input, (hop + 0.5) * trace.hop)) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [input, trace, hop, sampleRate]
+  );
+  return frame && ceil !== null ? { db: frame, ceil } : average;
+}
+
+export const MultibandCard: React.FC<CardProps & { live: DynamicsLive | null }> = (p) => {
+  const tables = p.def.tables as unknown as MultibandTables;
+  const [dragging, setDragging] = useState<number | null>(null);
+  const trace = p.live?.trace ?? null;
+  const marked = useMarkedHop(trace, p.live);
+  const hop = marked?.now ? marked.hop : null;
+  const readout = useMemo(() => bandReadout(trace?.bandsDb, hop), [trace, hop]);
+  const spectrum = useSpectrum(p.live, hop);
+
+  const depth = valueOf(p, "depth_pct", 100) / 100;
+  const amounts = BANDS.map((b) => valueOf(p, b.key, 0));
+  const splits = effectiveSplits(valueOf(p, "low_hz", 120), valueOf(p, "high_hz", 2500), tables);
+  const edges = [0, toX(splits[0]), toX(splits[1]), W];
+  // The splits' tags sit under their lines, apart when the lines are too close for both.
+  const tagsMeet = edges[2] - edges[1] < TAG_W + 4;
+  const tagLefts = tagsMeet
+    ? [(edges[1] + edges[2]) / 2 - TAG_W - 2, (edges[1] + edges[2]) / 2 + 2]
+    : [edges[1] - TAG_W / 2, edges[2] - TAG_W / 2];
+
+  // A sound's highs end at half its sample rate: the curve ends there too.
+  const nyquist = (p.live?.sampleRate ?? 48000) / 2;
+  const area = useMemo(() => {
+    if (!spectrum) {
+      return null;
+    }
+    const pts: string[] = [];
+    let x = 0;
+    for (let i = 0; i < POINTS && FREQS[i] <= nyquist; i++) {
+      x = toX(FREQS[i]);
+      const t = clamp((spectrum.db[i] - spectrum.ceil + SPECTRUM_SPAN_DB) / SPECTRUM_SPAN_DB, [0, 1]);
+      pts.push(`${x.toFixed(1)},${(TOP + PLOT_H - t * PLOT_H).toFixed(1)}`);
+    }
+    return `0,${TOP + PLOT_H} ${pts.join(" ")} ${x.toFixed(1)},${TOP + PLOT_H}`;
+  }, [spectrum, nyquist]);
+
+  const bands = BANDS.map((b, i) => {
+    const s = schemaOf(p.def, b.key);
+    const limits = limitsDb(amounts[i], tables);
+    return {
+      ...b,
+      i,
+      schema: s,
+      pct: amounts[i],
+      limits,
+      x: edges[i] + PAD_X,
+      width: Math.max(0, edges[i + 1] - edges[i] - 2 * PAD_X),
+      upY: Math.min(toY(limits.up), MID - MIN_GRIP_PX),
+      downY: Math.max(toY(limits.down), MID + MIN_GRIP_PX),
+      gain: p.module.enabled ? readout?.[i] ?? null : null,
+    };
+  });
+  const splitProps = (["low_hz", "high_hz"] as const).map((key: SplitKey, i) => {
+    const s = schemaOf(p.def, key);
+    return {
+      key,
+      label: s.title ?? key,
+      tip: s.description ?? "",
+      hz: splits[i],
+      text: formatParam(s, splits[i]),
+      range: splitRange(key, [Number(s.minimum), Number(s.maximum)], splits, tables),
+      defaultHz: Number(s.default),
+      tagLeft: tagLefts[i],
+      onChange: (v: number) => setParam(p, key, v),
+    };
+  });
+
+  const amountHandles = (i: number) => {
+    const b = bands[i];
+    return (
+      <AmountHandles
+        key={b.key}
+        name={b.name}
+        tip={b.schema.description ?? ""}
+        pct={b.pct}
+        defaultPct={Number(b.schema.default)}
+        tables={tables}
+        left={GUTTER + b.x}
+        width={b.width}
+        upY={b.upY}
+        downY={b.downY}
+        onChange={(v) => setParam(p, b.key, v)}
+        onActive={(on) => setDragging(on ? i : null)}
+      />
+    );
+  };
+
+  return (
+    <div className="sfx-card-layout sfx-card-row">
+      <div className="sfx-card-col">
+        <ParamKnob p={p} k="depth_pct" />
+        <ParamKnob p={p} k="attack_ms" />
+        <ParamKnob p={p} k="release_ms" />
+      </div>
+      <div
+        className={`sfx-mb ${p.module.enabled ? "" : "off"}`}
+        style={{ width: GUTTER + W, height: TOP + PLOT_H + AXIS_H }}
+      >
+        <svg
+          className="sfx-mb-graph"
+          width={GUTTER + W}
+          height={TOP + PLOT_H + AXIS_H}
+          viewBox={`${-GUTTER} 0 ${GUTTER + W} ${TOP + PLOT_H + AXIS_H}`}
+          aria-hidden="true"
+        >
+          <rect className="sfx-graph-frame" x="0.5" y={TOP + 0.5} width={W - 1} height={PLOT_H - 1} />
+          <text className="sfx-mb-axis" x={-6} y={17} textAnchor="end">
+            dB
+          </text>
+          {DB_TICKS.map((db) => (
+            <text key={db} className="sfx-mb-axis" x={-6} y={toY(db) + 4} textAnchor="end">
+              {signed(db, 0)}
+            </text>
+          ))}
+          {HZ_TICKS.map(([hz, text]) => (
+            <g key={hz}>
+              <line className="sfx-mb-grid" x1={toX(hz)} y1={TOP + 1} x2={toX(hz)} y2={TOP + PLOT_H - 1} />
+              {tagLefts.every((l) => toX(hz) < l - 10 || toX(hz) > l + TAG_W + 10) && (
+                <text className="sfx-mb-axis" x={toX(hz)} y={TOP + PLOT_H + 19} textAnchor="middle">
+                  {text}
+                </text>
+              )}
+            </g>
+          ))}
+          {area && <polygon className="sfx-mb-input" points={area} />}
+          {bands.map((b) => (
+            <g key={b.key}>
+              <rect
+                className="sfx-mb-window"
+                x={b.x}
+                y={toY(b.limits.up * depth)}
+                width={b.width}
+                height={toY(b.limits.down * depth) - toY(b.limits.up * depth)}
+              />
+              <line className="sfx-mb-zero" x1={b.x} y1={MID} x2={b.x + b.width} y2={MID} />
+              {b.gain && b.gain.now === null && (
+                <>
+                  <rect
+                    className="sfx-mb-range"
+                    x={b.x}
+                    y={toY(b.gain.max)}
+                    width={b.width}
+                    height={toY(b.gain.min) - toY(b.gain.max)}
+                  />
+                  <path
+                    className="sfx-mb-range-edge"
+                    d={`M${b.x} ${toY(b.gain.max)}h${b.width}M${b.x} ${toY(b.gain.min)}h${b.width}`}
+                  />
+                </>
+              )}
+              {b.gain && b.gain.now !== null && (
+                <>
+                  <rect
+                    className="sfx-mb-gain"
+                    x={b.x}
+                    y={Math.min(MID, toY(b.gain.now))}
+                    width={b.width}
+                    height={Math.abs(toY(b.gain.now) - MID)}
+                  />
+                  <line
+                    className="sfx-mb-now"
+                    x1={b.x}
+                    y1={toY(b.gain.now)}
+                    x2={b.x + b.width}
+                    y2={toY(b.gain.now)}
+                  />
+                </>
+              )}
+            </g>
+          ))}
+        </svg>
+        {bands.map((b) => (
+          <div key={b.key} className="sfx-mb-label" style={{ left: GUTTER + b.i * LABEL_W, width: LABEL_W }}>
+            <Tip text={b.schema.description ?? ""} label={b.name} className="sfx-mb-name">
+              {b.name}
+            </Tip>
+            <TypedValue
+              label={`${b.name} amount`}
+              text={`${Number(b.pct.toFixed(1))}%`}
+              value={b.pct}
+              parse={parsePercent}
+              onCommit={(v) => setParam(p, b.key, Number(clamp(v, [0, 100]).toFixed(1)))}
+            />
+            {dragging === b.i ? (
+              <span className="sfx-mb-db ds-tnum">
+                {signed(b.limits.up * depth, 0)}/{signed(b.limits.down * depth, 0)}
+              </span>
+            ) : (
+              b.gain &&
+              b.gain.now !== null && <span className="sfx-mb-db ds-tnum">{signed(b.gain.now, 1)} dB</span>
+            )}
+          </div>
+        ))}
+        {/* Tab goes through the picture left to right: Low, a split, Mid, a split, High. */}
+        {amountHandles(0)}
+        <SplitHandle {...splitProps[0]} />
+        {amountHandles(1)}
+        <SplitHandle {...splitProps[1]} />
+        {amountHandles(2)}
+        {!trace && p.live?.hint && <p className="sfx-card-hint sfx-mb-hint">{p.live.hint}</p>}
+      </div>
+    </div>
+  );
+};

@@ -320,7 +320,7 @@ function mockTrace(
   input: Float32Array[],
   sr: number,
   m: ModuleSpec
-): { hop: number; levelDb: Float32Array; gainDb: Float32Array } {
+): { hop: number; levelDb: Float32Array; gainDb: Float32Array; bandsDb?: Float32Array[] } {
   const hop = Math.max(1, Math.round(sr / 1000));
   const n = input[0]?.length ?? 0;
   const count = Math.ceil(n / hop);
@@ -360,6 +360,16 @@ function mockTrace(
     } else {
       gainDb[h] = level > -60 ? (-num(p, "max_reduction_db", 12) * num(p, "intensity_pct", 50)) / 100 : 0;
     }
+  }
+  if (m.type === "multiband_compressor") {
+    // Not the module's gains (tests/test_fx_multiband.py has those): each band's sound is taken
+    // as its limits, down while the sound is loud and up while it is quiet.
+    const bandsDb = ["low_pct", "mid_pct", "high_pct"].map((key) => {
+      const amount = (num(p, key, 50) / 100) * (num(p, "depth_pct", 100) / 100);
+      return levelDb.map((level) => (level > -20 ? -24 * amount : level > -60 ? 18 * amount : 0));
+    });
+    gainDb.forEach((_, h) => (gainDb[h] = Math.min(0, ...bandsDb.map((b) => b[h]))));
+    return { hop, levelDb, gainDb, bandsDb };
   }
   return { hop, levelDb, gainDb };
 }
@@ -710,7 +720,7 @@ export class FxMock {
         return true;
       }
       const target = (body.chain.modules ?? []).find((m) => m.id === body.chain.stop_after);
-      if (!target || target.enabled === false || !["compressor", "gate", "de_esser", "limiter", "clipper"].includes(target.type)) {
+      if (!target || target.enabled === false || !["compressor", "gate", "de_esser", "limiter", "clipper", "multiband_compressor"].includes(target.type)) {
         await json({ detail: "no trace" }, 422);
         return true;
       }
@@ -722,9 +732,9 @@ export class FxMock {
       t.gainDb.forEach((g, i) => {
         if (g < t.gainDb[minAt]) minAt = i;
       });
-      const out = new Float32Array(2 * t.gainDb.length);
-      out.set(t.levelDb, 0);
-      out.set(t.gainDb, t.gainDb.length);
+      const bands = t.bandsDb ?? [];
+      const out = new Float32Array((2 + bands.length) * t.gainDb.length);
+      [t.levelDb, t.gainDb, ...bands].forEach((series, i) => out.set(series, i * t.gainDb.length));
       this.traceCalls += 1;
       await route.fulfill({
         status: 200,
@@ -734,6 +744,7 @@ export class FxMock {
           "X-Fx-Trace-Count": String(t.gainDb.length),
           "X-Fx-Trace-Min-Db": String(Math.min(0, t.gainDb[minAt] ?? 0)),
           "X-Fx-Trace-Min-At": String(minAt),
+          "X-Fx-Trace-Bands": String(bands.length),
         },
         body: Buffer.from(out.buffer),
       });
