@@ -218,9 +218,10 @@ function renderModule(
     case "bitcrusher":
     case "ring_modulator":
     case "frequency_shifter":
+    case "comb_resonator":
     case "de_noise":
       // Stand-ins: the processing itself is in backend/fx/ (transient.py, saturation.py,
-      // bitcrush.py, ringmod.py, freqshift.py), tested in pytest.
+      // bitcrush.py, ringmod.py, freqshift.py, comb.py), tested in pytest.
       return chs.map((ch) => ch.slice());
     default:
       throw new Error(`unknown module type ${m.type}`);

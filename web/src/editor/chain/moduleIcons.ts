@@ -7,6 +7,7 @@
 import {
   Activity,
   ArrowUpToLine,
+  AudioLines,
   ArrowUpDown,
   Bell,
   Blocks,
@@ -48,6 +49,7 @@ const ICONS: Record<string, LucideIcon> = {
   de_noise: Eraser,
   ring_modulator: Bell,
   frequency_shifter: ArrowUpDown,
+  comb_resonator: AudioLines,
 };
 
 export function moduleIcon(type: string): LucideIcon {

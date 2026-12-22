@@ -11,7 +11,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from . import bitcrush, dsp, freqshift, pitch, ringmod, saturation, traces, transient
+from . import bitcrush, comb, dsp, freqshift, pitch, ringmod, saturation, traces, transient
 from .ffmpeg_modules import FILTER_MODULES
 from .moduledef import CATEGORIES, MixParams, ModuleDef, ModuleInfo, Params, Preset, Processed
 from .moduledef import num_field as _num
@@ -519,6 +519,49 @@ FREQUENCY_SHIFTER_PRESETS = (
 )
 
 
+# ----- Comb / resonator -----
+
+
+class CombResonatorParams(MixParams):
+    pitch_hz: float = _num(
+        220.0,
+        20.0,
+        5000.0,
+        "Pitch",
+        "Hz",
+        scale="log",
+        step=1,
+        tip="The pitch the sound rings at: the short feedback delay lasts one cycle of it. Low"
+        " values give a pipe or a hum, high ones a metallic buzz. Never above what the sound's"
+        " sample rate can hold.",
+    )
+    amount_pct: float = _num(
+        80.0,
+        0.0,
+        95.0,
+        "Amount",
+        "%",
+        step=1,
+        tip="How much of the ring is fed back, which sets how long it lasts and how strong the"
+        " pitch stands out. 0 changes nothing. At the highest values a tone at the pitch gets"
+        " much louder, so follow it with a Limiter if it peaks. The ring is cut where the"
+        " sound ends.",
+    )
+
+
+def _comb_resonator(x: dsp.Audio, sr: int, p: CombResonatorParams) -> Processed:
+    return Processed(comb.resonate(x, sr, p.pitch_hz, p.amount_pct))
+
+
+COMB_RESONATOR_PRESETS = (
+    Preset("Pipe", {"pitch_hz": 110.0, "amount_pct": 85.0}),
+    Preset("Tuned noise", {"pitch_hz": 330.0, "amount_pct": 92.0}),
+    Preset("Metal", {"pitch_hz": 880.0, "amount_pct": 90.0}),
+    Preset("Bell ring", {"pitch_hz": 1760.0, "amount_pct": 95.0}),
+    Preset("Subtle colour", {"pitch_hz": 220.0, "amount_pct": 45.0}),
+)
+
+
 # ----- EQ -----
 
 EQ_MIN_HZ = 20.0
@@ -755,6 +798,18 @@ MODULES: dict[str, ModuleDef] = {
             _frequency_shifter,
             category="Creative",
             presets=FREQUENCY_SHIFTER_PRESETS,
+            delta=True,
+            mix=True,
+        ),
+        ModuleDef(
+            "comb_resonator",
+            1,
+            "Comb / resonator",
+            "Ring the sound at a chosen pitch with a very short feedback delay.",
+            CombResonatorParams,
+            _comb_resonator,
+            category="Creative",
+            presets=COMB_RESONATOR_PRESETS,
             delta=True,
             mix=True,
         ),

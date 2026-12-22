@@ -896,6 +896,7 @@ def test_mix_is_declared_with_its_parameter() -> None:
         "bitcrusher",
         "ring_modulator",
         "frequency_shifter",
+        "comb_resonator",
         "de_noise",
     }
     for m in MODULES.values():

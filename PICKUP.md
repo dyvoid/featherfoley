@@ -9,8 +9,9 @@ What to do next and why.
 
 ## Next task
 
-Studio: Comb / resonator ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): the next
-smallest module, which adds one wrinkle on the conventions the modules before it settled.
+Studio: Multiband compressor ([Roadmap's priority order](docs/ROADMAP.md#priority-order)): the last
+of the planned modules and the largest: a crossover, per-band compression both ways and
+per-band meters, built on the compressor.
 
 ## Open work
 

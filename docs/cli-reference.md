@@ -1592,6 +1592,24 @@ Presets (use their `params` as they are, or as a starting point):
 - Sci-fi down: `{"mix_pct": 100.0, "shift_hz": -120.0}`
 - Alien: `{"mix_pct": 100.0, "shift_hz": 300.0}`
 
+### `comb_resonator` (version 1, Creative): Comb / resonator
+
+Ring the sound at a chosen pitch with a very short feedback delay.
+
+| Parameter | Type | Range or values | Default | Unit | What it does |
+|---|---|---|---|---|---|
+| `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `pitch_hz` | number | 20.0 to 5000.0 | 220.0 | Hz | The pitch the sound rings at: the short feedback delay lasts one cycle of it. Low values give a pipe or a hum, high ones a metallic buzz. Never above what the sound's sample rate can hold. |
+| `amount_pct` | number | 0.0 to 95.0 | 80.0 | % | How much of the ring is fed back, which sets how long it lasts and how strong the pitch stands out. 0 changes nothing. At the highest values a tone at the pitch gets much louder, so follow it with a Limiter if it peaks. The ring is cut where the sound ends. |
+
+Presets (use their `params` as they are, or as a starting point):
+
+- Pipe: `{"mix_pct": 100.0, "pitch_hz": 110.0, "amount_pct": 85.0}`
+- Tuned noise: `{"mix_pct": 100.0, "pitch_hz": 330.0, "amount_pct": 92.0}`
+- Metal: `{"mix_pct": 100.0, "pitch_hz": 880.0, "amount_pct": 90.0}`
+- Bell ring: `{"mix_pct": 100.0, "pitch_hz": 1760.0, "amount_pct": 95.0}`
+- Subtle colour: `{"mix_pct": 100.0, "pitch_hz": 220.0, "amount_pct": 45.0}`
+
 ### `pitch` (version 1, Creative): Pitch
 
 Shift the pitch without changing the length.

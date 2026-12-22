@@ -1526,3 +1526,16 @@ test("P12 the Frequency shifter's card: a Shift knob, a Mix, and presets that se
   await app.getByRole("menuitem", { name: "Sci-fi down" }).click();
   await expect(card.getByRole("slider", { name: "Shift", exact: true })).toHaveAttribute("aria-valuenow", "-120");
 });
+
+test("P12 the Comb / resonator's card: Pitch and Amount knobs, a Mix, and presets that set them", async ({ app }) => {
+  await openStudio(app);
+  await addModule(app, "Comb / resonator");
+  const card = moduleCard(app, "Comb / resonator");
+  for (const knob of ["Pitch", "Amount", "Mix"]) {
+    await expect(card.getByRole("slider", { name: knob, exact: true })).toBeVisible();
+  }
+  await card.getByRole("button", { name: /Presets/ }).click();
+  await app.getByRole("menuitem", { name: "Pipe" }).click();
+  await expect(card.getByRole("slider", { name: "Pitch", exact: true })).toHaveAttribute("aria-valuenow", "110");
+  await expect(card.getByRole("slider", { name: "Amount", exact: true })).toHaveAttribute("aria-valuenow", "85");
+});
