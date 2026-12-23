@@ -1,7 +1,7 @@
 import React from "react";
-import { Pencil, Play, RotateCcw, Scissors, Square } from "lucide-react";
+import { Link2, Pencil, Play, RotateCcw, Scissors, Square } from "lucide-react";
 import { DsRange } from "../../components/DsRange";
-import type { SplitSegment, SplitSpec } from "../audio/fxClient";
+import type { SplitRow, SplitSegment, SplitSpec } from "../audio/fxClient";
 import type { Registry } from "../chain/registry";
 import { LabelWithTip } from "./LabelWithTip";
 
@@ -11,14 +11,18 @@ interface SplitPanelsProps {
   /** Each setting's range, from the backend. */
   limits: Registry["split"];
   onReset: () => void;
-  segments: SplitSegment[];
-  /** Per piece: false when it is left out of Download and Save. */
+  /** The pieces listed; joined ones share a file. */
+  rows: SplitRow[];
+  /** The files they make. `included`, `stems` and the callbacks that say file use its index. */
+  files: SplitSegment[];
+  /** Per file: false when it is left out of Download and Save. */
   included: boolean[];
-  onToggleIncluded: (idx: number) => void;
+  onToggleIncluded: (file: number) => void;
   stems: string[];
-  /** Name piece `idx`; an empty name goes back to the default one. */
-  onRename: (idx: number, name: string) => void;
-  joinedCount: number;
+  /** Name a file; an empty name goes back to the default one. */
+  onRename: (file: number, name: string) => void;
+  /** Something was joined, moved or placed by hand, so Reset cuts has something to undo. */
+  cutsChanged: boolean;
   /** Cuts placed or moved by hand. */
   addedCount: number;
   /** Back to the cuts the pauses give: no joins, no hand-placed cuts. */
@@ -26,12 +30,16 @@ interface SplitPanelsProps {
   /** Add a cut at the playhead. */
   onAddCut: () => void;
   sampleRate: number;
-  activeSegment: number;
-  playingSegment: number | null;
-  onSelect: (idx: number) => void;
-  onPlay: (idx: number) => void;
+  activePiece: number;
+  playingPiece: number | null;
+  playingFile: number | null;
+  onSelect: (piece: number) => void;
+  onPlay: (piece: number) => void;
+  /** Play a file's joined pieces as one sound. */
+  onPlayJoined: (file: number) => void;
   onStop: () => void;
-  onJoinAfter: (idx: number) => void;
+  /** Join a piece with the next one, or unjoin the two. */
+  onToggleJoin: (piece: number) => void;
 }
 
 interface RowProps {
@@ -78,21 +86,25 @@ const fmtTime = (samples: number, sr: number): string => {
   return `${m}:${s.toFixed(2).padStart(5, "0")}`;
 };
 
+const fmtLength = (span: SplitSegment, sr: number): string =>
+  `${((span.end - span.start) / sr).toFixed(2)} s`;
+
 interface PieceNameProps {
-  index: number;
+  /** What the name belongs to, for screen readers: "piece 2" or "joined pieces 2 to 4". */
+  what: string;
   name: string;
-  onRename: (idx: number, name: string) => void;
+  onRename: (name: string) => void;
 }
 
 /** A piece's name with a pencil that turns it into a text field: Enter or leaving the field
  * keeps the name, Escape drops the change, an empty name goes back to the default. */
-const PieceName: React.FC<PieceNameProps> = ({ index, name, onRename }) => {
+const PieceName: React.FC<PieceNameProps> = ({ what, name, onRename }) => {
   const [editing, setEditing] = React.useState(false);
   const cancelled = React.useRef(false);
   const done = (value: string) => {
     setEditing(false);
     if (!cancelled.current && value.trim() !== name) {
-      onRename(index, value);
+      onRename(value);
     }
     cancelled.current = false;
   };
@@ -102,7 +114,7 @@ const PieceName: React.FC<PieceNameProps> = ({ index, name, onRename }) => {
         <input
           autoFocus
           type="text"
-          aria-label={`Name of piece ${index + 1}`}
+          aria-label={`Name of ${what}`}
           maxLength={120}
           defaultValue={name}
           className="sfx-num-input sfx-split-name-input"
@@ -129,8 +141,8 @@ const PieceName: React.FC<PieceNameProps> = ({ index, name, onRename }) => {
       <button
         type="button"
         className="sfx-icon-btn"
-        aria-label={`Rename piece ${index + 1}`}
-        title="Rename this piece: its name is the file name"
+        aria-label={`Rename ${what}`}
+        title="Rename: this is the file name"
         onClick={(e) => {
           e.stopPropagation();
           setEditing(true);
@@ -139,6 +151,119 @@ const PieceName: React.FC<PieceNameProps> = ({ index, name, onRename }) => {
         <Pencil size={13} />
       </button>
     </span>
+  );
+};
+
+/** One piece. Its file's switch and name stand on the file's first piece, and Play joined on the
+ * second, so joining moves no row. The link on its lower edge joins it with the next piece. */
+const PieceRow: React.FC<SplitPanelsProps & { index: number }> = ({ index: i, ...p }) => {
+  const row = p.rows[i];
+  const file = row.piece;
+  const next = p.rows.at(i + 1);
+  const first = p.rows.findIndex((r) => r.piece === file);
+  const last = first + p.rows.filter((r) => r.piece === file).length - 1;
+  const grouped = last > first;
+  const joinedOn = i < last;
+  const what = grouped ? `joined pieces ${first + 1} to ${last + 1}` : `piece ${i + 1}`;
+  const on = p.included[file] !== false;
+  const playing = p.playingPiece === i;
+  const playingJoined = p.playingFile === file;
+  const classes = [
+    "sfx-split-row",
+    p.activePiece === i ? "active" : "",
+    on ? "" : "left-out",
+    grouped ? "grouped" : "",
+    joinedOn ? "" : "file-end",
+  ];
+  return (
+    <li className={classes.filter(Boolean).join(" ")} onClick={() => p.onSelect(i)}>
+      {i === first ? (
+        <>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label={`Include ${what}`}
+            title={
+              on
+                ? "Included in Download and Save (click to leave it out)"
+                : "Left out of Download and Save (click to include it)"
+            }
+            className="ds-switch-item sfx-module-switch sfx-split-include"
+            onClick={(e) => {
+              e.stopPropagation();
+              p.onToggleIncluded(file);
+            }}
+          >
+            <span className={`ds-switch-track ${on ? "on" : ""}`}>
+              <span className="ds-switch-thumb" />
+            </span>
+          </button>
+          <PieceName
+            what={what}
+            name={p.stems[file]}
+            onRename={(name) => p.onRename(file, name)}
+          />
+        </>
+      ) : i === first + 1 ? (
+        <span className="sfx-split-joined">
+          <button
+            type="button"
+            className={`ds-btn ds-btn-ghost ds-btn-sm ${playingJoined ? "playing" : ""}`}
+            title={playingJoined ? "Stop" : "Play the joined pieces as one sound"}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (playingJoined) {
+                p.onStop();
+              } else {
+                p.onPlayJoined(file);
+              }
+            }}
+          >
+            {playingJoined ? <Square size={12} /> : <Play size={12} />}
+            {playingJoined ? "Stop joined" : "Play joined"}
+          </button>
+          <span
+            className="sfx-rack-hint ds-tnum"
+            title="Length of the joined file, including the pauses between its pieces"
+          >
+            {fmtLength(p.files[file], p.sampleRate)}
+          </span>
+        </span>
+      ) : null}
+      <button
+        type="button"
+        className={`sfx-icon-btn sfx-split-play ${playing ? "playing" : ""}`}
+        aria-label={playing ? `Stop piece ${i + 1}` : `Play piece ${i + 1}`}
+        title={playing ? "Stop" : "Play this piece (P)"}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (playing) {
+            p.onStop();
+          } else {
+            p.onPlay(i);
+          }
+        }}
+      >
+        {playing ? <Square size={13} /> : <Play size={13} />}
+      </button>
+      <span className="sfx-split-time ds-tnum">{fmtTime(row.start, p.sampleRate)}</span>
+      <span className="sfx-split-time ds-tnum">{fmtLength(row, p.sampleRate)}</span>
+      {next && (
+        <button
+          type="button"
+          className={`sfx-icon-btn sfx-split-link ${joinedOn ? "joined" : ""}`}
+          aria-label={`${joinedOn ? "Unjoin" : "Join"} pieces ${i + 1} and ${i + 2}`}
+          title={joinedOn ? "Unjoin these pieces (J)" : "Join these pieces (J)"}
+          onClick={(e) => {
+            e.stopPropagation();
+            p.onToggleJoin(i);
+          }}
+        >
+          <Link2 size={15} />
+        </button>
+      )}
+    </li>
   );
 };
 
@@ -260,13 +385,15 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
         <div className="sfx-rack-card-head">
           <span className="ds-panel-title">Pieces</span>
           <span className="sfx-rack-hint ds-tnum">
-            {p.segments.length} piece{p.segments.length === 1 ? "" : "s"}
+            {p.rows.length} piece{p.rows.length === 1 ? "" : "s"}
+            {p.files.length < p.rows.length
+              ? ` in ${p.files.length} file${p.files.length === 1 ? "" : "s"}`
+              : ""}
             {leftOut > 0 ? ` · ${leftOut} left out` : ""}
-            {p.joinedCount > 0 ? ` · ${p.joinedCount} joined` : ""}
             {p.addedCount > 0 ? ` · ${p.addedCount} placed by hand` : ""}
           </span>
           <div className="sfx-rack-card-actions">
-            {(p.joinedCount > 0 || p.addedCount > 0) && (
+            {p.cutsChanged && (
               <button
                 type="button"
                 onClick={p.onResetCuts}
@@ -288,86 +415,15 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
             </button>
           </div>
         </div>
-        {p.segments.length === 0 ? (
+        {p.rows.length === 0 ? (
           <div className="sfx-rack-hint" style={{ padding: "var(--space-3)" }}>
             Nothing above the threshold. Lower the threshold to find the sound.
           </div>
         ) : (
           <ol className="sfx-split-list ds-scroll">
-            {p.segments.map((seg, i) => {
-              const playing = p.playingSegment === i;
-              const active = p.activeSegment === i;
-              const on = p.included[i] !== false;
-              return (
-                <li
-                  key={`${seg.start}-${seg.end}`}
-                  className={`sfx-split-row ${active ? "active" : ""} ${on ? "" : "left-out"}`}
-                  onClick={() => p.onSelect(i)}
-                >
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={on}
-                    aria-label={`Include piece ${i + 1}`}
-                    title={
-                      on
-                        ? "Included in Download and Save (click to leave it out)"
-                        : "Left out of Download and Save (click to include it)"
-                    }
-                    className="ds-switch-item sfx-module-switch sfx-split-include"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      p.onToggleIncluded(i);
-                    }}
-                  >
-                    <span className={`ds-switch-track ${on ? "on" : ""}`}>
-                      <span className="ds-switch-thumb" />
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`sfx-icon-btn ${playing ? "playing" : ""}`}
-                    aria-label={
-                      playing ? `Stop piece ${i + 1}` : `Play piece ${i + 1}`
-                    }
-                    title={playing ? "Stop" : "Play this piece (P)"}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (playing) {
-                        p.onStop();
-                      } else {
-                        p.onPlay(i);
-                      }
-                    }}
-                  >
-                    {playing ? <Square size={13} /> : <Play size={13} />}
-                  </button>
-                  <PieceName index={i} name={p.stems[i]} onRename={p.onRename} />
-                  <span className="sfx-split-time ds-tnum">
-                    {fmtTime(seg.start, p.sampleRate)}
-                  </span>
-                  <span className="sfx-split-time ds-tnum">
-                    {((seg.end - seg.start) / p.sampleRate).toFixed(2)} s
-                  </span>
-                  {i + 1 < p.segments.length ? (
-                    <button
-                      type="button"
-                      className="ds-btn ds-btn-ghost ds-btn-sm"
-                      title="Join with the next piece: the pause between them was inside a line (J)"
-                      aria-label={`Join piece ${i + 1} with the next`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        p.onJoinAfter(i);
-                      }}
-                    >
-                      Join next
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                </li>
-              );
-            })}
+            {p.rows.map((row, i) => (
+              <PieceRow key={`${row.start}-${row.end}`} {...p} index={i} />
+            ))}
           </ol>
         )}
       </section>

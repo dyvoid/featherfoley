@@ -3980,36 +3980,176 @@ button.ds-check:focus-visible {
   }
 }
 
+/* Tunables: the row height, the link column's width and the link button's size (its lines reach
+   from the button to the middle of the rows above and below). */
 .sfx-split-list {
+  --split-row: 34px;
+  --split-link: var(--control-height-sm);
+  --split-gap: var(--space-1);
+  container: split-list / inline-size;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 44px 0 0;
   max-height: 260px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--split-gap);
 }
 
+@media (pointer: coarse) {
+  .sfx-split-list {
+    --split-row: 42px;
+    --split-link: 36px;
+  }
+}
+
+/* Left the file (switch, name), right the piece (play, start, length). */
 .sfx-split-row {
+  --piece-cols: var(--split-link) 64px 60px;
+  --row-pad: calc(var(--space-2) + 1px);
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) 5em 4.5em 7.5em;
+  grid-template-columns: 32px minmax(0, 1fr) var(--piece-cols);
   align-items: center;
   gap: var(--space-3);
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-xs);
-  border: 1px solid transparent;
+  flex: none;
+  height: var(--split-row);
+  padding: 0 var(--row-pad);
   cursor: pointer;
 }
 
-.sfx-split-row:hover {
+/* Hover and selection: the whole row, or only the piece's side where pieces share a file. */
+.sfx-split-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+}
+
+.sfx-split-row.grouped::before {
+  left: auto;
+  width: calc(var(--split-link) + 124px + 3 * var(--space-3) + var(--row-pad));
+}
+
+.sfx-split-row:hover:not(:has(.sfx-split-link:hover))::before {
   background: var(--surface-hover);
 }
 
 /* The piece in focus is machine-proposed, like its band on the waveform. */
-.sfx-split-row.active {
+.sfx-split-row.active::before {
   border-color: var(--accent-3-500);
   background: var(--accent-3-muted-bg);
+}
+
+/* Between files, as wide as a selected row; none between joined pieces. */
+.sfx-split-row.file-end:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 calc(var(--split-gap) / -2 - 0.5px);
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+
+.sfx-split-play {
+  grid-column: 3;
+}
+
+.sfx-split-joined {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-left: calc(-1 * var(--space-3));
+  white-space: nowrap;
+}
+
+/* No room beside the piece's side: the button takes the switch's column too, without the length. */
+@container split-list (max-width: 440px) {
+  .sfx-split-joined {
+    grid-column: 1 / 3;
+    margin-left: 0;
+  }
+
+  .sfx-split-joined .sfx-rack-hint {
+    display: none;
+  }
+}
+
+/* On the edge between two rows, in its own column right of them. */
+.sfx-split-link {
+  --arm: calc((var(--split-row) + var(--split-gap) - var(--split-link)) / 2);
+  position: absolute;
+  left: calc(100% + 13px);
+  top: calc(100% + (var(--split-gap) - var(--split-link)) / 2);
+}
+
+.sfx-split-link svg {
+  transform: rotate(90deg);
+}
+
+.sfx-split-link.joined {
+  color: var(--primary-300);
+}
+
+/* The lines to both rows: solid when joined, dashed to preview a join. */
+.sfx-split-link::before,
+.sfx-split-link::after {
+  position: absolute;
+  left: -5px;
+  width: calc(var(--split-link) / 2 + 4px);
+  height: var(--arm);
+  border: 0 solid var(--primary-300);
+  border-right-width: 1px;
+  pointer-events: none;
+}
+
+/* One pixel taller, so the lines of two links meet on the same pixel in the row between them. */
+.sfx-split-link::before {
+  bottom: calc(100% + 1px);
+  height: calc(var(--arm) + 1px);
+  border-top-width: 1px;
+}
+
+.sfx-split-link::after {
+  top: calc(100% + 1px);
+  border-bottom-width: 1px;
+}
+
+.sfx-split-link.joined::before,
+.sfx-split-link.joined::after,
+.sfx-split-link:focus-visible::before,
+.sfx-split-link:focus-visible::after {
+  content: "";
+}
+
+/* At rest the button has no box, so the lines run on to its icon. */
+.sfx-split-link.joined:not(:hover, :focus-visible)::before {
+  bottom: calc(100% - 3px);
+  height: calc(var(--arm) + 5px);
+}
+
+.sfx-split-link.joined:not(:hover, :focus-visible)::after {
+  top: calc(100% - 3px);
+  height: calc(var(--arm) + 4px);
+}
+
+@media (hover: hover) {
+  .sfx-split-link:hover::before,
+  .sfx-split-link:hover::after {
+    content: "";
+  }
+}
+
+.sfx-split-link:not(.joined)::before,
+.sfx-split-link:not(.joined)::after {
+  border-style: dashed;
+  border-color: var(--text-tertiary);
 }
 
 .sfx-split-name-cell {
@@ -4027,8 +4167,7 @@ button.ds-check:focus-visible {
 }
 
 /* A piece left out of Download and Save: still listed (and playable), dimmed. */
-.sfx-split-row.left-out .sfx-split-name,
-.sfx-split-row.left-out .sfx-split-time {
+.sfx-split-row.left-out :is(.sfx-split-name, .sfx-split-time, .sfx-rack-hint) {
   opacity: 0.45;
 }
 
@@ -4040,7 +4179,7 @@ button.ds-check:focus-visible {
   padding: 0;
 }
 
-.sfx-split-row .sfx-icon-btn.playing {
+.sfx-split-row :is(.sfx-icon-btn, .ds-btn).playing {
   color: var(--accent-2-400);
 }
 
@@ -4055,7 +4194,6 @@ button.ds-check:focus-visible {
 .sfx-split-time {
   font-size: var(--font-size-xs);
   color: var(--text-secondary);
-  min-width: 4.5em;
   text-align: right;
 }
 

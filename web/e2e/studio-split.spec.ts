@@ -19,6 +19,16 @@ import {
 
 const pieces = (page: Page) =>
   studioShell(page).getByRole("region", { name: "Pieces" }).getByRole("listitem");
+const header = (page: Page) =>
+  studioShell(page).getByRole("region", { name: "Pieces" }).locator(".sfx-rack-card-head .sfx-rack-hint");
+const link = (page: Page, name: string) => studioShell(page).getByRole("button", { name, exact: true });
+/** The page x of `s` seconds and the middle y on the waveform, for the fitted 10 s test file
+ * (the view runs from -2% to 102% of its length). */
+async function wavePoint(page: Page): Promise<{ xAt: (s: number) => number; y: number }> {
+  const box = await studioFront(page).locator(".sfx-editor-wave-canvas").boundingBox();
+  if (!box) throw new Error("no waveform");
+  return { xAt: (s) => box.x + ((s / 10 + 0.02) / 1.04) * box.width, y: box.y + box.height / 2 };
+}
 const activePiece = (page: Page) => studioShell(page).locator(".sfx-split-row.active");
 
 /** Open the Split page by its button. */
@@ -26,6 +36,8 @@ async function openSplit(page: Page): Promise<void> {
   await openStudio(page);
   await openFromCreate(page, "Split at pauses");
   await expect(studioShell(page)).toHaveAttribute("data-page", "split");
+  // A worker's first Split answer starts the planner process, which can take a while.
+  await expect(pieces(page).first()).toBeVisible({ timeout: 20_000 });
 }
 
 /** Names in a stored zip, read from its central directory. */
@@ -67,7 +79,7 @@ test.describe("split page", () => {
     await expect(studioShell(app)).toHaveAttribute("data-page", "edit");
   });
 
-  test("S18 arrows pick a piece, J joins it with the next, Reset cuts cuts again", async ({
+  test("S18 arrows pick a piece, J joins it with the next and unjoins it, Reset cuts cuts again", async ({
     app,
   }) => {
     await openSplit(app);
@@ -81,13 +93,141 @@ test.describe("split page", () => {
     await expect(activePiece(app)).toContainText("snd0_01");
 
     expect(await keydownPrevented(app, { key: "j", code: "KeyJ" })).toBe(true);
-    await expect(pieces(app)).toHaveCount(3);
-    await expect(app.getByText("· 1 joined")).toBeVisible();
-    await app.getByRole("button", { name: "Join piece 2 with the next" }).click();
-    await expect(pieces(app)).toHaveCount(2);
+    await expect(header(app)).toHaveText("4 pieces in 3 files");
+    await expect(pieces(app)).toHaveCount(4); // joining removes no row
+    await app.keyboard.press("j");
+    await expect(header(app)).toHaveText("4 pieces");
+
+    await app.keyboard.press("j");
+    await expect(header(app)).toHaveText("4 pieces in 3 files");
+    await link(app, "Join pieces 3 and 4").click();
+    await expect(header(app)).toHaveText("4 pieces in 2 files");
+
+    // The last piece has no next one.
+    for (let i = 0; i < 3; i++) await app.keyboard.press("ArrowRight");
+    await app.keyboard.press("j");
+    await expect(header(app)).toHaveText("4 pieces in 2 files");
 
     await app.getByRole("button", { name: "Reset cuts" }).click();
+    await expect(header(app)).toHaveText("4 pieces");
+    await expect(app.getByRole("button", { name: "Reset cuts" })).toHaveCount(0);
+  });
+
+  test("S18 P9 joined pieces share one switch and name, keep their ranges, and a middle link splits them in two", async ({
+    app,
+  }) => {
+    await openSplit(app);
     await expect(pieces(app)).toHaveCount(4);
+    const times = () => pieces(app).locator(".sfx-split-time").allTextContents();
+    const before = await times();
+    const tops = () => pieces(app).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+    const at = await tops();
+    for (const n of [1, 2, 3]) await link(app, `Join pieces ${n} and ${n + 1}`).click();
+    await expect(header(app)).toHaveText("4 pieces in 1 file");
+    expect(await times()).toEqual(before);
+    expect(await tops()).toEqual(at);
+    await expect(studioShell(app).getByRole("switch", { name: /^Include/ })).toHaveCount(1);
+    await expect(app.getByRole("switch", { name: "Include joined pieces 1 to 4" })).toBeVisible();
+    await expect(app.getByRole("button", { name: /^Rename/ })).toHaveCount(1);
+    await expect(app.getByRole("button", { name: "Download 1 file" })).toBeEnabled();
+
+    await link(app, "Unjoin pieces 2 and 3").click();
+    await expect(header(app)).toHaveText("4 pieces in 2 files");
+    await expect(app.getByRole("button", { name: "Play joined" })).toHaveCount(2);
+    await expect(pieces(app).nth(0)).toContainText("snd0_01");
+    await expect(pieces(app).nth(2)).toContainText("snd0_02");
+
+    // Two files, each with the pause between its pieces in it.
+    await app.getByRole("button", { name: "Download 2 files" }).click();
+    const dlg = app.getByRole("dialog", { name: "Download pieces" });
+    const download = app.waitForEvent("download");
+    await dlg.getByRole("button", { name: "Download zip (2 files)" }).click();
+    expect(zipNames(fs.readFileSync(await (await download).path()))).toEqual(["snd0_01.wav", "snd0_02.wav"]);
+  });
+
+  test("P9 the link between pieces: keyboard only, focus stays on it, hover previews the join", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    const line = (name: string) =>
+      link(app, name).evaluate((el) => {
+        const s = getComputedStyle(el, "::before");
+        return s.content === "none" ? "none" : s.borderTopStyle;
+      });
+    expect(await line("Join pieces 1 and 2")).toBe("none");
+    await link(app, "Join pieces 1 and 2").hover();
+    expect(await line("Join pieces 1 and 2")).toBe("dashed");
+    await expect(link(app, "Join pieces 1 and 2")).toHaveAttribute("title", "Join these pieces (J)");
+    await app.mouse.move(0, 0);
+    expect(await line("Join pieces 1 and 2")).toBe("none");
+
+    // The link follows the piece's play button in the Tab order.
+    await app.getByRole("button", { name: "Play piece 1" }).focus();
+    await app.keyboard.press("Tab");
+    await expect(link(app, "Join pieces 1 and 2")).toBeFocused();
+    await app.keyboard.press("Enter");
+    const joined = link(app, "Unjoin pieces 1 and 2");
+    await expect(joined).toBeFocused();
+    expect(await line("Unjoin pieces 1 and 2")).toBe("solid");
+    await expect(joined).toHaveAttribute("title", "Unjoin these pieces (J)");
+    await app.keyboard.press("Space");
+    await expect(link(app, "Join pieces 1 and 2")).toBeFocused();
+    await expect(app.getByRole("button", { name: "Play or pause preview" })).not.toHaveClass(/playing/);
+  });
+
+  test("P9 a line between files is as wide as a selected piece; none between joined ones", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    await app.keyboard.press("j");
+    await expect(header(app)).toHaveText("4 pieces in 3 files");
+    const boxes = await pieces(app).evaluateAll((els) =>
+      els.map((e) => {
+        const line = getComputedStyle(e, "::after");
+        const mark = getComputedStyle(e, "::before");
+        return { line: line.content === "none" ? null : line.width, mark: mark.width };
+      })
+    );
+    expect(boxes.map((b) => b.line !== null)).toEqual([false, true, true, false]);
+    // Piece 3 is on its own: selected, it is marked over its whole row.
+    expect(boxes[2].line).toBe(boxes[2].mark);
+    // A joined piece is marked on its own side only: the name is the whole file's.
+    expect(parseFloat(boxes[0].mark)).toBeLessThan(parseFloat(boxes[2].mark) / 2);
+  });
+
+  test("P9 a cut by hand can be joined and unjoined; a click on its line deletes it", async ({ app }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    const { xAt, y } = await wavePoint(app);
+    await app.mouse.dblclick(xAt(1.25), y);
+    await expect(pieces(app)).toHaveCount(5);
+    await link(app, "Join pieces 1 and 2").click();
+    await expect(header(app)).toHaveText("5 pieces in 4 files · 1 placed by hand");
+    await link(app, "Unjoin pieces 1 and 2").click();
+    await expect(header(app)).toHaveText("5 pieces · 1 placed by hand");
+    await link(app, "Join pieces 1 and 2").click();
+    await expect(header(app)).toHaveText("5 pieces in 4 files · 1 placed by hand");
+    await app.mouse.click(xAt(1.25), y);
+    await expect(header(app)).toHaveText("4 pieces");
+  });
+
+  test("P9 a moved automatic cut is no join: no group, and its old place cuts again on a click", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    const { xAt, y } = await wavePoint(app);
+    await app.mouse.move(xAt(2.5), y);
+    await app.mouse.down();
+    await app.mouse.move(xAt(3.0), y, { steps: 4 });
+    await app.mouse.move(xAt(3.5), y, { steps: 4 });
+    await app.mouse.up();
+    await expect(header(app)).toHaveText("4 pieces · 1 placed by hand");
+    await expect(app.getByRole("button", { name: "Play joined" })).toHaveCount(0);
+    await app.mouse.click(xAt(2.5), y);
+    await expect(header(app)).toHaveText("5 pieces · 1 placed by hand");
   });
 
   test("P9 cuts by hand: double-click adds one, drag moves it, click removes it; an automatic cut can be moved too", async ({
@@ -195,6 +335,34 @@ test.describe("split page", () => {
     );
   });
 
+  test("S19 a joined piece plays alone; Play joined plays the file through its pauses", async ({ app }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    await app.keyboard.press("j");
+    const joined = app.getByRole("button", { name: "Play joined" });
+    await expect(joined).toBeVisible();
+    // 0.35 s to 4.65 s: both pieces and the pause between them.
+    const length = studioShell(app).locator(".sfx-split-joined .sfx-rack-hint");
+    await expect(length).toHaveText(/^4\.3\d s$/);
+    await expect(length).toHaveAttribute("title", /including the pauses/);
+
+    // P: the first piece only (1.8 s).
+    const started = Date.now();
+    await app.keyboard.press("p");
+    await expect(app.getByRole("button", { name: "Stop piece 1" })).toBeVisible();
+    await expect(app.getByRole("button", { name: "Play piece 1" })).toBeVisible({ timeout: 4000 });
+    expect(Date.now() - started).toBeLessThan(3500);
+
+    await joined.click();
+    const stop = app.getByRole("button", { name: "Stop joined" });
+    await expect(stop).toBeVisible();
+    await app.waitForTimeout(2500); // past the first piece, into the pause and the second
+    await expect(stop).toBeVisible();
+    await stop.click();
+    await expect(joined).toBeVisible();
+    await expect(app.getByRole("button", { name: "Play or pause preview" })).not.toHaveClass(/playing/);
+  });
+
   test("T3 S18 a piece playing when the tab is left is stopped on return; arrows only select", async ({
     app,
   }) => {
@@ -220,7 +388,7 @@ test.describe("split page", () => {
     await openSplit(app);
     await expect(pieces(app)).toHaveCount(4);
     await app.keyboard.press("j");
-    await expect(pieces(app)).toHaveCount(3);
+    await expect(header(app)).toHaveText("4 pieces in 3 files");
     await app.keyboard.press("Alt+1");
     await app.keyboard.press("ArrowDown");
     await openStudio(app);
@@ -228,7 +396,7 @@ test.describe("split page", () => {
     await expect(toast).toContainText("Studio now holds snd1.wav.");
     await toast.getByRole("button", { name: "Undo" }).click();
     await expect(studioShell(app)).toHaveAttribute("data-page", "split");
-    await expect(pieces(app)).toHaveCount(3);
+    await expect(header(app)).toHaveText("4 pieces in 3 files");
   });
 
   test("P10 Download zips the pieces by default; unticked, each downloads on its own", async ({
@@ -310,6 +478,28 @@ test.describe("split page", () => {
       "doorslam J p_2.wav",
       "snd0_04.wav",
     ]);
+  });
+
+  test("S28 P10 a joined file's name and left-out mark stay on its first piece when unjoined", async ({
+    app,
+  }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    for (const n of [2, 3]) await link(app, `Join pieces ${n} and ${n + 1}`).click();
+    await app.getByRole("button", { name: "Rename joined pieces 2 to 4" }).click();
+    await app.keyboard.type("Door slam");
+    await app.keyboard.press("Enter");
+    await app.getByRole("switch", { name: "Include joined pieces 2 to 4" }).click();
+    await expect(pieces(app).nth(1)).toContainText("Door slam");
+    // The whole file is out, every piece of it dimmed.
+    for (const i of [1, 2, 3]) await expect(pieces(app).nth(i)).toHaveClass(/left-out/);
+    await expect(app.getByRole("button", { name: "Download 1 file" })).toBeEnabled();
+
+    await link(app, "Unjoin pieces 2 and 3").click();
+    await expect(pieces(app).nth(1)).toContainText("Door slam");
+    await expect(pieces(app).nth(1)).toHaveClass(/left-out/);
+    await expect(pieces(app).nth(2)).toContainText("snd0_03");
+    await expect(pieces(app).nth(2)).not.toHaveClass(/left-out/);
   });
 
   test("S28 an empty name goes back to the default", async ({ app }) => {

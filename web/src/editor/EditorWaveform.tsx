@@ -28,12 +28,12 @@ export interface LoopMarkers {
   fadesApplied?: boolean;
 }
 
-/** Split page: the pieces, the cuts between them, and the piece in focus. */
+/** Split page: the output files, the cuts, and the piece in focus. */
 export interface SplitOverlay {
   segments: SplitSegment[];
   cuts: SplitCut[];
-  activeSegment: number;
-  /** Per piece: false when it is left out of the output (dimmed like the pauses). */
+  active: SplitSegment | null;
+  /** Per file: false when it is left out of the output (dimmed like the pauses). */
   included?: boolean[];
 }
 
@@ -740,7 +740,7 @@ export const EditorWaveform = React.forwardRef<
         }
 
         // Split page: the piece in focus, behind the waveform so it stays readable
-        const act = st.split?.segments[st.split.activeSegment];
+        const act = st.split?.active;
         if (act) {
           const x0 = Math.max(0, sampleToPx(act.start));
           const x1 = Math.min(w, sampleToPx(act.end));
@@ -962,7 +962,7 @@ export const EditorWaveform = React.forwardRef<
         }
 
         if (st.split) {
-          // Outside every piece is left out of the output: dim it.
+          // Outside every file is left out of the output: dim it (a pause between joined pieces is in).
           g.fillStyle = COLORS.outsideLoop;
           let prev = 0;
           for (const seg of [...st.split.segments, { start: st.length, end: st.length }]) {
@@ -973,7 +973,7 @@ export const EditorWaveform = React.forwardRef<
             }
             prev = Math.max(prev, seg.end);
           }
-          // Pieces left out of the output are dimmed the same way.
+          // Files left out of the output are dimmed the same way.
           st.split.segments.forEach((seg, i) => {
             if (st.split?.included?.[i] === false) {
               const x0 = Math.max(0, sampleToPx(seg.start));
@@ -989,7 +989,7 @@ export const EditorWaveform = React.forwardRef<
               continue;
             }
             g.save();
-            const color = c.state === "manual" ? COLORS.userCut : COLORS.cut;
+            const color = c.id !== undefined ? COLORS.userCut : COLORS.cut;
             g.strokeStyle = color;
             if (c.state === "cut" || c.state === "manual") {
               g.lineWidth = 1.5;

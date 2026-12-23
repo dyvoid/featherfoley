@@ -64,3 +64,22 @@ crossing snap, the piece names and the one-file layout, reached through `POST /a
 the `split_plan` and `split_write` commands. Moving a slider or dragging a cut asks the backend
 again (one request in flight, only the latest waits behind it); a dragged cut line is drawn at
 the pointer at once and the pieces follow when the answer arrives.
+
+## Amendment (2026-12-23): joined pieces stay listed
+
+A join used to turn two pieces into one, which hid what had been joined and could only be undone
+on the waveform. The plan now has two levels, in `backend/fx/split.py` for every interface:
+**rows** (the ranges listed) grouped into **pieces** (the output files). The Studio calls a row a
+piece and an output a file; in the CLI and MCP a piece stays one output file, so numbers and names
+keep their meaning, and it lists its `ranges`.
+
+- Joining only groups rows. A file runs from its first row to its last with the pauses between
+  them, so what is exported did not change.
+- Files are worked out first (joins, then Min Piece merges), then the rows inside them. A merge
+  for length is not a join and stays one row.
+- A cut by hand can be joined and is then kept as the edge between two rows. A cut by hand in a
+  joined pause takes over from that join. This replaces "a click on one removes it" as the only
+  way to join there; the click still removes it.
+- An automatic cut that is dragged is `moved`, not `joined`, so it makes no group. This replaces
+  "dragging an automatic cut joins it" in the 2026-12-02 amendment.
+- A file's name and left-out mark sit on its first row, so unjoining does not move them.

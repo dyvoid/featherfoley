@@ -323,29 +323,42 @@ export interface SplitCut {
   /**
    * "cut" splits here; "joined" was joined by hand (click to cut again);
    * "merged" is joined because a side is shorter than the minimum piece;
-   * "manual" was placed by hand (click removes it, drag moves it).
+   * "manual" was placed by hand (click removes it, drag moves it);
+   * "moved" was dragged away, a cut by hand took over (click to cut here again).
    */
-  state: "cut" | "joined" | "merged" | "manual";
-  /** A cut by hand's id (stable while it is dragged). */
+  state: "cut" | "joined" | "merged" | "manual" | "moved";
+  /** A cut by hand's id (stable while it is dragged), joined or not. */
   id?: number;
 }
 
-/** A piece in frames, padding included, [start, end). */
+/** An output file in frames, padding included, [start, end). */
 export interface SplitSegment {
   start: number;
   end: number;
+}
+
+/** A piece as the page lists it: one range of an output file, which holds several once joined. */
+export interface SplitRow extends SplitSegment {
+  /** Index of the file it belongs to (`SplitResult.segments`). */
+  piece: number;
+  /** Indexes of the cuts between it and the next row; joining the two joins them all. */
+  link: number[];
 }
 
 /** A cut placed by hand, at a frame (the backend snaps it to a zero crossing). */
 export interface ManualCut {
   id: number;
   at: number;
+  /** Joined: it splits nothing but stays, so the pieces can be unjoined again. */
+  joined?: boolean;
 }
 
 export interface SplitRequest {
   spec: SplitSpec;
   /** Frames inside pauses whose cut is joined by hand. */
   joinedAt: readonly number[];
+  /** Frames inside pauses whose cut was dragged away. */
+  movedAt: readonly number[];
   manualCuts: readonly ManualCut[];
   /** Frames inside pieces that are left out of the output. */
   leftOutAt: readonly number[];
@@ -358,12 +371,15 @@ export interface SplitRequest {
 export interface SplitResult {
   /** Length of the split audio, to check it is still the one on screen. */
   frames: number;
+  /** The output files. */
   segments: SplitSegment[];
+  /** The pieces listed: every range of every file, in order. */
+  rows: SplitRow[];
   /** Every cut between the sound regions, joined ones included, in order. */
   cuts: SplitCut[];
-  /** Per piece: its output name. */
+  /** Per file: its output name. */
   names: string[];
-  /** Per piece: false when it is left out. */
+  /** Per file: false when it is left out. */
   included: boolean[];
   /** The included pieces as one sound: spans of the audio copied in order, where each
    * included piece starts in it, and whether anything was cut out. */
@@ -373,6 +389,7 @@ export interface SplitResult {
 interface SplitJson {
   frames: number;
   pieces: { start: number; end: number; name: string; included: boolean }[];
+  rows: SplitRow[];
   cuts: {
     at: number;
     pause_start: number;
@@ -760,6 +777,7 @@ export class FxSession {
           chain,
           spec: req.spec,
           joined_at: req.joinedAt,
+          moved_at: req.movedAt,
           manual_cuts: req.manualCuts,
           left_out_at: req.leftOutAt,
           names: req.names,
@@ -779,6 +797,7 @@ export class FxSession {
       return {
         frames: j.frames,
         segments: j.pieces.map((p) => ({ start: p.start, end: p.end })),
+        rows: j.rows,
         names: j.pieces.map((p) => p.name),
         included: j.pieces.map((p) => p.included),
         cuts: j.cuts.map((c) => ({
@@ -812,6 +831,7 @@ export class FxSession {
           chain,
           spec: req.spec,
           joined_at: req.joinedAt,
+          moved_at: req.movedAt,
           manual_cuts: req.manualCuts,
           left_out_at: req.leftOutAt,
           names: req.names,

@@ -59,6 +59,7 @@ import {
   type SplitCut,
   type SplitRequest,
   type SplitResult,
+  type SplitSegment,
   type SplitSpec,
 } from "./audio/fxClient";
 import { measureSignalStats, SignalStats } from "./audio/levels";
@@ -267,11 +268,16 @@ const isDynamics = (type: string): boolean => Object.prototype.hasOwnProperty.ca
 const EMPTY_SPLIT: SplitResult = {
   frames: 0,
   segments: [],
+  rows: [],
   cuts: [],
   names: [],
   included: [],
   joined: { spans: [], starts: [], cut: false },
 };
+
+/** `frames` without those inside `cut`'s pause. */
+const withoutPause = (frames: ReadonlySet<number>, cut: SplitCut): Set<number> =>
+  new Set([...frames].filter((a) => a < cut.pause.start || a >= cut.pause.end));
 
 /** The Split page's default settings, from the backend's table. */
 const splitDefaults = (limits: Registry["split"]): SplitSpec => ({
@@ -509,21 +515,28 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [splitSpec, setSplitSpec] = useState<SplitSpec | null>(null);
   /** Pause midpoints joined by hand; a join holds while its pause contains the sample. */
   const [joinedCuts, setJoinedCuts] = useState<ReadonlySet<number>>(() => new Set());
+  /** Pause midpoints whose cut was dragged away: a cut by hand took over, so the pause is no
+   * cut any more, and no join either. */
+  const [movedCuts, setMovedCuts] = useState<ReadonlySet<number>>(() => new Set());
   /**
-   * Split pieces left out of the output, by a sample inside each (a piece is left out while it
+   * Split files left out of the output, by a sample inside each (a file is left out while it
    * contains one): survives setting changes that move the piece edges, as joins do.
    */
   const [leftOutAt, setLeftOutAt] = useState<ReadonlySet<number>>(() => new Set());
-  // Names given to pieces by hand: a frame inside the piece (as leftOutAt) and its name, so a
-  // name stays on its piece while the settings move the piece's edges.
+  // Names given to files by hand: a frame inside the file's first piece (as leftOutAt) and its
+  // name, so a name stays put while the settings move the edges or pieces are joined and unjoined.
   const [pieceNames, setPieceNames] = useState<ReadonlyMap<number, string>>(() => new Map());
   /** Cuts placed or moved by hand on the Split page. */
   const [manualCuts, setManualCuts] = useState<readonly ManualCut[]>([]);
   const nextCutId = useRef(1);
   /** While an automatic cut is dragged: the manual cut that replaced it. */
   const draggedAutoCut = useRef<{ at: number; id: number } | null>(null);
+  /** The piece in focus: an index into the listed rows. */
   const [splitActive, setSplitActive] = useState<number>(0);
-  const [playingSegIdx, setPlayingSegIdx] = useState<number | null>(null);
+  /** What plays alone on the Split page: a piece (row index) or a joined file (file index). */
+  const [splitPlaying, setSplitPlaying] = useState<{ kind: "piece" | "file"; idx: number } | null>(null);
+  const playingPieceIdx = splitPlaying?.kind === "piece" ? splitPlaying.idx : null;
+  const playingFileIdx = splitPlaying?.kind === "file" ? splitPlaying.idx : null;
   /** While a piece plays, the sample where playback stops. */
   const splitStopAtRef = useRef<number | null>(null);
   /** Several files download as one zip (remembered per browser). */
@@ -772,7 +785,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         cursorRef.current = 0;
         cursorVisibleRef.current = false;
         splitStopAtRef.current = null;
-        setPlayingSegIdx(null);
+        setSplitPlaying(null);
         setIsPlaying(false);
       };
       t.setFileLoop(fileLoopRef.current);
@@ -1716,7 +1729,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             cursorRef.current = stopAt;
             shown = stopAt;
             splitStopAtRef.current = null;
-            setPlayingSegIdx(null);
+            setSplitPlaying(null);
             setIsPlaying(false);
           }
         } else if (cursorVisibleRef.current) {
@@ -1755,7 +1768,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** Plain playback takes over from a piece: no stop at its end any more. */
   const clearPiecePlayback = useCallback(() => {
     splitStopAtRef.current = null;
-    setPlayingSegIdx(null);
+    setSplitPlaying(null);
   }, []);
 
   const togglePlay = useCallback(() => {
@@ -1860,7 +1873,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const len = processedChannels[0].length;
       const s = Math.max(0, Math.min(Math.round(localSample), len - 1));
       splitStopAtRef.current = null;
-      setPlayingSegIdx(null);
+      setSplitPlaying(null);
       cursorRef.current = s;
       cursorVisibleRef.current = true;
       const tp = transportRef.current;
@@ -2165,7 +2178,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             setSplitResult(res);
             // A cut by hand that snapped onto another one's frame was dropped by the backend:
             // forget it too, or removing the other would bring it back.
-            const kept = new Set(res.cuts.flatMap((c) => (c.state === "manual" ? [c.id] : [])));
+            const kept = new Set(res.cuts.flatMap((c) => (c.id !== undefined ? [c.id] : [])));
             setManualCuts((prev) =>
               prev === q.req.manualCuts && prev.some((m) => !kept.has(m.id) && m.id !== dragIdRef.current)
                 ? prev.filter((m) => kept.has(m.id) || m.id === dragIdRef.current)
@@ -2187,6 +2200,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   if (splitBasis !== processedChannels) {
     setSplitBasis(processedChannels);
     setJoinedCuts(new Set());
+    setMovedCuts(new Set());
     setManualCuts([]);
     setLeftOutAt(new Set());
     setPieceNames(new Map());
@@ -2206,6 +2220,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       req: {
         spec: splitSpec,
         joinedAt: [...joinedCuts],
+        movedAt: [...movedCuts],
         manualCuts,
         leftOutAt: [...leftOutAt],
         names: [...pieceNames].map(([at, name]) => ({ at, name })),
@@ -2217,6 +2232,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     processedChannels,
     splitSpec,
     joinedCuts,
+    movedCuts,
     manualCuts,
     leftOutAt,
     pieceNames,
@@ -2269,7 +2285,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const outputWaiting = onSplitPage && splitFade && !fadedOutputs && splitResult.segments.length > 0;
   const splitIncluded = splitResult.included;
   const splitStems = splitResult.names;
-  /** Include piece `idx` in the output, or leave it out. */
+  /** The first piece in file `idx`: a file's name and left-out mark sit on its middle frame, so
+   * they stay there when the pieces after it are unjoined. */
+  const markFrame = useCallback(
+    (idx: number) => {
+      const row = splitPlan.rows.find((r) => r.piece === idx);
+      return row ? Math.floor((row.start + row.end) / 2) : 0;
+    },
+    [splitPlan.rows]
+  );
+  /** Include file `idx` in the output, or leave it out. */
   const toggleIncluded = useCallback(
     (idx: number) => {
       const seg = splitPlan.segments[idx];
@@ -2281,13 +2306,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
         if (inside.length > 0) {
           return new Set([...prev].filter((a) => !inside.includes(a)));
         }
-        return new Set(prev).add(Math.floor((seg.start + seg.end) / 2));
+        return new Set(prev).add(markFrame(idx));
       });
     },
-    [splitPlan.segments]
+    [splitPlan.segments, markFrame]
   );
-  /** Name piece `idx` (an empty name goes back to its default). The name is kept on a frame in
-   * the middle of the piece; the backend makes it a safe, unique file name. */
+  /** Name file `idx` (an empty name goes back to its default); the backend makes it a safe,
+   * unique file name. */
   const renamePiece = useCallback(
     (idx: number, name: string) => {
       const seg = splitPlan.segments[idx];
@@ -2297,14 +2322,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
       setPieceNames((prev) => {
         const next = new Map([...prev].filter(([at]) => at < seg.start || at >= seg.end));
         if (name.trim() !== "") {
-          next.set(Math.floor((seg.start + seg.end) / 2), name.trim());
+          next.set(markFrame(idx), name.trim());
         }
         return next;
       });
     },
-    [splitPlan.segments]
+    [splitPlan.segments, markFrame]
   );
-  const pieceCount = splitPlan.segments.length;
+  const pieceCount = splitPlan.rows.length;
   useEffect(() => {
     setSplitActive((i) => Math.max(0, Math.min(i, pieceCount - 1)));
   }, [pieceCount]);
@@ -2326,13 +2351,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
     [processedChannels, clearPiecePlayback]
   );
 
-  /** A cut line dragged: a manual cut moves; an automatic one is joined and replaced by a
-   * manual cut that follows the pointer. The line follows the pointer at once; the pieces
+  /** A cut line dragged: a manual cut moves; an automatic one gives way to a manual cut that
+   * follows the pointer. A joined line dragged is a cut again where it lands. The line follows the pointer at once; the pieces
    * follow when the backend answers (it snaps the cut to a zero crossing). */
   const moveCut = useCallback(
     (cut: SplitCut, sample: number, done: boolean) => {
       const at = Math.round(sample);
-      let id = cut.state === "manual" ? cut.id : undefined;
+      let id = cut.id;
       if (id === undefined) {
         const d = draggedAutoCut.current;
         if (d && d.at === cut.at) {
@@ -2341,9 +2366,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           id = nextCutId.current++;
           draggedAutoCut.current = { at: cut.at, id };
           clearPiecePlayback();
-          if (cut.state === "cut") {
-            setJoinedCuts((prev) => new Set(prev).add(cut.at));
-          }
+          setMovedCuts((prev) => new Set(prev).add(cut.at));
+          setJoinedCuts((prev) => withoutPause(prev, cut));
         }
       }
       const moving = id;
@@ -2357,81 +2381,107 @@ export const StudioView: React.FC<StudioViewProps> = ({
         setDraggedCut(null);
         setStatusMsg("Moved a cut");
       } else {
-        setDraggedCut({ id: moving, at, from: cut.state === "manual" ? null : cut.at });
+        setDraggedCut({ id: moving, at, from: cut.id !== undefined ? null : cut.at });
       }
     },
     [clearPiecePlayback]
   );
 
-  /** Click on a cut line: join there, cut again where it was joined, or remove a manual cut. */
+  /** Click on a cut line: join there, cut again where it was joined or moved away, or remove a
+   * manual cut (joined or not). */
   const toggleCut = useCallback(
     (cut: SplitCut) => {
       if (cut.state === "merged") {
         return;
       }
       clearPiecePlayback();
-      if (cut.state === "manual") {
+      if (cut.id !== undefined) {
         setManualCuts((prev) => prev.filter((m) => m.id !== cut.id));
         setStatusMsg("Removed a cut");
         return;
       }
+      setMovedCuts((prev) => withoutPause(prev, cut));
       setJoinedCuts((prev) => {
-        const next = new Set<number>();
-        for (const a of prev) {
-          // Drop every join inside this pause (a cut again), keep the rest.
-          if (a < cut.pause.start || a >= cut.pause.end) {
-            next.add(a);
-          }
-        }
-        if (cut.state === "cut") {
-          next.add(cut.at);
-        }
-        return next;
+        const next = withoutPause(prev, cut);
+        return cut.state === "cut" ? next.add(cut.at) : next;
       });
       setStatusMsg(cut.state === "cut" ? "Joined two pieces" : "Cut again at this pause");
     },
     [clearPiecePlayback]
   );
 
-  /** Join piece `idx` with the next one (the first cut after it). */
-  const joinAfter = useCallback(
+  /** Join piece `idx` with the next one, or unjoin the two. Cuts by hand between them stay, so
+   * either can be taken back. */
+  const toggleJoin = useCallback(
     (idx: number) => {
-      const seg = splitPlan.segments[idx];
-      if (!seg || idx + 1 >= splitPlan.segments.length) {
+      const row = splitPlan.rows[idx];
+      const next = splitPlan.rows[idx + 1];
+      if (!row || !next) {
         return;
       }
-      const cut = splitPlan.cuts.find(
-        (c) => (c.state === "cut" || c.state === "manual") && c.at >= seg.end - 1
-      );
-      if (cut) {
-        toggleCut(cut);
+      clearPiecePlayback();
+      const join = row.piece !== next.piece;
+      const cuts = row.link.map((i) => splitPlan.cuts[i]);
+      const hand = new Set(cuts.flatMap((c) => (c.id !== undefined ? [c.id] : [])));
+      if (hand.size > 0) {
+        setManualCuts((prev) => prev.map((m) => (hand.has(m.id) ? { ...m, joined: join } : m)));
       }
+      const pauses = cuts.filter((c) => c.id === undefined);
+      if (pauses.length > 0) {
+        setJoinedCuts((prev) => {
+          const kept = pauses.reduce(withoutPause, new Set(prev));
+          return join ? new Set([...kept, ...pauses.map((c) => c.at)]) : kept;
+        });
+      }
+      setStatusMsg(join ? "Joined two pieces" : "Unjoined two pieces");
     },
-    [splitPlan, toggleCut]
+    [splitPlan, clearPiecePlayback]
   );
 
-  const joinedCount = splitPlan.cuts.filter((c) => c.state === "joined").length;
-
-  const playSegment = useCallback(
-    (idx: number) => {
-      const seg = splitPlan.segments[idx];
-      if (!seg || !processedChannels) {
-        return;
-      }
+  /** Play one stretch of the sound and stop at its end. */
+  const playSpan = useCallback(
+    (span: SplitSegment) => {
       stopVariationPlayback();
       const tp = ensureTransport();
-      setSplitActive(idx);
-      cursorRef.current = seg.start;
+      cursorRef.current = span.start;
       cursorVisibleRef.current = true;
-      tp.playFile(seg.start);
-      splitStopAtRef.current = seg.end;
-      setPlayingSegIdx(idx);
+      tp.playFile(span.start);
+      splitStopAtRef.current = span.end;
       setIsPlaying(true);
     },
-    [splitPlan.segments, processedChannels, stopVariationPlayback, ensureTransport]
+    [stopVariationPlayback, ensureTransport]
   );
 
-  const stopSegment = useCallback(() => {
+  const playPiece = useCallback(
+    (idx: number) => {
+      const row = splitPlan.rows[idx];
+      if (!row || !processedChannels) {
+        return;
+      }
+      playSpan(row);
+      setSplitActive(idx);
+      setSplitPlaying({ kind: "piece", idx });
+    },
+    [splitPlan.rows, processedChannels, playSpan]
+  );
+
+  /** Play file `idx` whole: its joined pieces with the pauses between them. */
+  const playJoined = useCallback(
+    (idx: number) => {
+      const file = splitPlan.segments[idx];
+      if (!file || !processedChannels) {
+        return;
+      }
+      playSpan(file);
+      setSplitActive((i) =>
+        splitPlan.rows[i]?.piece === idx ? i : splitPlan.rows.findIndex((r) => r.piece === idx)
+      );
+      setSplitPlaying({ kind: "file", idx });
+    },
+    [splitPlan, processedChannels, playSpan]
+  );
+
+  const stopPiece = useCallback(() => {
     clearPiecePlayback();
     transportRef.current?.pause();
     setIsPlaying(false);
@@ -2440,13 +2490,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
   /** Click on the Split waveform: focus the piece there, then seek as usual. */
   const seekOnSplit = useCallback(
     (sample: number) => {
-      const idx = splitPlan.segments.findIndex((s) => sample >= s.start && sample < s.end);
+      const idx = splitPlan.rows.findIndex((s) => sample >= s.start && sample < s.end);
       if (idx >= 0) {
         setSplitActive(idx);
       }
       seekToSample(sample);
     },
-    [splitPlan.segments, seekToSample]
+    [splitPlan.rows, seekToSample]
   );
 
   const splitOverlay = useMemo(() => {
@@ -2454,17 +2504,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const d = draggedCut;
     if (d && manualCuts.some((m) => m.id === d.id)) {
       // The dragged line is drawn where the pointer has it; an automatic cut it came from
-      // shows as joined.
+      // shows as moved.
       cuts = cuts
-        .filter((c) => !(c.state === "manual" && c.id === d.id))
-        .map((c): SplitCut => (c.state === "cut" && c.at === d.from ? { ...c, state: "joined" } : c));
+        .filter((c) => c.id !== d.id)
+        .map((c): SplitCut => (c.id === undefined && c.at === d.from ? { ...c, state: "moved" } : c));
       cuts = [...cuts, { at: d.at, pause: { start: d.at, end: d.at }, state: "manual" as const, id: d.id }];
       cuts.sort((a, b) => a.at - b.at);
     }
     return {
       segments: splitPlan.segments,
       cuts,
-      activeSegment: splitActive,
+      active: splitPlan.rows[splitActive] ?? null,
       included: splitIncluded,
     };
   }, [splitPlan, draggedCut, manualCuts, splitActive, splitIncluded]);
@@ -2529,6 +2579,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
     fadedOutputs,
   ]);
   const multiCount = multiOutputs?.length ?? 0;
+  /** The listed pieces that end up in the output, joined ones counted each. */
+  const splitPieceCount = splitPlan.rows.filter((r) => splitIncluded[r.piece]).length;
 
   const handleFindSimilarEdited = useCallback(() => {
     if (!processedChannels) {
@@ -3142,6 +3194,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     variations.length > 0 ||
     // Split work done by hand: joins, cuts, pieces left out and names.
     joinedCuts.size > 0 ||
+    movedCuts.size > 0 ||
     manualCuts.length > 0 ||
     leftOutAt.size > 0 ||
     pieceNames.size > 0;
@@ -3151,7 +3204,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   onStatusRef.current = onStatus;
   // A layout effect: the app knows about the edit before the next key or click is handled,
   // so an immediate Edit in Studio still treats it as work to keep (T4).
-  const soundPlaying = isPlaying || playingVarIdx !== null || playingSegIdx !== null;
+  const soundPlaying = isPlaying || playingVarIdx !== null || splitPlaying !== null;
   useLayoutEffect(() => {
     onStatusRef.current({ name: sourceName, dirty, playing: soundPlaying });
   }, [sourceName, dirty, soundPlaying]);
@@ -3351,17 +3404,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
         case "KeyP":
           if (onSplitPage && !e.repeat) {
             e.preventDefault();
-            if (playingSegIdx === splitActive) {
-              stopSegment();
+            if (playingPieceIdx === splitActive) {
+              stopPiece();
             } else {
-              playSegment(splitActive);
+              playPiece(splitActive);
             }
           }
           break;
         case "KeyJ":
           if (onSplitPage && !e.repeat) {
             e.preventDefault();
-            joinAfter(splitActive);
+            toggleJoin(splitActive);
           }
           break;
         case "BracketLeft":
@@ -3395,8 +3448,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
             const step = e.code === "ArrowRight" ? 1 : -1;
             const next = Math.max(0, Math.min(pieceCount - 1, splitActive + step));
             if (next !== splitActive) {
-              if (playingSegIdx !== null) {
-                playSegment(next);
+              if (splitPlaying !== null) {
+                playPiece(next);
               } else {
                 setSplitActive(next);
               }
@@ -3461,10 +3514,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
     onSplitPage,
     pieceCount,
     splitActive,
-    playingSegIdx,
-    playSegment,
-    stopSegment,
-    joinAfter,
+    splitPlaying,
+    playingPieceIdx,
+    playPiece,
+    stopPiece,
+    toggleJoin,
     goToPage,
     activeMarker,
     updateCropPoints,
@@ -3594,7 +3648,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
       : page === "split"
       ? [
           fromEdit,
-          `${multiCount} piece${multiCount === 1 ? "" : "s"}, split at pauses of ${
+          `${splitPieceCount} piece${splitPieceCount === 1 ? "" : "s"}${
+            splitPieceCount > multiCount ? ` joined into ${multiCount}` : ""
+          }, split at pauses of ${
             splitSpec?.min_pause_ms ?? ""
           } ms or more below ${splitSpec?.threshold_db ?? ""} dB`,
         ]
@@ -3773,7 +3829,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const crop = stagePage === "edit";
     const loopStage = stagePage === "loop";
     const splitStage = stagePage === "split";
-    const activePiece = splitStage ? splitPlan.segments[splitActive] : undefined;
+    const activePiece = splitStage ? splitPlan.rows[splitActive] : undefined;
     return (
       <>
         {/* Main Waveform Stage */}
@@ -3851,12 +3907,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
             ) : splitStage ? (
               <div className="sfx-editor-stage-hud-left">
                 <span className="sfx-hud-pill">
-                  Pieces <b>{splitPlan.segments.length}</b>
+                  Pieces <b>{splitPlan.rows.length}</b>
                 </span>
                 {activePiece && (
                   <span className="sfx-hud-pill sfx-hud-pill-piece">
-                    <span className="sfx-hud-pill-name" title={splitStems[splitActive]}>
-                      {splitStems[splitActive]}
+                    <span className="sfx-hud-pill-name" title={splitStems[activePiece.piece]}>
+                      {splitStems[activePiece.piece]}
                     </span>{" "}
                     <b>{formatDuration(activePiece.start, sampleRate)}</b> ·{" "}
                     <b>{((activePiece.end - activePiece.start) / sampleRate).toFixed(2)} s</b>
@@ -4052,14 +4108,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   type="button"
                   disabled={!activePiece}
                   onClick={() =>
-                    playingSegIdx === splitActive ? stopSegment() : playSegment(splitActive)
+                    playingPieceIdx === splitActive ? stopPiece() : playPiece(splitActive)
                   }
                   className="ds-btn ds-btn-secondary ds-btn-sm"
-                  aria-label={playingSegIdx === splitActive ? "Stop piece" : "Play piece"}
+                  aria-label={playingPieceIdx === splitActive ? "Stop piece" : "Play piece"}
                   title="Play the selected piece only (P)"
                 >
-                  {playingSegIdx === splitActive ? <Square size={13} /> : <Play size={13} />}
-                  {playingSegIdx === splitActive ? "Stop piece" : "Play piece"}
+                  {playingPieceIdx === splitActive ? <Square size={13} /> : <Play size={13} />}
+                  {playingPieceIdx === splitActive ? "Stop piece" : "Play piece"}
                   <kbd className="sfx-kbd">P</kbd>
                 </button>
               </>
@@ -4254,7 +4310,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           { keys: "Space", label: "Preview" },
           { keys: "← →", label: "Pick piece" },
           { keys: "P", label: "Play piece" },
-          { keys: "J", label: "Join next" },
+          { keys: "J", label: "Join / unjoin" },
           { keys: "Esc", label: "Back" },
           { keys: "Ctrl+S", label: canSaveToLibrary ? "Save" : "Download" },
           { keys: "Scroll", label: "Zoom" },
@@ -4539,25 +4595,29 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     setSpec={(next) => setSplitSpec((s) => (s ? next(s) : s))}
                     limits={splitLimits}
                     onReset={() => setSplitSpec(splitDefaults(splitLimits))}
-                    segments={splitPlan.segments}
+                    rows={splitPlan.rows}
+                    files={splitPlan.segments}
                     included={splitIncluded}
                     onToggleIncluded={toggleIncluded}
                     stems={splitStems}
                     onRename={renamePiece}
-                    joinedCount={joinedCount}
+                    cutsChanged={joinedCuts.size + movedCuts.size + manualCuts.length > 0}
                     addedCount={manualCuts.length}
                     onResetCuts={() => {
                       setJoinedCuts(new Set());
+                      setMovedCuts(new Set());
                       setManualCuts([]);
                     }}
                     onAddCut={() => addCut(cursorRef.current)}
                     sampleRate={sampleRate}
-                    activeSegment={splitActive}
-                    playingSegment={playingSegIdx}
+                    activePiece={splitActive}
+                    playingPiece={playingPieceIdx}
+                    playingFile={playingFileIdx}
                     onSelect={setSplitActive}
-                    onPlay={playSegment}
-                    onStop={stopSegment}
-                    onJoinAfter={joinAfter}
+                    onPlay={playPiece}
+                    onPlayJoined={playJoined}
+                    onStop={stopPiece}
+                    onToggleJoin={toggleJoin}
                   />
                 )}
                 {onLoopPage && loopSpec && (
