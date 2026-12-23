@@ -130,12 +130,41 @@ def is_storable_path(path: str) -> bool:
     return True
 
 
+def is_unreachable(path: str, root: str, seen: dict[str, bool]) -> bool:
+    """True when a file the walk did not find may still exist: its root is not there (a drive that
+    dropped out during the walk), or a linked folder on its way leads nowhere (a link to an
+    unplugged drive). A file whose folder is there, or was deleted, is really gone. `seen` caches
+    the answer per folder across calls."""
+    folder = path.rpartition("/")[0]
+    passed: list[str] = []
+    result = True
+    while len(folder) > len(root.rstrip("/")):
+        if folder in seen:
+            result = seen[folder]
+            break
+        passed.append(folder)
+        os_folder = to_os_path(folder)
+        if os.path.exists(os_folder):
+            result = False
+            break
+        if os.path.lexists(os_folder):
+            break
+        folder = folder.rpartition("/")[0]
+    else:
+        result = not os.path.exists(to_os_path(root))
+    for f in passed:
+        seen[f] = result
+    return result
+
+
 def walk_roots(
     roots: Iterable[str | Path],
     extensions: Iterable[str],
     limit: int | None = None,
     errors: list[str] | None = None,
 ) -> list[ScannedFile]:
+    """Every audio file under `roots`. `errors` collects the folders and files that are there but
+    could not be read, so callers can avoid treating them as deleted."""
     allowed_exts = {ext.lower() if ext.startswith(".") else f".{ext.lower()}" for ext in extensions}
     results: list[ScannedFile] = []
     seen_ids: set[str] = set()
@@ -172,6 +201,10 @@ def walk_roots(
                 try:
                     st = os.stat(full_os_path)
                 except OSError:
+                    # Listed but unreadable: a drive dropping out, or a link to one that is
+                    # offline. Not proof that the file is gone.
+                    if errors is not None:
+                        errors.append(normalize_path(full_os_path))
                     continue
 
                 norm_file = normalize_path(full_os_path)

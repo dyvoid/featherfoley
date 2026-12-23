@@ -31,6 +31,7 @@ from .scan import (
     ScannedFile,
     compute_file_id,
     diff_manifest,
+    is_unreachable,
     normalize_path,
     to_os_path,
     walk_roots,
@@ -196,6 +197,9 @@ def _embed_item(
 #: Files in a row the model may fail to embed before the run stops: one bad file is an error
 #: row, a broken model is not a reason to mark a whole library as errors.
 MAX_EMBED_FAILURES_IN_A_ROW = 3
+
+#: Unreadable files and folders named in the log per scan; a drive that drops out can have thousands.
+MAX_UNREADABLE_LOGGED = 20
 
 
 class _EmbedFailed(Exception):
@@ -363,8 +367,10 @@ def run_indexer(
     else:
         existing_manifest = {}  # load_manifest treats an empty roots list as "all"
     walk_errors: list[str] = []
+    # Only the roots the manifest was read for: one that comes online in between would have its
+    # files taken for new ones and all indexed again.
     scanned_files = walk_roots(
-        roots=target_roots,
+        roots=live_roots,
         extensions=config.library.extensions,
         limit=limit,
         errors=walk_errors,
@@ -389,8 +395,10 @@ def run_indexer(
         logger.warning("Skipping offline library root (not marking files missing): %s", offline)
     # Only the unreadable subtree is protected, not its whole root: a drive
     # root always errors on e.g. "System Volume Information".
-    for err_dir in walk_errors:
-        logger.warning("Unreadable directory (not marking files missing): %s", err_dir)
+    for unreadable in walk_errors[:MAX_UNREADABLE_LOGGED]:
+        logger.warning("Unreadable (not marking missing): %s", unreadable)
+    if len(walk_errors) > MAX_UNREADABLE_LOGGED:
+        logger.warning("... and %d more", len(walk_errors) - MAX_UNREADABLE_LOGGED)
     protected = {r.lower().rstrip("/") for r in offline_roots} | {e.rstrip("/") for e in errors_low}
 
     diff = diff_manifest(
@@ -400,11 +408,16 @@ def run_indexer(
         mark_missing=(limit is None),
     )
 
-    missing_ids = [
-        fid
-        for fid in diff.missing_ids
-        if not _is_protected(existing_manifest[fid].path.lower(), protected)
-    ]
+    seen_folders: dict[str, bool] = {}
+
+    def _may_exist(path: str) -> bool:
+        if _is_protected(path.lower(), protected):
+            return True
+        # The innermost root, so an offline folder nested in a live one is judged by itself.
+        owners = [r for r in live_roots if _is_under(path.lower(), r.lower().rstrip("/"))]
+        return bool(owners) and is_unreachable(path, max(owners, key=len), seen_folders)
+
+    missing_ids = [fid for fid in diff.missing_ids if not _may_exist(existing_manifest[fid].path)]
     if missing_ids:
         store.mark_missing(missing_ids)
 
