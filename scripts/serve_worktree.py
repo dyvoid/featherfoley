@@ -16,7 +16,9 @@ The checkout's own config, running app and library data are only read. The test 
 generated config (`featherfoley-test/config.toml`: a copy of the checkout's config.toml with its
 own port and data folder) and a copy of the checkout's index in `featherfoley-test/data/`, so
 library edits made while testing (favorites, tags, notes, saves to the library) never reach the
-real library. The copy is made once; --refresh replaces it with the checkout's current one.
+real library. The index copy is made once; --refresh replaces it with the checkout's current one.
+Cached waveforms are copied too, on every run those the test folder does not have yet, so the
+test build does not have to read each sound in full to draw it.
 
 Standard library only, so it runs from any Python 3.11+ (or `uv run --no-project`).
 """
@@ -161,6 +163,26 @@ def _toml_str(path: Path) -> str:
     return '"' + str(path).replace("\\", "/") + '"'
 
 
+def _copy_peaks(real_data: Path, test_data: Path) -> None:
+    """Add the waveform peaks the test data lacks. Copies, never links: the test server writes
+    there. An outdated entry is harmless, the app checks it against the file's indexed mtime."""
+    source = real_data / "peaks"
+    if not source.is_dir():
+        return
+    target = test_data / "peaks"
+    target.mkdir(parents=True, exist_ok=True)
+    have = set(os.listdir(target))
+    missing = [n for n in os.listdir(source) if n.endswith(".json") and n not in have]
+    if not missing:
+        return
+    print(f"[test-link] Copying {len(missing)} cached waveforms...")
+    for name in missing:
+        try:
+            shutil.copyfile(source / name, target / name)
+        except FileNotFoundError:  # the running app may drop an entry meanwhile
+            pass
+
+
 def _prepare_config(root: Path, test_dir: Path, port: int, refresh: bool) -> Path:
     source = next(
         (p for p in (root / "config.toml", root / "config.example.toml") if p.is_file()), None
@@ -182,6 +204,7 @@ def _prepare_config(root: Path, test_dir: Path, port: int, refresh: bool) -> Pat
                 shutil.copytree(src, test_data / name)
             elif src.is_file():
                 shutil.copy2(src, test_data / name)
+    _copy_peaks(real_data, test_data)
     text = _set_keys(text, "paths", {"data_dir": _toml_str(test_data)})
     text = _set_keys(text, "server", {"host": '"127.0.0.1"', "port": str(port)})
     config = test_dir / "config.toml"
