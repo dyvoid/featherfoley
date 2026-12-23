@@ -341,7 +341,10 @@ def run_indexer(
     limit: int | None = None,
     reindex: bool = False,
     progress_callback: Callable[[IndexStats], None] | None = None,
+    retry_errors: bool = True,
 ) -> IndexStats:
+    """Bring the index in step with the folders on disk. `retry_errors=False` leaves files that
+    failed before alone until they change."""
     t0 = time.perf_counter()
     target_roots = [normalize_path(r) for r in (roots or config.library.roots)]
 
@@ -406,6 +409,7 @@ def run_indexer(
         existing=existing_manifest,
         reindex=reindex,
         mark_missing=(limit is None),
+        retry_errors=retry_errors,
     )
 
     seen_folders: dict[str, bool] = {}

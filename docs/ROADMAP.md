@@ -9,7 +9,6 @@ Build in this order: each item rests on groundwork the ones above it settle. Eve
 
 | # | Feature | Status | Why in this order | Description | ADR |
 |---|---------|--------|-------------------|-------------|-----|
-| 1 | **Library: Detect changes on startup** | Open | Small next to the Studio work: it runs the existing scan at launch, but needs a rule for what a slow or offline folder does to launch. | Check the library folders for added, changed and removed files when the app starts, so the index follows the disk without a manual scan | — |
 
 ## Other work
 

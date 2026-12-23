@@ -52,7 +52,8 @@ FeatherFoley indexes local sound-effects libraries (30-100 GB of mixed audio for
 
 ## Data / control flow
 
-1. **Indexing:** `featherfoley index` scans roots -> diffs manifest -> queues changed files -> CPU workers decode PCM + extract tags/features -> GPU batches 32 audio windows through CLAP -> commits to LanceDB every `[indexing] commit_every_files` files.
+1. **Indexing:** `featherfoley index`, `rescan`, a folder change in the web UI, or the start of `serve` scans roots -> diffs manifest -> queues changed files -> CPU workers decode PCM + extract tags/features -> GPU batches 32 audio windows through CLAP -> commits to LanceDB every `[indexing] commit_every_files` files.
+   The scan at start (`BackgroundIndexManager.scan_on_start`) begins once the server holds its port, so a second start next to a running app writes nothing. Nothing on the way to the first page may wait for a library folder: `/api/library` asks through `RootProbe` (`scan.py`), which gives up after `ROOT_CHECK_WAIT_S` and answers with what it last knew.
 2. **Text Search:** Query string -> parse inline filters -> `embed_text` (LRU cached) -> parallel LanceDB chunk vector search + `files` BM25 FTS search with pre-filtering -> group chunks by `file_id` (keep max score + `start_s`) -> RRF merge -> join `user_data` -> return ranked hits.
 3. **Auditioning:** UI renders results list -> user presses Space or clicks row -> browser requests `/api/audio/{file_id}` with HTTP `Range` starting at `best_offset_s` -> API streams native file or cached ffmpeg transcode.
 4. **Editing a chain parameter:** the knob's value updates the document and every indicator drawn from it at once (threshold lines, curves); the backend render of the chain is requested only after the values have held still (`web/src/editor/liveParams.ts`, ADR 0017). Structural edits render immediately.

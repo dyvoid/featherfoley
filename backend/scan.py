@@ -8,7 +8,8 @@ import ntpath
 import os
 import stat
 import sys
-from collections.abc import Iterable
+import threading
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -130,6 +131,43 @@ def is_storable_path(path: str) -> bool:
     return True
 
 
+class RootProbe:
+    """Whether folders are reachable, asked without letting a slow one hold up the caller.
+
+    Looking at a sleeping disk or an unreachable network share can block for tens of seconds.
+    Each folder is looked at on a thread of its own, at most one at a time per folder, and a
+    caller that stops waiting gets the last answer; a folder that has not answered yet counts as
+    reachable, since nothing says it is gone."""
+
+    def __init__(self) -> None:
+        self._changed = threading.Condition()
+        self._running: set[str] = set()
+        self._last: dict[str, bool] = {}
+
+    def check(self, roots: Sequence[str], timeout_s: float | None) -> dict[str, bool]:
+        """Look at every root now and wait up to `timeout_s` for all of them together (None: as
+        long as it takes). A look already under way is shared, not repeated."""
+        with self._changed:
+            for root in roots:
+                if root not in self._running:
+                    self._running.add(root)
+                    threading.Thread(
+                        target=self._look, args=(root,), name="root-probe", daemon=True
+                    ).start()
+            self._changed.wait_for(lambda: self._running.isdisjoint(roots), timeout_s)
+            return {root: self._last.get(root, True) for root in roots}
+
+    def _look(self, root: str) -> None:
+        found = False
+        try:
+            found = os.path.isdir(to_os_path(root))
+        finally:
+            with self._changed:
+                self._last[root] = found
+                self._running.discard(root)
+                self._changed.notify_all()
+
+
 def is_unreachable(path: str, root: str, seen: dict[str, bool]) -> bool:
     """True when a file the walk did not find may still exist: its root is not there (a drive that
     dropped out during the walk), or a linked folder on its way leads nowhere (a link to an
@@ -239,7 +277,11 @@ def diff_manifest(
     existing: dict[str, ManifestEntry],
     reindex: bool = False,
     mark_missing: bool = True,
+    retry_errors: bool = True,
 ) -> ScanDiff:
+    """What changed since `existing`. Without `retry_errors`, a file that failed to index and has
+    not changed since counts as unchanged."""
+    settled = {"ok"} if retry_errors else {"ok", "error"}
     to_index: list[ScannedFile] = []
     unchanged_ids: list[str] = []
     seen_ids: set[str] = set()
@@ -250,7 +292,7 @@ def diff_manifest(
         if (
             not reindex
             and prev is not None
-            and prev.status == "ok"
+            and prev.status in settled
             and prev.size_bytes == item.size_bytes
             and prev.mtime_ns == item.mtime_ns
             and prev.path.lower() == item.path.lower()

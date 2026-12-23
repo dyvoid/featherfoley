@@ -38,6 +38,7 @@ from .search_types import MAX_K, SearchMode, SortMode
 # that a running server answers must not pay for loading torch and LanceDB.
 if TYPE_CHECKING:
     from .embed_common import EmbedderProtocol
+    from .scan import RootProbe
     from .search import SearchEngine, SearchHit
     from .store import SearchFilters, SfxStore, UserDataRecord
 
@@ -1456,21 +1457,16 @@ class StatusParams(BaseModel):
     pass
 
 
-def library_roots(ctx: CommandContext) -> list[RootEntry]:
-    from .scan import normalize_path, to_os_path
+def library_roots(
+    ctx: CommandContext, probe: RootProbe | None = None, timeout_s: float | None = None
+) -> list[RootEntry]:
+    """The library roots and whether each is reachable. A caller that cannot wait for a slow
+    drive passes the process's `probe` and a timeout, and may get the last known answer."""
+    from .scan import RootProbe, normalize_path
 
-    out: list[RootEntry] = []
-    for r in ctx.config.reload_library_roots():
-        if str(r).strip():
-            norm = normalize_path(r)
-            out.append(RootEntry(path=norm, available=_is_dir(to_os_path(norm))))
-    return out
-
-
-def _is_dir(os_path: str) -> bool:
-    import os
-
-    return os.path.isdir(os_path)
+    roots = [normalize_path(r) for r in ctx.config.reload_library_roots() if str(r).strip()]
+    reachable = (probe or RootProbe()).check(roots, timeout_s)
+    return [RootEntry(path=r, available=reachable[r]) for r in roots]
 
 
 def _index_status(ctx: CommandContext) -> IndexStatus:
@@ -1536,10 +1532,12 @@ def _same_root(a: str, b: str) -> bool:
 @command("roots_add", RootAddParams, RootsResult, server=True, writes=True)
 def roots_add(ctx: CommandContext, p: RootAddParams) -> RootsResult:
     """Add a folder to the library roots and start indexing it."""
+    import os
+
     from .scan import normalize_path, to_os_path
 
     norm = normalize_path(p.path)
-    if not _is_dir(to_os_path(norm)):
+    if not os.path.isdir(to_os_path(norm)):
         raise CommandError("not_found", f"Folder not found: {norm}")
     added = False
 
