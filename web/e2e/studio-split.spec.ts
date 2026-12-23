@@ -66,6 +66,8 @@ test.describe("split page", () => {
     await openPage(app, "split");
     await expect(studioShell(app)).toHaveAttribute("data-page", "split");
     await expect(studioShell(app).getByRole("region", { name: "Split" })).toBeVisible();
+    // The planner process can take a while to start, as in openSplit.
+    await expect(pieces(app).first()).toBeVisible({ timeout: 20_000 });
     await expect(pieces(app)).toHaveCount(4);
     await expect(pieces(app).first()).toContainText("snd0_01");
     await expect(app.getByRole("button", { name: "Download 4 files" })).toBeEnabled();
