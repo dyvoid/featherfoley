@@ -3989,7 +3989,7 @@ button.ds-check:focus-visible {
   container: split-list / inline-size;
   list-style: none;
   margin: 0;
-  padding: 0 44px 0 0;
+  padding: 0 calc(var(--split-link) + 16px) 0 0;
   max-height: 260px;
   overflow-y: auto;
   display: flex;

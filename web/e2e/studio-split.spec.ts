@@ -213,6 +213,33 @@ test.describe("split page", () => {
     await expect(header(app)).toHaveText("4 pieces");
   });
 
+  test("P9 cuts by hand in a joined pause join and unjoin like any other, and focus stays", async ({ app }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    const { xAt, y } = await wavePoint(app);
+    await link(app, "Join pieces 1 and 2").click();
+    await expect(header(app)).toHaveText("4 pieces in 3 files");
+    const pause = await pieces(app).locator(".sfx-split-time").allTextContents();
+    const seconds = (t: string) => Number(t.replace("0:", "").replace(" s", ""));
+    const from = seconds(pause[0]) + seconds(pause[1]); // the first piece's end
+    const to = seconds(pause[2]); // the second one's start
+    await app.mouse.dblclick(xAt(from + (to - from) * 0.25), y);
+    await expect(header(app)).toHaveText(/ · 1 placed by hand$/);
+    await app.mouse.dblclick(xAt(from + (to - from) * 0.75), y);
+    await expect(header(app)).toHaveText("5 pieces · 2 placed by hand");
+    const times = () => pieces(app).locator(".sfx-split-time").allTextContents();
+    const before = await times();
+
+    await link(app, "Join pieces 1 and 2").focus();
+    await app.keyboard.press("Enter");
+    await expect(header(app)).toHaveText("5 pieces in 4 files · 2 placed by hand");
+    await expect(link(app, "Unjoin pieces 1 and 2")).toBeFocused();
+    expect(await times()).toEqual(before);
+    await app.keyboard.press("Enter");
+    await expect(header(app)).toHaveText("5 pieces · 2 placed by hand");
+    expect(await times()).toEqual(before);
+  });
+
   test("P9 a moved automatic cut is no join: no group, and its old place cuts again on a click", async ({
     app,
   }) => {

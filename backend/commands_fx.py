@@ -1007,8 +1007,10 @@ def _split(
         audio, sr, (ManualCut(i, js_round(t * sr)) for i, t in enumerate(p.cuts_s))
     )
     joins = [js_round(t * sr) for t in p.joins_s]
-    manual = join_manual_cuts(manual, joins, sr)
-    plan = split_plan(level_envelope(audio, sr), p.spec, joins, manual)
+    env = level_envelope(audio, sr)
+    pauses = [c.pause for c in split_plan(env, p.spec).cuts] if manual and joins else []
+    manual = join_manual_cuts(manual, joins, sr, pauses)
+    plan = split_plan(env, p.spec, joins, manual)
     return source, fid, audio, sr, probe, plan, origin
 
 

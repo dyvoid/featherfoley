@@ -417,6 +417,15 @@ def test_split_joins_a_cut_placed_by_time(run: Any, tmp_path: Path) -> None:
     assert json.loads(again.stdout) == out
 
 
+def test_split_join_and_cut_in_one_pause_puts_the_cut_there(run: Any, tmp_path: Path) -> None:
+    wav = str(_wav(tmp_path))
+    plain = json.loads(run("split", "plan", wav).stdout)
+    at = str(plain["cuts"][0]["at_s"])
+    out = json.loads(run("split", "plan", wav, "--join", at, "--cut", at).stdout)
+    assert out["count"] == plain["count"]
+    assert out["pieces"][0]["end_s"] == out["pieces"][1]["start_s"]
+
+
 def test_split_write_writes_a_file_per_piece_and_leaves_out_what_it_is_told(
     run: Any, tmp_path: Path
 ) -> None:

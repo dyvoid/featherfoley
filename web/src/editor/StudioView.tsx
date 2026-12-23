@@ -2352,8 +2352,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
 
   /** A cut line dragged: a manual cut moves; an automatic one gives way to a manual cut that
-   * follows the pointer. A joined line dragged is a cut again where it lands. The line follows the pointer at once; the pieces
-   * follow when the backend answers (it snaps the cut to a zero crossing). */
+   * follows the pointer. A joined line dragged is a cut again where it lands. The line follows
+   * the pointer at once; the pieces follow when the backend answers (it snaps the cut to a zero
+   * crossing). */
   const moveCut = useCallback(
     (cut: SplitCut, sample: number, done: boolean) => {
       const at = Math.round(sample);
@@ -2411,7 +2412,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   );
 
   /** Join piece `idx` with the next one, or unjoin the two. Cuts by hand between them stay, so
-   * either can be taken back. */
+   * either can be taken back. A joined pause such a cut stands in is the cut's from here on
+   * (moved): else joining both would leave no edge between the pieces to unjoin at. */
   const toggleJoin = useCallback(
     (idx: number) => {
       const row = splitPlan.rows[idx];
@@ -2425,6 +2427,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const hand = new Set(cuts.flatMap((c) => (c.id !== undefined ? [c.id] : [])));
       if (hand.size > 0) {
         setManualCuts((prev) => prev.map((m) => (hand.has(m.id) ? { ...m, joined: join } : m)));
+        const taken = splitPlan.cuts.filter(
+          (p) =>
+            p.state === "joined" &&
+            p.id === undefined &&
+            !cuts.includes(p) &&
+            cuts.some((c) => c.id !== undefined && c.at >= p.pause.start && c.at <= p.pause.end)
+        );
+        if (taken.length > 0) {
+          setMovedCuts((prev) => new Set([...prev, ...taken.map((p) => p.at)]));
+          setJoinedCuts((prev) => taken.reduce(withoutPause, new Set(prev)));
+        }
       }
       const pauses = cuts.filter((c) => c.id === undefined);
       if (pauses.length > 0) {
@@ -2579,6 +2592,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     fadedOutputs,
   ]);
   const multiCount = multiOutputs?.length ?? 0;
+  const splitFileCount = splitIncluded.filter(Boolean).length;
   /** The listed pieces that end up in the output, joined ones counted each. */
   const splitPieceCount = splitPlan.rows.filter((r) => splitIncluded[r.piece]).length;
 
@@ -3649,7 +3663,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       ? [
           fromEdit,
           `${splitPieceCount} piece${splitPieceCount === 1 ? "" : "s"}${
-            splitPieceCount > multiCount ? ` joined into ${multiCount}` : ""
+            splitPieceCount > splitFileCount ? ` joined into ${splitFileCount}` : ""
           }, split at pauses of ${
             splitSpec?.min_pause_ms ?? ""
           } ms or more below ${splitSpec?.threshold_db ?? ""} dB`,
@@ -4604,6 +4618,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     cutsChanged={joinedCuts.size + movedCuts.size + manualCuts.length > 0}
                     addedCount={manualCuts.length}
                     onResetCuts={() => {
+                      clearPiecePlayback();
                       setJoinedCuts(new Set());
                       setMovedCuts(new Set());
                       setManualCuts([]);

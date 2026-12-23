@@ -308,14 +308,21 @@ def snap_manual_cuts(audio: Audio, sample_rate: int, cuts: Iterable[ManualCut]) 
 
 
 def join_manual_cuts(
-    cuts: Sequence[ManualCut], joined_at: Iterable[int], sample_rate: int
+    cuts: Sequence[ManualCut],
+    joined_at: Iterable[int],
+    sample_rate: int,
+    pauses: Iterable[Pause] = (),
 ) -> list[ManualCut]:
     """`cuts` with the nearest one to each frame of `joined_at` joined, when it is within
     `CUT_SNAP_MS`: a caller that joins by time may give the time it asked for, or the (rounded)
-    one the cut landed on."""
+    one the cut landed on. A frame in one of `pauses` joins at that pause's cut instead, so a cut
+    by hand can take over there."""
+    held = list(pauses)
     reach = js_round(sample_rate * CUT_SNAP_MS / 1000)
     out = list(cuts)
     for at in joined_at:
+        if any(p.start <= at < p.end for p in held):
+            continue
         i = min(range(len(out)), key=lambda i: abs(out[i].at - at), default=None)
         if i is not None and abs(out[i].at - at) <= reach:
             out[i] = replace(out[i], joined=True)

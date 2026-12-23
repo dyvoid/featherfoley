@@ -156,12 +156,12 @@ const PieceName: React.FC<PieceNameProps> = ({ what, name, onRename }) => {
 
 /** One piece. Its file's switch and name stand on the file's first piece, and Play joined on the
  * second, so joining moves no row. The link on its lower edge joins it with the next piece. */
-const PieceRow: React.FC<SplitPanelsProps & { index: number }> = ({ index: i, ...p }) => {
+const PieceRow: React.FC<
+  SplitPanelsProps & { index: number; first: number; last: number }
+> = ({ index: i, first, last, ...p }) => {
   const row = p.rows[i];
   const file = row.piece;
   const next = p.rows.at(i + 1);
-  const first = p.rows.findIndex((r) => r.piece === file);
-  const last = first + p.rows.filter((r) => r.piece === file).length - 1;
   const grouped = last > first;
   const joinedOn = i < last;
   const what = grouped ? `joined pieces ${first + 1} to ${last + 1}` : `piece ${i + 1}`;
@@ -275,6 +275,14 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
       p.setSpec((s) => ({ ...s, [key]: v }));
   const L = p.limits;
   const leftOut = p.included.filter((on) => !on).length;
+  /** Per file, its first and last piece in the list. */
+  const spans = React.useMemo(() => {
+    const out: { first: number; last: number }[] = [];
+    p.rows.forEach((row, i) => {
+      out[row.piece] = { first: out[row.piece]?.first ?? i, last: i };
+    });
+    return out;
+  }, [p.rows]);
   return (
     <div className="sfx-split-grid">
       <section className="sfx-rack-card">
@@ -422,7 +430,7 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
         ) : (
           <ol className="sfx-split-list ds-scroll">
             {p.rows.map((row, i) => (
-              <PieceRow key={`${row.start}-${row.end}`} {...p} index={i} />
+              <PieceRow key={`${row.start}-${row.end}`} {...p} index={i} {...spans[row.piece]} />
             ))}
           </ol>
         )}
