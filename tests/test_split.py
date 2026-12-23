@@ -18,9 +18,11 @@ from featherfoley.fx.split import (
     ManualCut,
     PieceName,
     Segment,
+    SplitPlan,
     find_pauses,
     included,
     join_layout,
+    join_manual_cuts,
     join_pieces,
     level_envelope,
     outputs_audio,
@@ -129,6 +131,123 @@ def test_a_cut_joined_by_hand_holds_while_its_pause_holds_the_frame() -> None:
     assert split_plan(env, SplitSpec(padding_ms=0), [first.at]).cuts[0].state == "joined"
 
 
+# ----- Rows: the ranges joined into a piece -----
+
+
+def _rows(plan: SplitPlan) -> list[list[tuple[float, float]]]:
+    return [[(round(r.start / SR, 2), round(r.end / SR, 2)) for r in p] for p in plan.pieces]
+
+
+def test_joining_keeps_every_row_and_its_range() -> None:
+    env = level_envelope(_sound(), SR)
+    apart = split_plan(env, SplitSpec())
+    ats = [c.at for c in apart.cuts]
+    spans = [(r.start, r.end) for r in apart.rows]
+    assert [len(p) for p in apart.pieces] == [1, 1, 1, 1]
+    for joined, want in ((ats, [4]), (ats[:1], [2, 1, 1]), ([ats[0], ats[2]], [2, 2])):
+        plan = split_plan(env, SplitSpec(), joined)
+        assert [(r.start, r.end) for r in plan.rows] == spans
+        assert [len(p) for p in plan.pieces] == want
+    # A piece runs from its first row to its last, the pause between them included.
+    assert plan.segments[0] == Segment(spans[0][0], spans[1][1])
+    # Each row but the last names the cut that joins it with the next.
+    assert [[c.at for c in r.link] for r in plan.rows] == [[ats[0]], [ats[1]], [ats[2]], []]
+
+
+def test_pieces_merged_for_their_length_stay_one_row() -> None:
+    env = level_envelope(_sound(), SR)
+    spec = SplitSpec(min_piece_ms=1000)  # tone 3 merges into tone 2
+    first = split_plan(env, spec).cuts[0].at
+    plan = split_plan(env, spec, [first])
+    assert [c.state for c in plan.cuts] == ["joined", "merged", "cut"]
+    assert [len(p) for p in plan.pieces] == [2, 1]
+    assert _near(_rows(plan)[0], [(0.35, 2.15), (2.85, 6.15)])
+
+
+def test_a_moved_cut_is_no_join_and_makes_no_row() -> None:
+    env = level_envelope(_sound(), SR)
+    at = split_plan(env, SplitSpec()).cuts[0].at
+    plan = split_plan(env, SplitSpec(), [], [ManualCut(1, int(3.5 * SR))], [at])
+    assert [c.state for c in plan.cuts] == ["moved", "manual", "cut", "cut"]
+    assert [len(p) for p in plan.pieces] == [1, 1, 1, 1]
+    assert _near(_secs(plan.segments)[:2], [(0.35, 3.5), (3.5, 4.65)])
+    # Moved wins over an older join of the same pause.
+    assert split_plan(env, SplitSpec(), [at], [], [at]).cuts[0].state == "moved"
+
+
+def test_a_cut_by_hand_can_be_joined_and_keeps_its_place() -> None:
+    env = level_envelope(_sound(), SR)
+    apart = split_plan(env, SplitSpec(), [], [ManualCut(7, SR)])
+    plan = split_plan(env, SplitSpec(), [], [ManualCut(7, SR, joined=True)])
+    assert [(c.state, c.id) for c in plan.cuts][0] == ("joined", 7)
+    assert [(r.start, r.end) for r in plan.rows] == [(r.start, r.end) for r in apart.rows]
+    assert [len(p) for p in plan.pieces] == [2, 1, 1, 1]
+    # The file is the one there would be without the cut.
+    assert plan.segments == split_plan(env, SplitSpec()).segments
+
+
+def test_a_cut_by_hand_in_a_joined_pause_takes_over_from_the_join() -> None:
+    env = level_envelope(_sound(), SR)
+    apart = split_plan(env, SplitSpec())
+    at = apart.cuts[0].at
+    hand = at + 50  # in the pause, outside both pieces' padding
+    # Not joined: listed with the pause's cut, so joining the rows joins both.
+    plan = split_plan(env, SplitSpec(), [], [ManualCut(1, hand)])
+    assert plan.segments == apart.segments
+    assert [c.at for c in plan.rows[0].link] == [at, hand]
+    # Only the pause joined: the cut by hand splits, exactly where it is.
+    plan = split_plan(env, SplitSpec(), [at], [ManualCut(1, hand)])
+    assert plan.segments[0].end == hand == plan.segments[1].start
+    assert [c.id for c in plan.rows[0].link] == [1]
+    # Both joined: one piece, its rows as they were.
+    plan = split_plan(env, SplitSpec(), [at], [ManualCut(1, hand, joined=True)])
+    assert [(r.start, r.end) for r in plan.rows] == [(r.start, r.end) for r in apart.rows]
+    assert [len(p) for p in plan.pieces] == [2, 1, 1]
+
+
+def test_the_files_are_the_ones_a_plain_cut_of_the_joined_sound_gives() -> None:
+    """Rows only describe a piece: whatever is joined, the files are the joined pieces cut at
+    every unjoined cut by hand, as before there were rows."""
+    env = level_envelope(_sound(), SR)
+    rng = np.random.default_rng(5)
+    ats = [c.at for c in split_plan(env, SplitSpec()).cuts]
+    for _ in range(300):
+        spec = SplitSpec(
+            padding_ms=float(rng.choice([0, 150, 1000])),
+            min_piece_ms=float(rng.choice([0, 400, 1000])),
+        )
+        joined = [a for a in ats if rng.random() < 0.5]
+        moved = [a for a in ats if rng.random() < 0.2]
+        hand = [
+            ManualCut(i, int(at), bool(rng.random() < 0.4))
+            for i, at in enumerate(rng.choice(10 * SR - 1, 6, replace=False) + 1)
+        ]
+        plan = split_plan(env, spec, joined, hand, moved)
+        want: list[Segment] = []
+        for seg in split_plan(env, spec, [*joined, *moved]).segments:
+            start = seg.start
+            for at in sorted(m.at for m in hand if not m.joined):
+                if start < at < seg.end:
+                    want.append(Segment(start, at))
+                    start = at
+            want.append(Segment(start, seg.end))
+        assert list(plan.segments) == want
+        # Rows run in order, never overlap or empty, and all but the last can be joined on.
+        assert all(r.start < r.end for r in plan.rows)
+        assert all(a.end <= b.start for a, b in zip(plan.rows, plan.rows[1:], strict=False))
+        assert all(r.link for r in plan.rows[:-1]) and not plan.rows[-1].link
+        # What a row's link holds is what joins it: all joined exactly when the piece goes on.
+        for a, b in zip(plan.rows, plan.rows[1:], strict=False):
+            assert (a.piece == b.piece) == all(c.state == "joined" for c in a.link)
+
+
+def test_a_join_by_time_finds_the_cut_by_hand_near_it() -> None:
+    cuts = [ManualCut(1, 1000), ManualCut(2, 1040), ManualCut(3, 5000)]
+    got = join_manual_cuts(cuts, [1030, 5000 + round(SR * 0.005) + 1], SR)
+    assert [c.joined for c in got] == [False, True, False]
+    assert join_manual_cuts([], [5], SR) == []
+
+
 def test_cuts_by_hand_split_exactly_and_are_listed_in_order() -> None:
     env = level_envelope(_sound(), SR)
     plan = split_plan(env, SplitSpec(), [], [ManualCut(7, SR), ManualCut(8, int(2.5 * SR))])
@@ -230,6 +349,22 @@ def test_the_route_plans_the_chain_output(tmp_path: Path) -> None:
     assert abs(j2["cuts"][0]["at"] - (SR + 3)) <= round(SR * 0.005)
     assert [p["included"] for p in j2["pieces"]] == [True, False, True, True]
     assert j2["joined"]["cut"] and len(j2["joined"]["starts"]) == 3
+    # Every row: its piece, and the cuts between it and the next one.
+    assert [r["piece"] for r in j2["rows"]] == [0, 1, 1, 2, 3]
+    assert [r["link"] for r in j2["rows"]] == [[0], [1], [2], [3], []]
+
+    # The cut by hand joined, the first pause's cut moved away.
+    r = client.post(
+        "/api/fx/split",
+        json={
+            **body,
+            "moved_at": [first],
+            "manual_cuts": [{"id": 4, "at": SR + 3, "joined": True}],
+        },
+    )
+    j3 = r.json()
+    assert [c["state"] for c in j3["cuts"]] == ["joined", "moved", "cut", "cut"]
+    assert [r["piece"] for r in j3["rows"]] == [0, 0, 1, 2]
 
 
 def test_the_route_refuses_unknown_sources_and_bad_settings(tmp_path: Path) -> None:
@@ -264,6 +399,22 @@ def test_split_plan_lists_pieces_and_cuts(run: Any, tmp_path: Path) -> None:
     joined = json.loads(run("split", "plan", str(_wav(tmp_path)), "--min-pause", "900",
                             "--join", str(at)).stdout)  # fmt: skip
     assert joined["count"] == 2 and joined["cuts"][0]["state"] == "joined"
+    # One file, numbered and named as before, listing what was joined into it.
+    whole, last = joined["pieces"]
+    assert (whole["name"], last["name"]) == ("session_01", "session_02")
+    assert [r["start_s"] for r in whole["ranges"]] == [p["start_s"] for p in out["pieces"][:2]]
+    assert whole["end_s"] == whole["ranges"][-1]["end_s"] == out["pieces"][1]["end_s"]
+    assert len(last["ranges"]) == 1
+
+
+def test_split_joins_a_cut_placed_by_time(run: Any, tmp_path: Path) -> None:
+    wav = str(_wav(tmp_path))
+    out = json.loads(run("split", "plan", wav, "--cut", "1.0003", "--join", "1.0003").stdout)
+    assert out["count"] == 4 and out["cuts"][0]["state"] == "joined"
+    assert len(out["pieces"][0]["ranges"]) == 2
+    # The rounded time the plan lists works as well.
+    again = run("split", "plan", wav, "--cut", "1.0003", "--join", str(out["cuts"][0]["at_s"]))
+    assert json.loads(again.stdout) == out
 
 
 def test_split_write_writes_a_file_per_piece_and_leaves_out_what_it_is_told(

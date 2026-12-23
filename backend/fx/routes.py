@@ -19,7 +19,8 @@
 - POST /api/fx/variations?format=f32|i16 {source_id, chain, spec, seed, indices, base_name}
                                                      round-robin takes of the chain's output
 - POST /api/fx/split/output {as /split, one_file}   the audio Download and Save write, fades in
-- POST /api/fx/split {source_id, chain, spec, joined_at, manual_cuts, left_out_at, names, base_name}
+- POST /api/fx/split {source_id, chain, spec, joined_at, moved_at, manual_cuts, left_out_at, names,
+                      base_name}
                                                      the Split page's pieces and cuts for the
                                                      chain's output (ADR 0009, ADR 0029)
 - POST /api/fx/trace {source_id, chain}               the gain-reduction trace of the dynamics
@@ -151,6 +152,8 @@ class SplitCutBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: int
     at: int = Field(ge=0)
+    #: Joined: it splits nothing, but stays as the edge between two rows of a piece.
+    joined: bool = False
 
 
 class SplitNameBody(BaseModel):
@@ -168,6 +171,8 @@ class SplitBody(BaseModel):
     spec: SplitSpec = SplitSpec()
     #: Frames inside pauses whose cut is joined by hand.
     joined_at: list[int] = Field(default_factory=list, max_length=100_000)
+    #: Frames inside pauses whose cut was dragged away: a cut by hand took over from it.
+    moved_at: list[int] = Field(default_factory=list, max_length=100_000)
     #: Cuts placed by hand; snapped to a zero crossing here.
     manual_cuts: list[SplitCutBody] = Field(default_factory=list, max_length=100_000)
     #: Frames inside pieces that are left out of the output.
@@ -487,10 +492,11 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
             audio,
             body.spec,
             body.joined_at,
-            (ManualCut(c.id, c.at) for c in body.manual_cuts),
+            (ManualCut(c.id, c.at, c.joined) for c in body.manual_cuts),
             body.left_out_at,
             body.base_name,
             (PieceName(n.at, n.name) for n in body.names),
+            body.moved_at,
         )
 
     @router.post("/split/output")
@@ -512,11 +518,12 @@ def build_fx_router(cfg: Config, library: SfxStore, fx_store: FxStore) -> APIRou
                 audio,
                 body.spec,
                 body.joined_at,
-                (ManualCut(c.id, c.at) for c in body.manual_cuts),
+                (ManualCut(c.id, c.at, c.joined) for c in body.manual_cuts),
                 body.left_out_at,
                 body.base_name,
                 body.one_file,
                 (PieceName(n.at, n.name) for n in body.names),
+                body.moved_at,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

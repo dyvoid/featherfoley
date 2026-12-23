@@ -2035,7 +2035,8 @@ SplitJoin = Annotated[
     typer.Option(
         "--join",
         help="Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time "
-        "from `split plan`. Repeat for more.",
+        "from `split plan`, or at a --cut of this time. They become one file, the pause between "
+        "them kept. Repeat for more.",
         show_default=False,
     ),
 ]
@@ -2126,6 +2127,12 @@ def cmd_split_plan(
                 f"({pc.duration_s:.2f} s)",
                 highlight=False,
             )
+            if len(pc.ranges) > 1:
+                for r in pc.ranges:
+                    console.print(
+                        f"         {r.start_s:.2f}-{r.end_s:.2f} s  ({r.duration_s:.2f} s)",
+                        highlight=False,
+                    )
         joined = [c for c in res.cuts if c.state != "cut"]
         for c in joined:
             console.print(f"  cut at {c.at_s:.2f} s: {c.state}", highlight=False)

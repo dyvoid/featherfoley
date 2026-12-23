@@ -551,7 +551,7 @@ Runs `split_plan` (always runs here). JSON result: `SplitPlanResult`.
 | `--min-pause` FLOAT | A silence must last this long (ms) to become a cut; set it longer than the short pauses inside a line. Default 600. |
 | `--padding` FLOAT | Pause kept before and after each piece (ms), never more than half the pause. Default 150. |
 | `--min-piece` FLOAT | Pieces shorter than this (ms) merge into the neighbour across the shorter pause. Default 400. |
-| `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`. Repeat for more. |
+| `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`, or at a --cut of this time. They become one file, the pause between them kept. Repeat for more. |
 | `--cut` FLOAT (repeatable) | Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more. |
 | `--name` STR (repeatable) | Name a piece: NUMBER=NAME (the number from `split plan`), e.g. 3=door-slam. The name is its file name and its marker label. Repeat for more. |
 | `--chain` PATH | A chain JSON file run over the sound first. |
@@ -574,7 +574,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--min-pause` FLOAT | A silence must last this long (ms) to become a cut; set it longer than the short pauses inside a line. Default 600. |
 | `--padding` FLOAT | Pause kept before and after each piece (ms), never more than half the pause. Default 150. |
 | `--min-piece` FLOAT | Pieces shorter than this (ms) merge into the neighbour across the shorter pause. Default 400. |
-| `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`. Repeat for more. |
+| `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`, or at a --cut of this time. They become one file, the pause between them kept. Repeat for more. |
 | `--cut` FLOAT (repeatable) | Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more. |
 | `--name` STR (repeatable) | Name a piece: NUMBER=NAME (the number from `split plan`), e.g. 3=door-slam. The name is its file name and its marker label. Repeat for more. |
 | `--leave-out` INT (repeatable) | Don't write this piece (its number in `split plan`). Repeat for more. |
@@ -1292,13 +1292,14 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `pause_end_s` (number)
 - `state` ("cut" \| "joined" \| "merged" \| "manual"): cut: splits here; joined: joined by joins_s; merged: joined because a side is shorter than min_piece_ms; manual: from cuts_s.
 
-`SplitPiece`
+`SplitPiece`: One output file.
 
 - `number` (integer): The piece's number, from 1.
 - `name` (string): The name its file gets, without extension.
 - `start_s` (number)
 - `end_s` (number)
-- `duration_s` (number)
+- `duration_s` (number): Its whole length, the pauses inside included.
+- `ranges` (list of SplitRange): What was joined into it by joins_s, in order; one range when nothing was.
 
 `SplitPlanResult`
 
@@ -1307,6 +1308,12 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `count` (integer): Pieces.
 - `pieces` (list of SplitPiece)
 - `cuts` (list of SplitCutInfo)
+
+`SplitRange`
+
+- `start_s` (number)
+- `end_s` (number)
+- `duration_s` (number)
 
 `SplitWriteResult`
 

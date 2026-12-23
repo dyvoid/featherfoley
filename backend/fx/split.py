@@ -11,18 +11,24 @@ Stages, so moving a setting is cheap on a long file:
    pieces merge into a neighbour, and each piece keeps some of the pause on either side.
 3. `apply_manual_cuts`: cuts placed by hand split the pieces exactly where they are (snapped to a
    zero crossing), after the pause-based plan, so the minimum piece length never merges them away.
+   One that is joined keeps its place as an edge between two rows of one piece.
 4. `join_layout`: the pieces as one sound, a left-out piece cut out together with the pause after
    it.
 
 Dialogue has short internal pauses (breaths, commas). The minimum pause is the main guard against
 cutting inside a line; a cut can also be joined by hand.
+
+A piece is one output file. It holds one row per range joined into it (`SplitPlan.rows`), so a
+join never hides what it joined and can be taken back row by row. Joins only group rows: the
+audio of a piece runs from its first row to its last, the pauses between them included.
 """
 
 from __future__ import annotations
 
 import bisect
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Any, Literal
 
 import numpy as np
@@ -40,7 +46,7 @@ CUT_SNAP_MS = 5.0
 #: Hops summed per block in `level_envelope`: bounds memory and float error on long sounds.
 _BLOCK_HOPS = 8192
 
-CutState = Literal["cut", "joined", "merged", "manual"]
+CutState = Literal["cut", "joined", "merged", "manual", "moved"]
 
 
 @dataclass(frozen=True)
@@ -69,9 +75,10 @@ class Cut:
     at: int
     pause: Pause
     #: cut: splits here; joined: joined by hand; merged: joined because a side is shorter than
-    #: the minimum piece; manual: placed by hand.
+    #: the minimum piece; manual: placed by hand, splits here; moved: a cut by hand took over
+    #: from this pause, which no longer splits (and is no join: it makes no row).
     state: CutState
-    #: A cut by hand's id, as the caller gave it.
+    #: A cut by hand's id, as the caller gave it; set on a joined one too.
     id: int | None = None
 
 
@@ -84,16 +91,46 @@ class Segment:
 
 
 @dataclass(frozen=True)
+class Row:
+    """One range of a piece in frames, [start, end). A piece has one row, plus one per join."""
+
+    start: int
+    end: int
+    #: Index of the piece it belongs to.
+    piece: int
+    #: The cuts between this row and the next one (none after the last row). Joining the two rows
+    #: joins all of them; they are joined when the next row belongs to the same piece.
+    link: tuple[Cut, ...] = ()
+
+
+@dataclass(frozen=True)
 class SplitPlan:
-    segments: tuple[Segment, ...]
+    rows: tuple[Row, ...]
     #: Every cut between the sound regions, joined ones included, in order.
     cuts: tuple[Cut, ...]
+
+    @cached_property
+    def segments(self) -> tuple[Segment, ...]:
+        """The pieces: each from its first row's start to its last row's end."""
+        return tuple(Segment(rows[0].start, rows[-1].end) for rows in self.pieces)
+
+    @cached_property
+    def pieces(self) -> list[list[Row]]:
+        """The rows of each piece."""
+        out: list[list[Row]] = []
+        for row in self.rows:
+            if row.piece == len(out):
+                out.append([])
+            out[-1].append(row)
+        return out
 
 
 @dataclass(frozen=True)
 class ManualCut:
     id: int
     at: int
+    #: Joined: it splits nothing, but stays as the edge between two rows of a piece.
+    joined: bool = False
 
 
 @dataclass(frozen=True)
@@ -165,10 +202,12 @@ def plan_segments(
     sample_rate: int,
     spec: SplitSpec,
     joined_at: Iterable[int] = (),
+    moved_at: Iterable[int] = (),
 ) -> SplitPlan:
     """Pieces between pauses. `joined_at` holds the `at` of cuts joined by hand; a cut matches
     when its pause contains that frame, so a join survives small setting changes that move the
-    pause edges."""
+    pause edges. `moved_at` does the same for cuts a cut by hand took over from: the pieces stay
+    together there as at a join, but as one row."""
     if length <= 0:
         return SplitPlan((), ())
     # Sound regions: the complement of the pauses.
@@ -183,22 +222,25 @@ def plan_segments(
     if not regions:
         return SplitPlan((), ())
 
-    joins = sorted(joined_at)
+    joins, moves = sorted(joined_at), sorted(moved_at)
 
-    def is_joined(gap: Pause) -> bool:
-        i = bisect.bisect_left(joins, gap.start)
-        return i < len(joins) and joins[i] < gap.end
+    def holds(gap: Pause, frames: list[int]) -> bool:
+        i = bisect.bisect_left(frames, gap.start)
+        return i < len(frames) and frames[i] < gap.end
+
+    def state_of(gap: Pause) -> CutState:
+        return "moved" if holds(gap, moves) else "joined" if holds(gap, joins) else "cut"
 
     # Gaps between consecutive regions are the cut candidates.
     cuts: list[Cut] = []
     for (_, a_end), (b_start, _) in zip(regions, regions[1:], strict=False):
         gap = Pause(a_end, b_start)
-        cuts.append(Cut((a_end + b_start) // 2, gap, "joined" if is_joined(gap) else "cut"))
+        cuts.append(Cut((a_end + b_start) // 2, gap, state_of(gap)))
 
     # Groups of regions that stay together, joined cuts first: [start, end, first, last region].
     groups: list[list[int]] = []
     for i, (start, end) in enumerate(regions):
-        if groups and cuts[i - 1].state == "joined":
+        if groups and cuts[i - 1].state != "cut":
             groups[-1][1] = end
             groups[-1][3] = i
         else:
@@ -219,21 +261,32 @@ def plan_segments(
             # Every group before `a` is long enough; the merged one is checked again.
             g = a
 
-    # Padding: up to padding_ms of the pause, never past the pause midpoint (no overlap).
-    pad = ms_to_samples(spec.padding_ms, sample_rate)
-    segments: list[Segment] = []
-    for i, (start, end, _, _) in enumerate(groups):
-        lo = -(-(groups[i - 1][1] + start) // 2) if i > 0 else 0
-        hi = (end + groups[i + 1][0]) // 2 if i + 1 < len(groups) else length
-        segments.append(Segment(max(lo, start - pad), min(hi, end + pad)))
-
     # A cut inside a merged group no longer splits.
     kept = {grp[2] - 1 for grp in groups[1:]}
     shown = tuple(
-        c if i in kept or c.state == "joined" else Cut(c.at, c.pause, "merged")
+        c if i in kept or c.state != "cut" else Cut(c.at, c.pause, "merged")
         for i, c in enumerate(cuts)
     )
-    return SplitPlan(tuple(segments), shown)
+
+    # Rows: a group's regions, apart where they were joined by hand.
+    # Padding: up to padding_ms of the pause, never past the pause midpoint (no overlap).
+    pad = ms_to_samples(spec.padding_ms, sample_rate)
+    rows: list[Row] = []
+    piece = 0
+    lo = 0
+    first = 0
+    for i, (_, end) in enumerate(regions):
+        last = i + 1 == len(regions)
+        if not last and shown[i].state not in ("cut", "joined"):
+            continue
+        hi = length if last else (end + regions[i + 1][0]) // 2
+        link = () if last else (shown[i],)
+        rows.append(Row(max(lo, regions[first][0] - pad), min(hi, end + pad), piece, link))
+        if not last:
+            lo = -(-(end + regions[i + 1][0]) // 2)
+            first = i + 1
+            piece += shown[i].state == "cut"
+    return SplitPlan(tuple(rows), shown)
 
 
 def snap_manual_cuts(audio: Audio, sample_rate: int, cuts: Iterable[ManualCut]) -> list[ManualCut]:
@@ -250,28 +303,65 @@ def snap_manual_cuts(audio: Audio, sample_rate: int, cuts: Iterable[ManualCut]) 
         at = snap_to_zero_crossing(audio[0], c.at, reach, "any")
         if at not in seen:
             seen.add(at)
-            out.append(ManualCut(c.id, at))
+            out.append(ManualCut(c.id, at, c.joined))
+    return out
+
+
+def join_manual_cuts(
+    cuts: Sequence[ManualCut], joined_at: Iterable[int], sample_rate: int
+) -> list[ManualCut]:
+    """`cuts` with the nearest one to each frame of `joined_at` joined, when it is within
+    `CUT_SNAP_MS`: a caller that joins by time may give the time it asked for, or the (rounded)
+    one the cut landed on."""
+    reach = js_round(sample_rate * CUT_SNAP_MS / 1000)
+    out = list(cuts)
+    for at in joined_at:
+        i = min(range(len(out)), key=lambda i: abs(out[i].at - at), default=None)
+        if i is not None and abs(out[i].at - at) <= reach:
+            out[i] = replace(out[i], joined=True)
     return out
 
 
 def apply_manual_cuts(plan: SplitPlan, manual: Sequence[ManualCut]) -> SplitPlan:
-    """Split the plan's pieces at the cuts by hand: exactly there, with no padding. A cut by hand
-    outside every piece (in a left-out pause) splits nothing but is still listed, so it can be
-    moved or removed."""
+    """Split the plan's rows at the cuts by hand: exactly there, with no padding, into two pieces
+    or, at a joined one, into two rows of the same piece. A cut by hand outside every piece (in a
+    left-out pause) splits nothing but is still listed, so it can be moved or removed. A pause
+    inside a piece is part of it, so a cut by hand there takes over from the join."""
     if not manual:
         return plan
-    ordered = sorted(manual, key=lambda m: m.at)
-    segments: list[Segment] = []
-    for seg in plan.segments:
-        start = seg.start
-        for m in ordered:
-            if start < m.at < seg.end:
-                segments.append(Segment(start, m.at))
-                start = m.at
-        segments.append(Segment(start, seg.end))
-    added = [Cut(m.at, Pause(m.at, m.at), "manual", m.id) for m in ordered]
-    cuts = sorted([*plan.cuts, *added], key=lambda c: c.at)
-    return SplitPlan(tuple(segments), tuple(cuts))
+    hand = [
+        Cut(m.at, Pause(m.at, m.at), "joined" if m.joined else "manual", m.id)
+        for m in sorted(manual, key=lambda m: m.at)
+    ]
+    rows: list[Row] = []
+    piece = 0
+
+    def add(start: int, end: int, link: tuple[Cut, ...], joined: bool) -> None:
+        nonlocal piece
+        rows.append(Row(start, end, piece, link))
+        piece += not joined
+
+    start = plan.rows[0].start if plan.rows else 0
+    for i, row in enumerate(plan.rows):
+        for c in hand:
+            if start < c.at < row.end:
+                add(start, c.at, (c,), c.state == "joined")
+                start = c.at
+        if i + 1 == len(plan.rows):
+            add(start, row.end, (), False)
+            break
+        after = plan.rows[i + 1]
+        joined = after.piece == row.piece
+        between = [c for c in hand if row.end <= c.at <= after.start]
+        splitting = [c for c in between if c.state == "manual"] if joined else []
+        if not splitting:
+            add(start, row.end, (*row.link, *between), joined)
+            start = after.start
+        for c in splitting:
+            add(start, c.at, (c,), False)
+            start = c.at
+    cuts = sorted([*plan.cuts, *hand], key=lambda c: c.at)
+    return SplitPlan(tuple(rows), tuple(cuts))
 
 
 def split_plan(
@@ -279,10 +369,11 @@ def split_plan(
     spec: SplitSpec,
     joined_at: Iterable[int] = (),
     manual: Sequence[ManualCut] = (),
+    moved_at: Iterable[int] = (),
 ) -> SplitPlan:
     """The whole plan for a sound's envelope: pauses, pieces, joins and (snapped) cuts by hand."""
     pauses = find_pauses(env, spec.threshold_db, spec.min_pause_ms)
-    plan = plan_segments(pauses, env.length, env.sample_rate, spec, joined_at)
+    plan = plan_segments(pauses, env.length, env.sample_rate, spec, joined_at, moved_at)
     return apply_manual_cuts(plan, manual)
 
 
@@ -412,21 +503,29 @@ def plan_json(
     left_out_at: Iterable[int],
     base_name: str,
     named: Iterable[PieceName] = (),
+    moved_at: Iterable[int] = (),
 ) -> dict[str, Any]:
     """The Studio's view of a split (`POST /api/fx/split`): every piece with its name (see
-    `piece_names`) and whether it is included, every cut, and the included pieces laid out as
-    one sound. `env` is the level envelope of `audio`; the cuts by hand are snapped on it."""
+    `piece_names`) and whether it is included, the rows inside the pieces (each with the index
+    of its piece, and of the cuts between it and the next row), every cut, and the included
+    pieces laid out as one sound. `env` is the level envelope of `audio`; the cuts by hand are snapped on it.
+    """
     manual = snap_manual_cuts(audio, env.sample_rate, manual_cuts)
-    plan = split_plan(env, spec, joined_at, manual)
+    plan = split_plan(env, spec, joined_at, manual, moved_at)
     keep = included(plan.segments, left_out_at)
     names = piece_names(plan.segments, base_name, named)
     joined = join_layout(plan.segments, keep, env.length)
+    index = {c: i for i, c in enumerate(plan.cuts)}
     return {
         "frames": env.length,
         "sample_rate": env.sample_rate,
         "pieces": [
             {"start": s.start, "end": s.end, "name": n, "included": k}
             for s, n, k in zip(plan.segments, names, keep, strict=True)
+        ],
+        "rows": [
+            {"start": r.start, "end": r.end, "piece": r.piece, "link": [index[c] for c in r.link]}
+            for r in plan.rows
         ],
         "cuts": [
             {
@@ -456,11 +555,12 @@ def outputs_audio(
     base_name: str,
     one_file: bool,
     named: Iterable[PieceName] = (),
+    moved_at: Iterable[int] = (),
 ) -> list[tuple[str, Audio]]:
     """What the Studio writes, as audio with the fades in (`POST /api/fx/split/output`): each
     included piece with its name, or the one joined sound named `base_name`."""
     manual = snap_manual_cuts(audio, env.sample_rate, manual_cuts)
-    plan = split_plan(env, spec, joined_at, manual)
+    plan = split_plan(env, spec, joined_at, manual, moved_at)
     keep = included(plan.segments, left_out_at)
     if not any(keep):
         raise ValueError("No pieces to write")

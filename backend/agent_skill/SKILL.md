@@ -212,7 +212,7 @@ Output formats and indexing work as for `fx render`.
 session, a run of takes) splits into pieces at its pauses: each piece's span and name
 (`<name>_01` and on) and every cut. Adjust it with `--threshold`, `--min-pause` (longer than the
 short pauses inside a line), `--padding` and `--min-piece`; `--join <s>` joins the pieces at a
-cut (its `at_s`), `--cut <s>` adds a cut, `--name <n>=<name>` names piece n (its file name, and
+cut (its `at_s`) into one file, which then lists them as its `ranges`, `--cut <s>` adds a cut, `--name <n>=<name>` names piece n (its file name, and
 its marker label in one file). Then `featherfoley split write` with the same options
 and `--to <folder>` writes the pieces; `--leave-out <n>` skips a piece by its number, `--one-file`
 writes one WAV with a marker per piece, with each piece faded in and out at its cut edges (`--fade-ms <ms>` sets the length, `--no-fade` turns it off). Output formats and indexing work as for `fx render`.

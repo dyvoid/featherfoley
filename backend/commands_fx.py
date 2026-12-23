@@ -913,7 +913,8 @@ class SplitParams(BaseModel):
         default_factory=list,
         max_length=10000,
         description="Join the pieces at these cuts: a time (s) inside the cut's pause, such as "
-        "a cut's at_s from split_plan.",
+        "a cut's at_s from split_plan, or the time of one of cuts_s. The pieces become one file, "
+        "the pause between them kept, and the ranges joined stay listed in it.",
     )
     cuts_s: list[float] = Field(
         default_factory=list,
@@ -929,12 +930,23 @@ class SplitParams(BaseModel):
     )
 
 
+class SplitRange(BaseModel):
+    start_s: float
+    end_s: float
+    duration_s: float
+
+
 class SplitPiece(BaseModel):
+    """One output file."""
+
     number: int = Field(description="The piece's number, from 1.")
     name: str = Field(description="The name its file gets, without extension.")
     start_s: float
     end_s: float
-    duration_s: float
+    duration_s: float = Field(description="Its whole length, the pauses inside included.")
+    ranges: list[SplitRange] = Field(
+        description="What was joined into it by joins_s, in order; one range when nothing was."
+    )
 
 
 class SplitCutInfo(BaseModel):
@@ -982,13 +994,20 @@ def _split(
     audio split, its rate, the probe, the plan, and the source frame the audio starts at (None
     when the chain plays it backwards)."""
     from .fx.dsp import js_round
-    from .fx.split import ManualCut, level_envelope, snap_manual_cuts, split_plan
+    from .fx.split import (
+        ManualCut,
+        join_manual_cuts,
+        level_envelope,
+        snap_manual_cuts,
+        split_plan,
+    )
 
     source, fid, audio, sr, probe, origin = _chain_output(ctx, p.sound, p.chain)
     manual = snap_manual_cuts(
         audio, sr, (ManualCut(i, js_round(t * sr)) for i, t in enumerate(p.cuts_s))
     )
     joins = [js_round(t * sr) for t in p.joins_s]
+    manual = join_manual_cuts(manual, joins, sr)
     plan = split_plan(level_envelope(audio, sr), p.spec, joins, manual)
     return source, fid, audio, sr, probe, plan, origin
 
@@ -1019,6 +1038,28 @@ def _seconds(frames: int, sr: int) -> float:
     return round(frames / sr, 4)
 
 
+def _split_pieces(plan: Any, names: list[str], sr: int) -> list[SplitPiece]:
+    """Every piece of the plan as the commands list it."""
+    return [
+        SplitPiece(
+            number=i + 1,
+            name=names[i],
+            start_s=_seconds(s.start, sr),
+            end_s=_seconds(s.end, sr),
+            duration_s=_seconds(s.end - s.start, sr),
+            ranges=[
+                SplitRange(
+                    start_s=_seconds(r.start, sr),
+                    end_s=_seconds(r.end, sr),
+                    duration_s=_seconds(r.end - r.start, sr),
+                )
+                for r in rows
+            ],
+        )
+        for i, (s, rows) in enumerate(zip(plan.segments, plan.pieces, strict=True))
+    ]
+
+
 @command("split_plan", SplitParams, SplitPlanResult)
 def split_plan_command(ctx: CommandContext, p: SplitParams) -> SplitPlanResult:
     """Find where a long recording (e.g. a dialogue session) splits into pieces at its pauses,
@@ -1030,16 +1071,7 @@ def split_plan_command(ctx: CommandContext, p: SplitParams) -> SplitPlanResult:
         duration_s=_seconds(int(audio.shape[1]), sr),
         sample_rate=sr,
         count=len(plan.segments),
-        pieces=[
-            SplitPiece(
-                number=i + 1,
-                name=names[i],
-                start_s=_seconds(s.start, sr),
-                end_s=_seconds(s.end, sr),
-                duration_s=_seconds(s.end - s.start, sr),
-            )
-            for i, s in enumerate(plan.segments)
-        ],
+        pieces=_split_pieces(plan, names, sr),
         cuts=[
             SplitCutInfo(
                 at_s=_seconds(c.at, sr),
@@ -1111,17 +1143,7 @@ def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
     names = _piece_names(plan, stem, p.names)
     left_out = [(plan.segments[n - 1].start + plan.segments[n - 1].end) // 2 for n in p.leave_out]
     keep = included(plan.segments, left_out)
-    written = [
-        SplitPiece(
-            number=i + 1,
-            name=names[i],
-            start_s=_seconds(s.start, sr),
-            end_s=_seconds(s.end, sr),
-            duration_s=_seconds(s.end - s.start, sr),
-        )
-        for i, s in enumerate(plan.segments)
-        if keep[i]
-    ]
+    written = [pc for pc, k in zip(_split_pieces(plan, names, sr), keep, strict=True) if k]
     if not written:
         raise CommandError("invalid_argument", "No pieces to write.")
 
@@ -1150,8 +1172,9 @@ def split_write(ctx: CommandContext, p: SplitWriteParams) -> SplitWriteResult:
             )
         )
     else:
+        segments = plan.segments
         for w in written:
-            seg = plan.segments[w.number - 1]
+            seg = segments[w.number - 1]
             target = os.path.join(dest, _unique_name(w.name + spec.extension, taken))
             place = None if origin is None else (origin + seg.start) / sr
             link = SourceLink(path=source, start_s=place)

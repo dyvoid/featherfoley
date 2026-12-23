@@ -40,10 +40,11 @@ def _split(audio: Any, sr: int, body: dict[str, Any]) -> dict[str, Any]:
             audio,
             SplitSpec(**body.get("spec", {})),
             body.get("joined_at", []),
-            (ManualCut(c["id"], c["at"]) for c in body.get("manual_cuts", [])),
+            (ManualCut(c["id"], c["at"], c.get("joined", False)) for c in body.get("manual_cuts", [])),
             body.get("left_out_at", []),
             body.get("base_name", "piece"),
             [PieceName(n["at"], n["name"]) for n in body.get("names", [])],
+            body.get("moved_at", []),
         )
     }
 
@@ -54,11 +55,12 @@ def _split_output(audio: Any, sr: int, body: dict[str, Any]) -> dict[str, Any]:
         audio,
         SplitSpec(**body.get("spec", {})),
         body.get("joined_at", []),
-        (ManualCut(c["id"], c["at"]) for c in body.get("manual_cuts", [])),
+        (ManualCut(c["id"], c["at"], c.get("joined", False)) for c in body.get("manual_cuts", [])),
         body.get("left_out_at", []),
         body.get("base_name", "piece"),
         bool(body.get("one_file", False)),
         [PieceName(n["at"], n["name"]) for n in body.get("names", [])],
+        body.get("moved_at", []),
     )
     return {
         "ok": [
