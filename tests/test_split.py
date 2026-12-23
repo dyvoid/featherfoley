@@ -164,6 +164,45 @@ def test_pieces_merged_for_their_length_stay_one_row() -> None:
     assert _near(_rows(plan)[0], [(0.35, 2.15), (2.85, 6.15)])
 
 
+#: A long sound, a short one that merges into it, and a long one: "slam", "tick", "creak".
+SHORT_BETWEEN = [(0.5, 2.0), (2.8, 3.0), (4.2, 6.0)]
+
+
+@pytest.mark.parametrize(
+    "tones", [SHORT_BETWEEN, [(10 - b, 10 - a) for a, b in SHORT_BETWEEN[::-1]]]
+)
+def test_joining_next_to_a_merged_short_piece_keeps_both_pieces_whole(
+    tones: list[tuple[float, float]],
+) -> None:
+    env = level_envelope(_sound(tones), SR)
+    # Longer than the tick with its pause to the creak, so the order of merging would show.
+    spec = SplitSpec(min_piece_ms=1000)
+    apart = split_plan(env, spec)
+    assert len(apart.segments) == 2 and sorted(c.state for c in apart.cuts) == ["cut", "merged"]
+    at = next(c.at for c in apart.cuts if c.state == "cut")
+    plan = split_plan(env, spec, [at])
+    assert plan.segments == (Segment(apart.segments[0].start, apart.segments[1].end),)
+    assert [(r.start, r.end) for r in plan.rows] == [(s.start, s.end) for s in apart.segments]
+    # A cut dragged away regroups nothing either.
+    assert split_plan(env, spec, [], [], [at]).segments == plan.segments
+
+
+def test_a_join_never_changes_the_rows() -> None:
+    rng = np.random.default_rng(8)
+    for _ in range(60):
+        gaps, lengths = rng.uniform(0.65, 1.2, 7), rng.uniform(0.1, 0.9, 7)
+        starts = np.cumsum(gaps) + np.concatenate(([0.0], np.cumsum(lengths)[:-1]))
+        tones = [(float(a), float(a + n)) for a, n in zip(starts, lengths, strict=True)]
+        env = level_envelope(_sound(tones, 16.0), SR)
+        spec = SplitSpec(min_piece_ms=600)
+        apart = split_plan(env, spec)
+        joined = [c.at for c in apart.cuts if rng.random() < 0.5]
+        plan = split_plan(env, spec, joined)
+        assert [(r.start, r.end) for r in plan.rows] == [(r.start, r.end) for r in apart.rows]
+        joins = sum(c.state == "cut" and c.at in joined for c in apart.cuts)
+        assert len(plan.segments) == len(apart.segments) - joins
+
+
 def test_a_moved_cut_is_no_join_and_makes_no_row() -> None:
     env = level_envelope(_sound(), SR)
     at = split_plan(env, SplitSpec()).cuts[0].at

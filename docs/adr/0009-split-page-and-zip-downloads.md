@@ -83,3 +83,11 @@ keep their meaning, and it lists its `ranges`.
 - An automatic cut that is dragged is `moved`, not `joined`, so it makes no group. This replaces
   "dragging an automatic cut joins it" in the 2026-12-02 amendment.
 - A file's name and left-out mark sit on its first row, so unjoining does not move them.
+
+## Amendment (2026-12-23): short pieces merge before joins
+
+Min Piece merges now come before joins, not after them as the amendment above says. With joins
+first, joining a piece that held a merged short sound could move that sound to the other side
+and leave two files. Now joins and moved cuts act on the pieces the list shows: joining two
+always gives one file with both whole. Exports differ only where a short sound sits beside a
+join or a moved cut. A join at a cut that a merge already covers does nothing until that cut is back.

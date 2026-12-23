@@ -237,14 +237,10 @@ def plan_segments(
         gap = Pause(a_end, b_start)
         cuts.append(Cut((a_end + b_start) // 2, gap, state_of(gap)))
 
-    # Groups of regions that stay together, joined cuts first: [start, end, first, last region].
-    groups: list[list[int]] = []
-    for i, (start, end) in enumerate(regions):
-        if groups and cuts[i - 1].state != "cut":
-            groups[-1][1] = end
-            groups[-1][3] = i
-        else:
-            groups.append([start, end, i, i])
+    # Groups of regions that stay together: [start, end, first, last region]. Short pieces merge
+    # before anything done by hand counts, so a join (or a moved cut) never regroups them: it
+    # puts together exactly the pieces on either side of it.
+    groups = [[start, end, i, i] for i, (start, end) in enumerate(regions)]
 
     # Too-short groups merge into the neighbour across the shorter pause, first one first.
     min_len = ms_to_samples(spec.min_piece_ms, sample_rate)
@@ -261,12 +257,9 @@ def plan_segments(
             # Every group before `a` is long enough; the merged one is checked again.
             g = a
 
-    # A cut inside a merged group no longer splits.
+    # A cut inside a merged group no longer splits, and has nothing left to join.
     kept = {grp[2] - 1 for grp in groups[1:]}
-    shown = tuple(
-        c if i in kept or c.state != "cut" else Cut(c.at, c.pause, "merged")
-        for i, c in enumerate(cuts)
-    )
+    shown = tuple(c if i in kept else Cut(c.at, c.pause, "merged") for i, c in enumerate(cuts))
 
     # Rows: a group's regions, apart where they were joined by hand.
     # Padding: up to padding_ms of the pause, never past the pause midpoint (no overlap).
