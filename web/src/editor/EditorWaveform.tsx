@@ -1,6 +1,7 @@
-import React, { useEffect, useImperativeHandle, useRef } from "react";
+import React, { useEffect, useId, useImperativeHandle, useRef } from "react";
 import { fadeInGain, fadeOutGain, type FadeCurve } from "./audio/fades";
 import type { LoopResult, ResolvedMode, SplitCut, SplitSegment } from "./audio/fxClient";
+import { WaveScrollbar, type WaveScrollbarHandle } from "./WaveScrollbar";
 
 export interface LoopMarkers {
   start: number;
@@ -471,6 +472,9 @@ export const EditorWaveform = React.forwardRef<
     };
 
     const renderRef = useRef<() => void>(() => {});
+    const scrollRef = useRef<WaveScrollbarHandle | null>(null);
+    const setViewRef = useRef<(start: number, end: number) => void>(() => {});
+    const canvasId = useId();
 
     useEffect(() => {
       const cv = canvasRef.current;
@@ -712,6 +716,15 @@ export const EditorWaveform = React.forwardRef<
         }
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
         g.clearRect(0, 0, w, h);
+        scrollRef.current?.sync({
+          start: st.viewStart,
+          end: st.viewEnd,
+          lo: -st.pad,
+          hi: st.length + st.pad,
+          min: MIN_VIEW_SAMPLES,
+          length: st.length,
+          sampleRate: st.sampleRate,
+        });
         if (st.length === 0) {
           return;
         }
@@ -1154,6 +1167,12 @@ export const EditorWaveform = React.forwardRef<
       };
 
       renderRef.current = render;
+      setViewRef.current = (start, end) => {
+        st.viewStart = start;
+        st.viewEnd = end;
+        clampView();
+        render();
+      };
 
       const markerAt = (px: number): "start" | "end" | null => {
         if (!st.loop) {
@@ -1503,15 +1522,25 @@ export const EditorWaveform = React.forwardRef<
     );
 
     return (
-      <canvas
-        ref={canvasRef}
-        className="sfx-editor-wave-canvas"
-        data-ghost={ghost ? "true" : undefined}
-        data-clip-level={clipLevel ?? undefined}
-        data-reduction={reduction ? "true" : undefined}
-        role="img"
-        aria-label="Audio editor waveform. Click to seek, scroll to zoom, drag to pan, drag green S and red E markers to adjust loop points."
-      />
+      <div className="sfx-wave">
+        <div className="sfx-wave-view">
+          <canvas
+            ref={canvasRef}
+            id={canvasId}
+            className="sfx-editor-wave-canvas"
+            data-ghost={ghost ? "true" : undefined}
+            data-clip-level={clipLevel ?? undefined}
+            data-reduction={reduction ? "true" : undefined}
+            role="img"
+            aria-label="Audio editor waveform. Click to seek, scroll to zoom, drag to pan, drag green S and red E markers to adjust loop points."
+          />
+        </div>
+        <WaveScrollbar
+          ref={scrollRef}
+          controls={canvasId}
+          onView={(start, end) => setViewRef.current(start, end)}
+        />
+      </div>
     );
   }
 );
