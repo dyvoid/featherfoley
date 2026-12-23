@@ -31,9 +31,12 @@ interface SplitPanelsProps {
   onAddCut: () => void;
   sampleRate: number;
   activePiece: number;
+  /** The file selected with all its joined pieces; null while a single piece is. */
+  activeFile: number | null;
   playingPiece: number | null;
   playingFile: number | null;
   onSelect: (piece: number) => void;
+  onSelectFile: (file: number) => void;
   onPlay: (piece: number) => void;
   /** Play a file's joined pieces as one sound. */
   onPlayJoined: (file: number) => void;
@@ -157,7 +160,14 @@ const PieceName: React.FC<PieceNameProps> = ({ what, name, onRename }) => {
 /** One piece. Its file's switch and name stand on the file's first piece, and Play joined on the
  * second, so joining moves no row. The link on its lower edge joins it with the next piece. */
 const PieceRow: React.FC<
-  SplitPanelsProps & { index: number; first: number; last: number }
+  SplitPanelsProps & {
+    index: number;
+    first: number;
+    last: number;
+    /** The pointer is on the file's side of one of its pieces, where a click selects them all. */
+    fileHover: boolean;
+    onFileHover: (file: number | null) => void;
+  }
 > = ({ index: i, first, last, ...p }) => {
   const row = p.rows[i];
   const file = row.piece;
@@ -170,67 +180,82 @@ const PieceRow: React.FC<
   const playingJoined = p.playingFile === file;
   const classes = [
     "sfx-split-row",
-    p.activePiece === i ? "active" : "",
+    (p.activeFile === null ? p.activePiece === i : p.activeFile === file) ? "active" : "",
+    grouped && p.activeFile === file ? "whole" : "",
+    grouped && p.fileHover ? "file-hover" : "",
     on ? "" : "left-out",
     grouped ? "grouped" : "",
+    i === first ? "file-start" : "",
     joinedOn ? "" : "file-end",
   ];
   return (
     <li className={classes.filter(Boolean).join(" ")} onClick={() => p.onSelect(i)}>
-      {i === first ? (
-        <>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={on}
-            aria-label={`Include ${what}`}
-            title={
-              on
-                ? "Included in Download and Save (click to leave it out)"
-                : "Left out of Download and Save (click to include it)"
-            }
-            className="ds-switch-item sfx-module-switch sfx-split-include"
-            onClick={(e) => {
-              e.stopPropagation();
-              p.onToggleIncluded(file);
-            }}
-          >
-            <span className={`ds-switch-track ${on ? "on" : ""}`}>
-              <span className="ds-switch-thumb" />
-            </span>
-          </button>
-          <PieceName
-            what={what}
-            name={p.stems[file]}
-            onRename={(name) => p.onRename(file, name)}
-          />
-        </>
-      ) : i === first + 1 ? (
-        <span className="sfx-split-joined">
-          <button
-            type="button"
-            className={`ds-btn ds-btn-ghost ds-btn-sm ${playingJoined ? "playing" : ""}`}
-            title={playingJoined ? "Stop" : "Play the joined pieces as one sound"}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (playingJoined) {
-                p.onStop();
-              } else {
-                p.onPlayJoined(file);
+      <span
+        className="sfx-split-file"
+        onClick={(e) => {
+          if (grouped) {
+            e.stopPropagation();
+            p.onSelectFile(file);
+          }
+        }}
+        onMouseEnter={() => p.onFileHover(file)}
+        onMouseLeave={() => p.onFileHover(null)}
+      >
+        {i === first ? (
+          <>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={on}
+              aria-label={`Include ${what}`}
+              title={
+                on
+                  ? "Included in Download and Save (click to leave it out)"
+                  : "Left out of Download and Save (click to include it)"
               }
-            }}
-          >
-            {playingJoined ? <Square size={12} /> : <Play size={12} />}
-            {playingJoined ? "Stop joined" : "Play joined"}
-          </button>
-          <span
-            className="sfx-rack-hint ds-tnum"
-            title="Length of the joined file, including the pauses between its pieces"
-          >
-            {fmtLength(p.files[file], p.sampleRate)}
+              className="ds-switch-item sfx-module-switch sfx-split-include"
+              onClick={(e) => {
+                e.stopPropagation();
+                p.onToggleIncluded(file);
+              }}
+            >
+              <span className={`ds-switch-track ${on ? "on" : ""}`}>
+                <span className="ds-switch-thumb" />
+              </span>
+            </button>
+            <PieceName
+              what={what}
+              name={p.stems[file]}
+              onRename={(name) => p.onRename(file, name)}
+            />
+          </>
+        ) : i === first + 1 ? (
+          <span className="sfx-split-joined">
+            <button
+              type="button"
+              className={`ds-btn ds-btn-ghost ds-btn-sm ${playingJoined ? "playing" : ""}`}
+              title={playingJoined ? "Stop" : "Play the joined pieces as one sound"}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (playingJoined) {
+                  p.onStop();
+                } else {
+                  p.onPlayJoined(file);
+                }
+              }}
+            >
+              {playingJoined ? <Square size={12} /> : <Play size={12} />}
+              {playingJoined ? "Stop joined" : "Play joined"}
+            </button>
+            <span
+              className="sfx-rack-hint ds-tnum"
+              title="Length of the joined file, including the pauses between its pieces"
+            >
+              {fmtLength(p.files[file], p.sampleRate)}
+            </span>
           </span>
-        </span>
-      ) : null}
+        ) : null}
+      </span>
       <button
         type="button"
         className={`sfx-icon-btn sfx-split-play ${playing ? "playing" : ""}`}
@@ -275,6 +300,7 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
       p.setSpec((s) => ({ ...s, [key]: v }));
   const L = p.limits;
   const leftOut = p.included.filter((on) => !on).length;
+  const [hoverFile, setHoverFile] = React.useState<number | null>(null);
   /** Per file, its first and last piece in the list. */
   const spans = React.useMemo(() => {
     const out: { first: number; last: number }[] = [];
@@ -430,7 +456,14 @@ export const SplitPanels: React.FC<SplitPanelsProps> = (p) => {
         ) : (
           <ol className="sfx-split-list ds-scroll">
             {p.rows.map((row, i) => (
-              <PieceRow key={`${row.start}-${row.end}`} {...p} index={i} {...spans[row.piece]} />
+              <PieceRow
+                key={`${row.start}-${row.end}`}
+                {...p}
+                index={i}
+                {...spans[row.piece]}
+                fileHover={hoverFile === row.piece}
+                onFileHover={setHoverFile}
+              />
             ))}
           </ol>
         )}

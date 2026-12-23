@@ -390,6 +390,50 @@ test.describe("split page", () => {
     await expect(app.getByRole("button", { name: "Play or pause preview" })).not.toHaveClass(/playing/);
   });
 
+  test("P9 S18 S19 a click on a shared name selects all its pieces; arrows, P and J follow", async ({ app }) => {
+    await openSplit(app);
+    await expect(pieces(app)).toHaveCount(4);
+    await link(app, "Join pieces 2 and 3").click();
+    await expect(header(app)).toHaveText("4 pieces in 3 files");
+    const selected = () =>
+      pieces(app).evaluateAll((els) => els.map((e) => (e.classList.contains("active") ? 1 : 0)).join(""));
+    const name = pieces(app).nth(1).locator(".sfx-split-name");
+    const readout = studioShell(app).locator(".sfx-editor-stage-hud-left");
+
+    await pieces(app).nth(1).locator(".sfx-split-time").first().click();
+    expect(await selected()).toBe("0100");
+    const one = await readout.last().innerText();
+    await name.click();
+    expect(await selected()).toBe("0110");
+    // The waveform's readout is the whole file's: as long as the length beside Play joined.
+    const length = await pieces(app).nth(2).locator(".sfx-split-joined .sfx-rack-hint").innerText();
+    expect(await readout.last().innerText()).not.toBe(one);
+    await expect(readout.last()).toContainText(length);
+
+    const whole = pieces(app).getByRole("button", { name: /joined$/ });
+    await app.keyboard.press("p");
+    await expect(whole).toHaveText("Stop joined");
+    await app.keyboard.press("p");
+    await expect(whole).toHaveText("Play joined");
+
+    await app.keyboard.press("ArrowRight");
+    expect(await selected()).toBe("0001");
+    await name.click();
+    await app.keyboard.press("ArrowLeft");
+    expect(await selected()).toBe("1000");
+
+    await name.click();
+    await app.keyboard.press("j");
+    await expect(header(app)).toHaveText("4 pieces in 2 files");
+    await app.keyboard.press("j");
+    await expect(header(app)).toHaveText("4 pieces in 3 files");
+    expect(await selected()).toBe("0010");
+
+    // A piece on its own has nothing to share: its name selects it as before.
+    await pieces(app).nth(0).locator(".sfx-split-name").click();
+    expect(await selected()).toBe("1000");
+  });
+
   test("T3 S18 a piece playing when the tab is left is stopped on return; arrows only select", async ({
     app,
   }) => {

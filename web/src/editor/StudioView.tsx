@@ -533,6 +533,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const draggedAutoCut = useRef<{ at: number; id: number } | null>(null);
   /** The piece in focus: an index into the listed rows. */
   const [splitActive, setSplitActive] = useState<number>(0);
+  /** The whole joined file of the piece in focus is selected, not only that piece. */
+  const [splitWhole, setSplitWhole] = useState(false);
   /** What plays alone on the Split page: a piece (row index) or a joined file (file index). */
   const [splitPlaying, setSplitPlaying] = useState<{ kind: "piece" | "file"; idx: number } | null>(null);
   const playingPieceIdx = splitPlaying?.kind === "piece" ? splitPlaying.idx : null;
@@ -2334,6 +2336,29 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setSplitActive((i) => Math.max(0, Math.min(i, pieceCount - 1)));
   }, [pieceCount]);
 
+  const selectPiece = useCallback((idx: number) => {
+    setSplitActive(idx);
+    setSplitWhole(false);
+  }, []);
+  /** Select file `idx` with all its joined pieces. */
+  const selectFile = useCallback(
+    (idx: number) => {
+      setSplitActive(Math.max(0, splitPlan.rows.findIndex((r) => r.piece === idx)));
+      setSplitWhole(true);
+    },
+    [splitPlan.rows]
+  );
+  /** The selected file and its first and last piece; null while a single piece is selected. */
+  const activeFile = useMemo(() => {
+    const idx = splitPlan.rows[splitActive]?.piece;
+    if (!splitWhole || idx === undefined) {
+      return null;
+    }
+    const first = splitPlan.rows.findIndex((r) => r.piece === idx);
+    const last = first + splitPlan.rows.filter((r) => r.piece === idx).length - 1;
+    return last > first ? { idx, first, last } : null;
+  }, [splitPlan.rows, splitActive, splitWhole]);
+
   const addCut = useCallback(
     (sample: number) => {
       const len = processedChannels?.[0]?.length ?? 0;
@@ -2472,10 +2497,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return;
       }
       playSpan(row);
-      setSplitActive(idx);
+      selectPiece(idx);
       setSplitPlaying({ kind: "piece", idx });
     },
-    [splitPlan.rows, processedChannels, playSpan]
+    [splitPlan.rows, processedChannels, playSpan, selectPiece]
   );
 
   /** Play file `idx` whole: its joined pieces with the pauses between them. */
@@ -2500,16 +2525,30 @@ export const StudioView: React.FC<StudioViewProps> = ({
     setIsPlaying(false);
   }, [clearPiecePlayback]);
 
+  /** What is selected (a piece, or a whole joined file) plays on its own. */
+  const selectionPlaying = activeFile
+    ? playingFileIdx === activeFile.idx
+    : playingPieceIdx === splitActive;
+  const togglePlaySelection = useCallback(() => {
+    if (selectionPlaying) {
+      stopPiece();
+    } else if (activeFile) {
+      playJoined(activeFile.idx);
+    } else {
+      playPiece(splitActive);
+    }
+  }, [selectionPlaying, activeFile, splitActive, stopPiece, playJoined, playPiece]);
+
   /** Click on the Split waveform: focus the piece there, then seek as usual. */
   const seekOnSplit = useCallback(
     (sample: number) => {
       const idx = splitPlan.rows.findIndex((s) => sample >= s.start && sample < s.end);
       if (idx >= 0) {
-        setSplitActive(idx);
+        selectPiece(idx);
       }
       seekToSample(sample);
     },
-    [splitPlan.rows, seekToSample]
+    [splitPlan.rows, seekToSample, selectPiece]
   );
 
   const splitOverlay = useMemo(() => {
@@ -2527,10 +2566,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
     return {
       segments: splitPlan.segments,
       cuts,
-      active: splitPlan.rows[splitActive] ?? null,
+      active: (activeFile ? splitPlan.segments[activeFile.idx] : splitPlan.rows[splitActive]) ?? null,
       included: splitIncluded,
     };
-  }, [splitPlan, draggedCut, manualCuts, splitActive, splitIncluded]);
+  }, [splitPlan, draggedCut, manualCuts, splitActive, activeFile, splitIncluded]);
 
   // ----- Output: each page saves and downloads its own result -----
   const selectedTakes = useMemo(
@@ -3418,17 +3457,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
         case "KeyP":
           if (onSplitPage && !e.repeat) {
             e.preventDefault();
-            if (playingPieceIdx === splitActive) {
-              stopPiece();
-            } else {
-              playPiece(splitActive);
-            }
+            togglePlaySelection();
           }
           break;
         case "KeyJ":
           if (onSplitPage && !e.repeat) {
             e.preventDefault();
-            toggleJoin(splitActive);
+            // A whole file joins with the piece after it; that edge's piece is then selected, so
+            // J again takes the join back.
+            const edge = activeFile ? activeFile.last : splitActive;
+            if (activeFile && edge < pieceCount - 1) {
+              selectPiece(edge);
+            }
+            toggleJoin(edge);
           }
           break;
         case "BracketLeft":
@@ -3460,12 +3501,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
           e.preventDefault();
           if (onSplitPage) {
             const step = e.code === "ArrowRight" ? 1 : -1;
-            const next = Math.max(0, Math.min(pieceCount - 1, splitActive + step));
-            if (next !== splitActive) {
+            // From a whole file the arrows go on from its edge.
+            const from = activeFile ? (step > 0 ? activeFile.last : activeFile.first) : splitActive;
+            const next = Math.max(0, Math.min(pieceCount - 1, from + step));
+            if (next !== splitActive || activeFile) {
               if (splitPlaying !== null) {
                 playPiece(next);
               } else {
-                setSplitActive(next);
+                selectPiece(next);
               }
             }
             break;
@@ -3528,8 +3571,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
     onSplitPage,
     pieceCount,
     splitActive,
+    activeFile,
+    selectPiece,
+    togglePlaySelection,
     splitPlaying,
-    playingPieceIdx,
     playPiece,
     stopPiece,
     toggleJoin,
@@ -3843,7 +3888,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const crop = stagePage === "edit";
     const loopStage = stagePage === "loop";
     const splitStage = stagePage === "split";
-    const activePiece = splitStage ? splitPlan.rows[splitActive] : undefined;
+    const activeRow = splitStage ? splitPlan.rows[splitActive] : undefined;
+    const activePiece =
+      activeRow && activeFile
+        ? { ...splitPlan.segments[activeFile.idx], piece: activeFile.idx }
+        : activeRow;
+    const playLabel = `${selectionPlaying ? "Stop" : "Play"} ${activeFile ? "joined" : "piece"}`;
     return (
       <>
         {/* Main Waveform Stage */}
@@ -4121,15 +4171,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 <button
                   type="button"
                   disabled={!activePiece}
-                  onClick={() =>
-                    playingPieceIdx === splitActive ? stopPiece() : playPiece(splitActive)
-                  }
+                  onClick={togglePlaySelection}
                   className="ds-btn ds-btn-secondary ds-btn-sm"
-                  aria-label={playingPieceIdx === splitActive ? "Stop piece" : "Play piece"}
-                  title="Play the selected piece only (P)"
+                  aria-label={playLabel}
+                  title={
+                    activeFile
+                      ? "Play the selected joined pieces as one sound (P)"
+                      : "Play the selected piece only (P)"
+                  }
                 >
-                  {playingPieceIdx === splitActive ? <Square size={13} /> : <Play size={13} />}
-                  {playingPieceIdx === splitActive ? "Stop piece" : "Play piece"}
+                  {selectionPlaying ? <Square size={13} /> : <Play size={13} />}
+                  {playLabel}
                   <kbd className="sfx-kbd">P</kbd>
                 </button>
               </>
@@ -4628,7 +4680,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     activePiece={splitActive}
                     playingPiece={playingPieceIdx}
                     playingFile={playingFileIdx}
-                    onSelect={setSplitActive}
+                    activeFile={activeFile?.idx ?? null}
+                    onSelect={selectPiece}
+                    onSelectFile={selectFile}
                     onPlay={playPiece}
                     onPlayJoined={playJoined}
                     onStop={stopPiece}
