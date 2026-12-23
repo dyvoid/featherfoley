@@ -4082,12 +4082,22 @@ button.ds-check:focus-visible {
 /* The file's side of a row: its switch and name, or Play joined. */
 .sfx-split-file {
   grid-column: 1 / 3;
+  position: relative;
   align-self: stretch;
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
+  margin-left: calc(-1 * var(--row-pad));
+  padding-left: var(--row-pad);
+}
+
+/* The gap to the next joined piece belongs to the shared side too. */
+.sfx-split-row.grouped:not(.file-end) .sfx-split-file::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 calc(-1 * var(--split-gap));
 }
 
 .sfx-split-play {

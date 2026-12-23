@@ -429,6 +429,20 @@ test.describe("split page", () => {
     await expect(header(app)).toHaveText("4 pieces in 3 files");
     expect(await selected()).toBe("0010");
 
+    // The whole shared side counts: its left edge, the gap between two rows, the empty part.
+    const a = (await pieces(app).nth(1).boundingBox())!;
+    const b = (await pieces(app).nth(2).boundingBox())!;
+    for (const [x, y] of [
+      [a.x + 2, a.y + a.height / 2],
+      [a.x + 200, (a.y + a.height + b.y) / 2],
+      [a.x + 250, b.y + b.height / 2],
+    ]) {
+      await pieces(app).nth(0).locator(".sfx-split-time").first().click();
+      expect(await selected()).toBe("1000");
+      await app.mouse.click(x, y);
+      expect(await selected()).toBe("0110");
+    }
+
     // A piece on its own has nothing to share: its name selects it as before.
     await pieces(app).nth(0).locator(".sfx-split-name").click();
     expect(await selected()).toBe("1000");
