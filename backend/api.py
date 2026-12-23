@@ -63,7 +63,7 @@ from .host_guard import HostGuard, is_ip_literal, machine_names
 from .indexer import IndexStats, index_single_file, run_indexer
 from .model_host import ModelHost
 from .model_worker import ModelLoadError
-from .scan import compute_file_id, indexed_os_path, normalize_path, to_os_path
+from .scan import RootProbe, compute_file_id, indexed_os_path, normalize_path, to_os_path
 from .search import SearchEngine
 from .server_client import LIBRARY_ONLY_HEADER
 from .store import FileRecord, ModelMismatchError, SfxStore, UserDataRecord
@@ -96,6 +96,8 @@ class BackgroundIndexManager:
         self._pending_rescan: bool = False
         self._pending_reindex: bool = False
         self._thread: threading.Thread | None = None
+        #: Shared with the library state route, which must not wait for a slow folder.
+        self.root_probe = RootProbe()
 
     def get_status(self) -> dict[str, Any]:
         with self._lock:
@@ -121,7 +123,9 @@ class BackgroundIndexManager:
                 "eta_seconds": round(eta_s, 1),
             }
 
-    def trigger_scan(self, reindex: bool = False) -> None:
+    def trigger_scan(self, reindex: bool = False, retry_errors: bool = True) -> None:
+        """Scan the library in the background; returns at once. A scan asked for while one runs
+        follows it, and retries failed files."""
         with self._lock:
             if self._state == "running":
                 self._pending_rescan = True
@@ -135,12 +139,18 @@ class BackgroundIndexManager:
             self._pending_reindex = False
             self._thread = threading.Thread(
                 target=self._worker_loop,
-                args=(reindex,),
+                args=(reindex, retry_errors),
                 daemon=True,
             )
             self._thread.start()
 
-    def _worker_loop(self, initial_reindex: bool) -> None:
+    def scan_on_start(self) -> None:
+        """Pick up what changed on disk while the app was not running. Files that failed before
+        and have not changed are left to a scan the user asks for: retrying them at every start
+        would decode (and for long files, time out on) the same ones each time."""
+        self.trigger_scan(retry_errors=False)
+
+    def _worker_loop(self, initial_reindex: bool, retry_errors: bool = True) -> None:
         reindex = initial_reindex
         while True:
             roots = list(self.config.library.roots)
@@ -155,6 +165,9 @@ class BackgroundIndexManager:
                     self._latest_stats = dataclasses.replace(st)
 
             try:
+                # Settle which folders are offline first: the web app stops asking for the library
+                # state when the scan ends, so the answer has to be there by then.
+                self.root_probe.check([normalize_path(r) for r in roots], timeout_s=None)
                 # The model loads only when a file needs embedding, and stays for the whole run.
                 with self.engine.model.lazy(self.store) as model:
                     final_stats = run_indexer(
@@ -164,6 +177,7 @@ class BackgroundIndexManager:
                         roots=roots,
                         reindex=reindex,
                         progress_callback=_on_progress,
+                        retry_errors=retry_errors,
                     )
                 with self._lock:
                     self._latest_stats = final_stats
@@ -180,6 +194,7 @@ class BackgroundIndexManager:
                     self._pending_rescan = False
                     reindex = self._pending_reindex
                     self._pending_reindex = False
+                    retry_errors = True
                     self._latest_stats = IndexStats()
                     continue
                 self._state = "idle"
@@ -565,6 +580,11 @@ _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 
+#: Longest the library state waits for the folders to answer. The page shows nothing until it has
+#: that state, so a sleeping disk or an unreachable share must not hold it; the last known answer
+#: is used meanwhile.
+ROOT_CHECK_WAIT_S = 0.5
+
 #: Waveform peaks the UI asks for; the only size cached on disk.
 DEFAULT_PEAK_BINS = 200
 
@@ -724,7 +744,7 @@ def create_app(
 
     @app.get("/api/library")
     def api_get_library(request: Request) -> dict[str, Any]:
-        roots = library_roots(_ctx())
+        roots = library_roots(_ctx(), index_mgr.root_probe, ROOT_CHECK_WAIT_S)
         return {
             "roots": [r.path for r in roots],
             "missing_roots": [r.path for r in roots if not r.available],

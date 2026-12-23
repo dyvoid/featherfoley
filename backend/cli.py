@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import socket
 import sys
 import traceback
 from collections.abc import Callable
@@ -615,7 +616,19 @@ def cmd_serve(
     err_console.print(
         f"[bold green]Starting FeatherFoley server on http://{bind_host}:{bind_port}[/bold green]"
     )
-    uvicorn.run(fastapi_app, host=bind_host, port=bind_port, log_level="info")
+
+    class _Server(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets)
+            # Only once the port is ours: a second start next to a running app fails to bind, and
+            # must not have begun writing to the library that app serves.
+            fastapi_app.state.index_mgr.scan_on_start()
+
+    server = _Server(uvicorn.Config(fastapi_app, host=bind_host, port=bind_port, log_level="info"))
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
 
 
 @app.command("mcp")

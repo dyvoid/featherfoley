@@ -105,9 +105,10 @@ Format: what, decision, why. Newest last within each section.
   reachable by hand (status lands in the same frame).
 - **Hidden sessions keep their decoded audio and transport while Undo is offered.** Accepted:
   bounded to one extra session for ~8 s; their playhead loop is stopped.
-- **Unchanged files with status `error` are decoded again on every scan.** Accepted: a retry is
+- **Unchanged files with status `error` are decoded again on every scan the user starts.** Accepted: a retry is
   what fixes a transient failure (ffmpeg missing, file still being copied); a library with many
-  truly corrupt files pays for it on each rescan.
+  truly corrupt files pays for it on each rescan. The scan at app start leaves them alone, so a
+  launch never repeats that cost.
 - **Removing a library folder while a scan is running can leave some of its files indexed.**
   Deferred: the running scan still holds the old folder list. Remove the folder again, or
   rescan, once the scan is done.

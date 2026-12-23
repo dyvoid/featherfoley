@@ -66,7 +66,9 @@ You need a Windows 10/11 or Linux computer and two free tools:
 
 Then download this repository and double-click `start.bat` (Windows) or run `./start.sh` (Linux).
 The first start sets up everything else and opens at `http://127.0.0.1:8765`. Add your sound
-folders there; you can search as soon as the first sounds are in.
+folders there; you can search as soon as the first sounds are in. Every later start checks the
+folders for new, changed and removed files in the background; the sounds of a folder that is
+offline stay in the library.
 
 An NVIDIA graphics card makes the first scan of a big library much faster, but it is not required.
 
