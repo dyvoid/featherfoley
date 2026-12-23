@@ -50,6 +50,36 @@ test.describe("Studio layout on short windows", () => {
   }
 });
 
+// Too short for the waveform's usual minimum and the panel's: the waveform gives way, the panel
+// stays above the footer, and nothing under it can scroll the card headers out of view.
+test("at 1024x560 the module cards and the Output strip stay inside the panel, headers in view", async ({ app }) => {
+  await app.setViewportSize({ width: 1024, height: 560 });
+  await openStudio(app);
+  await addModule(app, "EQ");
+  await addModule(app, "Compressor");
+  const m = await studioShell(app).evaluate((el) => {
+    const q = (s: string) => el.querySelector<HTMLElement>(s)!;
+    const box = (s: string) => q(s).getBoundingClientRect();
+    const rack = q(".sfx-editor-rack");
+    return {
+      rackOverflow: rack.scrollHeight - rack.clientHeight,
+      rackBottom: box(".sfx-editor-rack").bottom,
+      footTop: box(".sfx-statusbar").top,
+      headTop: box(".sfx-module-card-head").top,
+      rackTop: box(".sfx-editor-rack").top,
+      outputBottom: box(".sfx-output-card").bottom,
+    };
+  });
+  expect(m.rackOverflow).toBe(0);
+  expect(m.rackBottom).toBeLessThanOrEqual(m.footTop + 0.5);
+  expect(m.headTop).toBeGreaterThanOrEqual(m.rackTop);
+  expect(m.outputBottom).toBeLessThanOrEqual(m.footTop);
+  // The rest of the Output strip is reached by scrolling it.
+  const channels = studioShell(app).getByText("Channels", { exact: true });
+  await channels.scrollIntoViewIfNeeded();
+  await expect(channels).toBeInViewport({ ratio: 1 });
+});
+
 // ADR 0019: every card fits the panel at its full height (three rows of knobs at most), so no
 // card body scrolls when the window leaves the panel its basis. The chain's scrollbar is always
 // there, so this holds whether or not the cards overflow sideways.

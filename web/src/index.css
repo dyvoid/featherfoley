@@ -1704,12 +1704,14 @@ body.sfx-resizing-x {
 
 /* Waveform Stage */
 .sfx-editor-stage {
+  --sfx-stage-min: 96px;
   position: relative;
   display: flex;
   flex-direction: column;
-  /* Takes what the panel below leaves, down to the minimum; the panel shrinks past that. */
-  flex: 1 1 0;
-  min-height: 180px;
+  /* Takes what the panel below leaves. On a short window the panel gives way first (its
+     flex-shrink); only when it is at its own minimum does the waveform go under 180px. */
+  flex: 1 1 180px;
+  min-height: var(--sfx-stage-min);
   margin: var(--sfx-gutter);
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -2351,7 +2353,7 @@ body.sfx-resizing-x {
 /* Lower Module Rack */
 .sfx-editor-rack {
   padding: var(--sfx-gutter);
-  flex: 0 1 auto;
+  flex: 0 100000 auto;
   min-height: 0;
   max-height: 50vh;
   overflow-y: auto;
@@ -2369,7 +2371,7 @@ body.sfx-resizing-x {
     var(--sfx-card-height) + 2 * var(--sfx-gutter) + var(--space-1) + var(--scrollbar-size)
   );
   --sfx-rack-min: 200px;
-  flex: 0 1 var(--sfx-rack-height);
+  flex: 0 100000 var(--sfx-rack-height);
   min-height: var(--sfx-rack-min);
   max-height: none;
   box-sizing: border-box;
@@ -3648,6 +3650,12 @@ button.ds-check:focus-visible {
   min-height: 0;
 }
 
+/* A window too short even for the minimums: the Studio scrolls above the footer, so the
+   bottom of the panel can always be reached. */
+.sfx-studio-base {
+  overflow-y: auto;
+}
+
 .sfx-studio-sheet-scrim {
   position: absolute;
   inset: 0;
@@ -4713,6 +4721,8 @@ button.ds-check:focus-visible {
    the fader's side padding on .sfx-output-body, bar width on .sfx-output-meter-bar. */
 .sfx-output-card {
   width: 96px;
+  /* Like a module card's body: on a short panel the strip scrolls inside itself. */
+  overflow-y: auto;
 }
 
 /* Peak box: the highest live peak (the rendered peak until something plays); red from a clip,
@@ -4743,8 +4753,9 @@ button.ds-check:focus-visible {
   grid-template-columns: auto 22px auto;
   justify-content: center;
   column-gap: var(--space-1);
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  /* The fader keeps a usable length; past that the card scrolls. */
+  min-height: 72px;
   padding: var(--space-5) var(--space-2) var(--space-4);
 }
 
