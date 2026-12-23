@@ -4035,10 +4035,29 @@ button.ds-check:focus-visible {
   width: calc(var(--split-link) + 124px + 3 * var(--space-3) + var(--row-pad));
 }
 
-/* On the file's side of joined pieces a click selects them all, so they light up together. */
-.sfx-split-row:hover:not(.active, .file-hover, :has(.sfx-split-link:hover))::before,
-.sfx-split-row.file-hover:not(.active)::before {
+.sfx-split-row:hover:not(.active, .file-hover, :has(.sfx-split-link:hover))::before {
   background: var(--surface-hover);
+}
+
+/* On the file's side of joined pieces a click selects them all, so they light up together: on
+   the rows themselves, behind the mark of a piece already selected. The shadow fills the gap to
+   the next row. */
+.sfx-split-row.file-hover:not(.whole) {
+  background: var(--surface-hover);
+}
+
+.sfx-split-row.file-hover:not(.whole, .file-end) {
+  box-shadow: 0 var(--split-gap) 0 var(--surface-hover);
+}
+
+.sfx-split-row.file-start {
+  border-top-left-radius: var(--radius-xs);
+  border-top-right-radius: var(--radius-xs);
+}
+
+.sfx-split-row.file-end {
+  border-bottom-left-radius: var(--radius-xs);
+  border-bottom-right-radius: var(--radius-xs);
 }
 
 /* The piece in focus is machine-proposed, like its band on the waveform. */
@@ -4048,22 +4067,19 @@ button.ds-check:focus-visible {
 }
 
 /* A whole file: one box around all its pieces. */
-.sfx-split-row.whole::before,
-.sfx-split-row.file-hover:not(.active)::before {
+.sfx-split-row.whole::before {
   left: 0;
   width: auto;
 }
 
-.sfx-split-row.whole:not(.file-end)::before,
-.sfx-split-row.file-hover:not(.active, .file-end)::before {
+.sfx-split-row.whole:not(.file-end)::before {
   bottom: calc(-1 * var(--split-gap));
   border-bottom: 0;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
 
-.sfx-split-row.whole:not(.file-start)::before,
-.sfx-split-row.file-hover:not(.active, .file-start)::before {
+.sfx-split-row.whole:not(.file-start)::before {
   border-top: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;

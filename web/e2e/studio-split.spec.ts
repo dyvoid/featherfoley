@@ -429,6 +429,13 @@ test.describe("split page", () => {
     await expect(header(app)).toHaveText("4 pieces in 3 files");
     expect(await selected()).toBe("0010");
 
+    // Pointing at the shared side lights every row alike, also with one of them selected.
+    await pieces(app).nth(1).locator(".sfx-split-time").first().click();
+    await name.hover();
+    const lit = await pieces(app).evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
+    expect(lit[1]).toBe(lit[2]);
+    expect(lit[1]).not.toBe(lit[0]);
+
     // The whole shared side counts: its left edge, the gap between two rows, the empty part.
     const a = (await pieces(app).nth(1).boundingBox())!;
     const b = (await pieces(app).nth(2).boundingBox())!;
