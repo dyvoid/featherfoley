@@ -1713,6 +1713,126 @@ body.sfx-resizing-x {
   overflow: hidden;
 }
 
+/* The waveform with its zoom scrollbar under it. The scrollbar keeps its room at full view, so
+   zooming never changes the waveform's height. */
+.sfx-wave {
+  --sfx-wave-scroll-height: calc(var(--scrollbar-size) + var(--space-2));
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sfx-var-source-wave > .sfx-wave {
+  position: relative;
+}
+
+.sfx-wave-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The kit's scrollbar colors and size; the whole strip's height is the hit area. */
+.sfx-wave-scroll {
+  position: relative;
+  flex-shrink: 0;
+  height: var(--sfx-wave-scroll-height);
+  background: var(--surface-panel);
+  touch-action: none;
+}
+
+.sfx-wave-scroll:not([data-zoomed]):not([data-dragging]):not(:focus-within) {
+  visibility: hidden;
+}
+
+.sfx-wave-scroll::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-1) 0;
+  border-radius: var(--scrollbar-radius);
+  background: var(--surface-hover);
+}
+
+.sfx-wave-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+}
+
+.sfx-wave-thumb::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-1) 0;
+  border-radius: var(--scrollbar-radius);
+  background: var(--scrollbar-thumb);
+  pointer-events: none;
+}
+
+.sfx-wave-thumb:hover::before,
+.sfx-wave-scroll[data-dragging] .sfx-wave-thumb::before {
+  background: var(--scrollbar-thumb-hover);
+}
+
+.sfx-wave-pan {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  cursor: grab;
+}
+
+.sfx-wave-edge {
+  position: relative;
+  width: var(--space-3);
+  cursor: ew-resize;
+}
+
+/* A grip line marks each edge as draggable. */
+.sfx-wave-edge::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--space-1) + 2px);
+  bottom: calc(var(--space-1) + 2px);
+  left: calc(50% - 1px);
+  width: 2px;
+  border-radius: var(--radius-full);
+  background: var(--text-primary);
+  pointer-events: none;
+}
+
+.sfx-wave-pan,
+.sfx-wave-edge {
+  z-index: 1;
+  border-radius: var(--scrollbar-radius);
+}
+
+.sfx-wave-pan:focus-visible,
+.sfx-wave-edge:focus-visible {
+  outline: none;
+}
+
+/* The ring goes around the visible bar, not the taller hit area, which the stage would clip. */
+.sfx-wave-pan:focus-visible::before,
+.sfx-wave-edge:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-1) 0;
+  border-radius: var(--scrollbar-radius);
+  box-shadow: var(--focus-ring);
+  pointer-events: none;
+}
+
+.sfx-wave-scroll[data-dragging="pan"],
+.sfx-wave-scroll[data-dragging="pan"] .sfx-wave-pan {
+  cursor: grabbing;
+}
+
+.sfx-wave-scroll[data-dragging="start"],
+.sfx-wave-scroll[data-dragging="end"] {
+  cursor: ew-resize;
+}
+
 .sfx-editor-wave-canvas {
   position: absolute;
   inset: 0;
@@ -1915,7 +2035,8 @@ body.sfx-resizing-x {
   position: absolute;
   left: var(--space-4);
   right: var(--space-4);
-  bottom: 26px;
+  /* Above the ruler and the zoom scrollbar. */
+  bottom: calc(26px + var(--scrollbar-size) + var(--space-2));
   height: 4px;
   background: var(--surface-sunken);
   border-radius: var(--radius-full);
