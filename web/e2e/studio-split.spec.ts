@@ -15,7 +15,10 @@ import {
   studioShell,
   studioTab,
   test,
+  usesSplitBackend,
 } from "./fixtures";
+
+usesSplitBackend();
 
 const pieces = (page: Page) =>
   studioShell(page).getByRole("region", { name: "Pieces" }).getByRole("listitem");
@@ -36,8 +39,7 @@ async function openSplit(page: Page): Promise<void> {
   await openStudio(page);
   await openFromCreate(page, "Split at pauses");
   await expect(studioShell(page)).toHaveAttribute("data-page", "split");
-  // A worker's first Split answer starts the planner process, which can take a while.
-  await expect(pieces(page).first()).toBeVisible({ timeout: 20_000 });
+  await expect(pieces(page).first()).toBeVisible();
 }
 
 /** Names in a stored zip, read from its central directory. */
@@ -66,8 +68,6 @@ test.describe("split page", () => {
     await openPage(app, "split");
     await expect(studioShell(app)).toHaveAttribute("data-page", "split");
     await expect(studioShell(app).getByRole("region", { name: "Split" })).toBeVisible();
-    // The planner process can take a while to start, as in openSplit.
-    await expect(pieces(app).first()).toBeVisible({ timeout: 20_000 });
     await expect(pieces(app)).toHaveCount(4);
     await expect(pieces(app).first()).toContainText("snd0_01");
     await expect(app.getByRole("button", { name: "Download 4 files" })).toBeEnabled();
@@ -123,6 +123,10 @@ test.describe("split page", () => {
     const times = () => pieces(app).locator(".sfx-split-time").allTextContents();
     const before = await times();
     const tops = () => pieces(app).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+    // The page slides in as it opens; measure once it has come to rest.
+    await app.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)
+    );
     const at = await tops();
     for (const n of [1, 2, 3]) await link(app, `Join pieces ${n} and ${n + 1}`).click();
     await expect(header(app)).toHaveText("4 pieces in 1 file");

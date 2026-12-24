@@ -9,7 +9,10 @@ import {
   studioFront,
   studioPlayButton,
   test,
+  usesSplitBackend,
 } from "./fixtures";
+
+usesSplitBackend();
 
 test.describe("Studio, Seamless Loop candidates", () => {
   test.use({ apiOptions: { audioSeconds: 6 } });

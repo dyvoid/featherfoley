@@ -14,7 +14,10 @@ import {
   saveDialog,
   studioShell,
   test,
+  usesSplitBackend,
 } from "./fixtures";
+
+usesSplitBackend();
 
 const pill = (dialog: ReturnType<typeof saveDialog>, group: string, name: string) =>
   dialog.getByRole("group", { name: group }).getByRole("button", { name, exact: true });

@@ -22,7 +22,10 @@ import {
   studioPlayButton,
   studioShell,
   test,
+  usesSplitBackend,
 } from "./fixtures";
+
+usesSplitBackend();
 
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 // The trim markers' IN / OUT fields (S21); the mocked file is 10 s long.

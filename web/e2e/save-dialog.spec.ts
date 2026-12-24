@@ -14,7 +14,10 @@ import {
   saveDialog,
   studioShell,
   test,
+  usesSplitBackend,
 } from "./fixtures";
+
+usesSplitBackend();
 
 const saveButton = (page: Page) => page.getByRole("button", { name: "Save to Library" });
 const filename = (page: Page) => saveDialog(page).getByLabel("Filename");

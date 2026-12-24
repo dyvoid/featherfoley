@@ -25,7 +25,10 @@ import {
   studioTab,
   test,
   trimStartField,
+  usesSplitBackend,
 } from "./fixtures";
+
+usesSplitBackend();
 
 const trimStart = trimStartField;
 const undoToast = (page: Page) => page.locator(".sfx-undo-toast");

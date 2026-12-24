@@ -15,7 +15,7 @@ import type {
   ModelStatus,
   SearchHit,
 } from "../src/types";
-import { FxMock } from "./fxMock";
+import { FxMock, startSplitBackend } from "./fxMock";
 import type { FormatCatalog } from "../src/editor/audio/outputFormat";
 
 /**
@@ -581,6 +581,18 @@ export const test = base.extend<Fixtures>({
 });
 
 export { expect };
+
+/**
+ * Call at the top of a spec that opens the Split or loop page. It starts the Python process that
+ * answers those pages before the worker's first test, outside that test's own waits: importing it
+ * took up to 52 s on a busy machine.
+ */
+export function usesSplitBackend(): void {
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    await startSplitBackend();
+  });
+}
 
 /** Row locator by index in the results list. */
 export const row = (page: Page, idx: number) => page.locator(".sfx-row").nth(idx);

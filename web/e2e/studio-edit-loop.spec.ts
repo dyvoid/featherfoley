@@ -10,7 +10,10 @@ import {
   studioFront,
   studioPlayButton,
   test,
+  usesSplitBackend,
 } from "./fixtures";
+
+usesSplitBackend();
 
 const loopToggle = (page: Page) =>
   studioFront(page).locator(".sfx-tp-pill").getByRole("button", { name: "Loop", exact: true });

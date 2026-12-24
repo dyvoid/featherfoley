@@ -13,7 +13,10 @@ import {
   studioShell,
   test,
   expect,
+  usesSplitBackend,
 } from "./fixtures";
+
+usesSplitBackend();
 
 test.use({ apiOptions: { realLibrary: true } });
 

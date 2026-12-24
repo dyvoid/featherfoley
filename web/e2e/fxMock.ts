@@ -444,6 +444,15 @@ class SplitBackend {
     return proc;
   }
 
+  /** Resolves once the process answers: an empty request comes back as an error. */
+  ready(): Promise<void> {
+    this.proc ??= this.start();
+    return new Promise((resolve) => {
+      this.waiting.push(() => resolve());
+      this.proc?.stdin.write("{}\n");
+    });
+  }
+
   ask(
     route: "split" | "split/output" | "loop",
     src: { channels: Float32Array[]; sampleRate: number },
@@ -469,6 +478,15 @@ class SplitBackend {
 }
 
 let splitBackend: SplitBackend | null = null;
+
+/**
+ * Starts this worker's `split_backend.py` and waits until it answers. Specs do
+ * this through `usesSplitBackend` (fixtures.ts).
+ */
+export async function startSplitBackend(): Promise<void> {
+  splitBackend ??= new SplitBackend();
+  await splitBackend.ready();
+}
 
 export class FxMock {
   readonly sources = new Map<string, Source>();
