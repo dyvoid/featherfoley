@@ -4437,7 +4437,13 @@ button.ds-check:focus-visible {
 /* Right: the Output strip, always in view: a master fader channel. Tunables: card width here,
    the fader's side padding on .sfx-output-body, bar width on .sfx-output-meter-bar. */
 .sfx-output-card {
-  width: 96px;
+  width: 112px;
+}
+
+/* The header holds the channel switch, so it pads less to stay as tall as before. */
+.sfx-output-card .sfx-module-card-head {
+  gap: var(--space-1);
+  padding: 2px var(--space-1) 2px var(--space-2);
 }
 
 /* Peak box: the highest live peak (the rendered peak until something plays); red from a clip,
@@ -4603,27 +4609,32 @@ button.ds-check:focus-visible {
   font-size: var(--font-size-xs);
 }
 
-/* The output's channel switch (ADR 0039), under the fader's readout; its caption turns into a
-   warning when a mono mix cancels. */
+/* The output's channel switch (ADR 0039), in the Output header; outlined when a mono mix
+   cancels. */
 .sfx-output-channels {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2) var(--space-3);
+  flex: none;
+  width: 46px;
 }
 
-/* The strip is narrow: a tighter field than the kit's, so "Stereo" fits beside the chevron. */
 .sfx-output-channels .ds-select-field {
-  padding: 0 var(--space-1) 0 var(--space-2);
+  gap: 2px;
+  padding: 0 3px 0 6px;
+  font-size: var(--font-size-xs);
 }
 
-.sfx-output-warning {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+.sfx-output-channels.warn .ds-select-field {
+  border-color: var(--warning-500);
   color: var(--warning-500);
-  font-size: var(--font-size-xs);
+}
+
+/* The warning in words, for screen readers. */
+.sfx-output-warning {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* DsKnob: a rotary control built from kit tokens. */

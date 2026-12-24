@@ -1365,10 +1365,10 @@ test("Save to Library is disabled until the sound is edited", async ({ app }) =>
 test.describe("Output channels (ADR 0039)", () => {
   const channelSwitch = (page: Page) => studioShell(page).getByRole("button", { name: "Output channels" });
 
-  test("P12 a mono sound has nothing to fold: the switch shows Mono, disabled", async ({ app }) => {
+  test("P12 a mono sound has nothing to fold: the switch shows M, disabled", async ({ app }) => {
     await openStudio(app);
     await expect(channelSwitch(app)).toBeDisabled();
-    await expect(channelSwitch(app)).toHaveText("Mono");
+    await expect(channelSwitch(app)).toHaveText("M");
   });
 
   test.describe("a stereo sound", () => {
@@ -1386,21 +1386,20 @@ test.describe("Output channels (ADR 0039)", () => {
       await openStudio(app);
       const sw = channelSwitch(app);
       await expect(sw).toBeEnabled();
-      await expect(sw).toHaveText("Stereo");
+      await expect(sw).toHaveText("St");
       // Keyboard: open, pick the mix, Enter.
       await sw.focus();
       await app.keyboard.press("Enter");
       await app.keyboard.press("ArrowDown");
       await app.keyboard.press("Enter");
-      await expect(sw).toHaveText("Mono");
+      await expect(sw).toHaveText("M");
       await renderSettled(app);
       expect(chains.at(-1)).toMatchObject({ mono: "mix" });
       // The same tone on both sides: nothing cancels.
       const output = studioShell(app).getByRole("region", { name: "Output" });
-      await expect(output.getByText("Channels", { exact: true })).toBeVisible();
-      await expect(output.getByRole("status")).toHaveCount(0);
+      await expect(output.getByRole("status")).toBeEmpty();
 
-      // One side inverted: the mix cancels, and the caption says so.
+      // One side inverted: the mix cancels, and the switch says so.
       await addModule(app, "Utility");
       await moduleCard(app, "Utility").getByRole("switch", { name: "Invert left" }).click();
       await renderSettled(app);
@@ -1409,12 +1408,12 @@ test.describe("Output channels (ADR 0039)", () => {
       await sw.click();
       await app.keyboard.press("Escape");
       await expect(app.getByRole("listbox")).toHaveCount(0);
-      await expect(sw).toHaveText("Mono");
+      await expect(sw).toHaveText("M");
       // One channel kept whole: no warning.
       await sw.click();
       await app.getByRole("option", { name: /^Left/ }).click();
       await renderSettled(app);
-      await expect(output.getByRole("status")).toHaveCount(0);
+      await expect(output.getByRole("status")).toBeEmpty();
       expect(chains.at(-1)).toMatchObject({ mono: "left" });
 
       await downloadButton(app).click();
@@ -1427,7 +1426,7 @@ test.describe("Output channels (ADR 0039)", () => {
       await app.keyboard.press("Control+z"); // the inverted side
       await app.keyboard.press("Control+z"); // the Utility module
       await app.keyboard.press("Control+z"); // the mix
-      await expect(sw).toHaveText("Stereo");
+      await expect(sw).toHaveText("St");
     });
   });
 });

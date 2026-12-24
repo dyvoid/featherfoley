@@ -7,6 +7,7 @@ import { ModuleControls } from "./ModuleControls";
 import { moduleIcon } from "./moduleIcons";
 import { ModulePicker } from "./ModulePicker";
 import { ModulePresets } from "./ModulePresets";
+import { OutputChannels } from "./OutputChannels";
 import { OutputStrip } from "./OutputStrip";
 import type { OutputScale } from "./outputScale";
 import {
@@ -544,6 +545,15 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
       >
         <header className="sfx-module-card-head">
           <span className="sfx-module-card-title">Output</span>
+          {outputScale && monoModes.length > 0 && (
+            <OutputChannels
+              mono={doc.mono}
+              modes={monoModes}
+              onMono={(mode) => dispatch({ kind: "mono", mode })}
+              sourceChannels={sourceChannels}
+              outputInfo={outputInfo}
+            />
+          )}
         </header>
         {outputScale && (
           <OutputStrip
@@ -556,11 +566,6 @@ export const ChainPanel: React.FC<ChainPanelProps> = ({
             getMeters={getMeters}
             channels={channels}
             playing={playing}
-            mono={doc.mono}
-            monoModes={monoModes}
-            onMono={(mode) => dispatch({ kind: "mono", mode })}
-            sourceChannels={sourceChannels}
-            outputInfo={outputInfo}
           />
         )}
       </section>
