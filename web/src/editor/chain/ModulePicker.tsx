@@ -157,7 +157,7 @@ export const ModulePicker: React.FC<ModulePickerProps> = ({
                   className={`ds-cmd-item ${d === current ? "active" : ""}`}
                   onClick={(e) => {
                     // The help icon explains the module; only the rest of the row adds it.
-                    if (!(e.target as Element).closest(".sfx-tip-wrap")) {
+                    if (!(e.target as Element).closest(".ds-helptip")) {
                       onPick(d, false);
                     }
                   }}

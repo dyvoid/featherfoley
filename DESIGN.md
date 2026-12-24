@@ -157,6 +157,9 @@ Sharp **2px** corners on all controls and panels; **full pill** only for switche
 ### Knobs (DsKnob)
 - The kit's `ds-knob`: 44px dial with a primary value arc, label under it, mono readout that is clicked to type. Bipolar ranges draw the arc from zero. The EQ band popover lays it out sideways with a smaller dial.
 
+### Help tips (Tip, LabelWithTip)
+- The kit's `ds-helptip`: an 11px help icon with a wrapping bubble on hover or focus. `Tip` draws the bubble in the page body so a card can't clip it.
+
 ### Folded rows (Disclosure)
 - The kit's `ds-disclosure` rows in a `ds-disclosure-group`: hairlines between, the current value shown while closed, chevron that turns on open.
 

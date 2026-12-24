@@ -7,9 +7,9 @@ export const LabelWithTip: React.FC<{ label: string; tip: string }> = ({
 }) => (
   <span className="sfx-rack-label sfx-label-with-tip">
     <span>{label}</span>
-    <span className="sfx-tip-wrap" tabIndex={0} aria-label={tip}>
-      <CircleHelp size={11} className="sfx-tip-icon" />
-      <span className="sfx-tip-bubble">{tip}</span>
+    <span className="ds-helptip" tabIndex={0} aria-label={tip}>
+      <CircleHelp size={11} className="ds-helptip-icon" />
+      <span className="ds-helptip-bubble">{tip}</span>
     </span>
   </span>
 );

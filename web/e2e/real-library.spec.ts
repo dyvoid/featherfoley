@@ -26,7 +26,7 @@ async function offscreen(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const out: string[] = [];
     for (const el of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
-      if (el.closest(".sfx-tip-bubble")) continue;
+      if (el.closest(".ds-helptip-bubble")) continue;
       const cs = getComputedStyle(el);
       if (cs.display === "none" || cs.visibility === "hidden") continue;
       const b = el.getBoundingClientRect();

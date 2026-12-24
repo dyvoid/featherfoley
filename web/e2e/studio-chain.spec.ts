@@ -137,7 +137,7 @@ test.describe("Studio chain", () => {
     await studioShell(app).getByRole("button", { name: "Add module" }).click();
     const picker = modulePicker(app);
     const row = picker.getByRole("option", { name: "Normalize", exact: true });
-    const tip = row.locator(".sfx-tip-wrap");
+    const tip = row.locator(".ds-helptip");
     await row.hover();
     await app.waitForTimeout(150); // a bubble would be up by now
     await expect(app.getByRole("tooltip")).toHaveCount(0);

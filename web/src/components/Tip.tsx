@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { CircleHelp } from "lucide-react";
 
 /**
+ * The kit's HelpTip (`ds-helptip*` in the vendored components.css; change the look there).
  * A help icon whose explanation shows on hover or keyboard focus. The bubble is drawn in the
  * page body at a fixed position, so scrolling or clipping containers (the chain's cards) don't
  * cut it off. Same look as LabelWithTip's bubble. With `children`, they are what the bubble
@@ -79,7 +80,7 @@ export const Tip: React.FC<{
   return (
     <span
       ref={anchor}
-      className={className ?? "sfx-tip-wrap"}
+      className={className ?? "ds-helptip"}
       tabIndex={0}
       role="img"
       aria-label={label ? `${label}: ${text}` : text}
@@ -88,13 +89,13 @@ export const Tip: React.FC<{
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
     >
-      {children ?? <CircleHelp size={11} className="sfx-tip-icon" />}
+      {children ?? <CircleHelp size={11} className="ds-helptip-icon" />}
       {open &&
         createPortal(
           <span
             ref={bubble}
             role="tooltip"
-            className="sfx-tip-bubble sfx-tip-floating"
+            className="ds-helptip-bubble floating"
             style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
           >
             {text}

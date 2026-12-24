@@ -3093,65 +3093,11 @@ body.sfx-resizing-x {
   color: var(--text-primary);
 }
 
-/* Hover Tooltip Bubbles for Variations & DSP Controls */
+/* A rack label with its help icon (the kit's ds-helptip). */
 .sfx-label-with-tip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-}
-
-.sfx-tip-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-tertiary);
-  cursor: help;
-  outline: none;
-}
-
-.sfx-tip-wrap:hover,
-.sfx-tip-wrap:focus-visible {
-  color: var(--primary-400);
-}
-
-.sfx-tip-bubble {
-  position: absolute;
-  bottom: calc(100% + 7px);
-  left: 0;
-  z-index: 60;
-  width: 240px;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--gray-950);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-lg);
-  color: var(--text-primary);
-  font-family: var(--font-body);
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-  line-height: 1.45;
-  white-space: normal;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateY(3px);
-  transition: opacity var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-standard);
-}
-
-.sfx-tip-wrap:hover .sfx-tip-bubble,
-.sfx-tip-wrap:focus-visible .sfx-tip-bubble {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-
-/* Tip: the same bubble, drawn in the page body at a fixed position (escapes clipping). */
-.sfx-tip-bubble.sfx-tip-floating {
-  position: fixed;
-  bottom: auto;
-  opacity: 1;
-  transform: none;
-  pointer-events: none;
 }
 
 /* Keyboard focus for the button-based Favorites-only checkbox. */
@@ -4409,7 +4355,7 @@ button.ds-check:focus-visible {
 }
 
 /* The kit sizes every icon in a row at 14px; the help icon keeps the app's Tip size. */
-.sfx-picker .ds-cmd-item .sfx-tip-icon {
+.sfx-picker .ds-cmd-item .ds-helptip-icon {
   width: 11px;
   height: 11px;
 }
