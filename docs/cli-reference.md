@@ -518,17 +518,17 @@ Then runs `index_files` (changes the library; goes through the server serving it
 |---|---|
 | `SOUND` (required) | A file_id, an indexed path or any audio file. |
 | `--to` PATH (required) | The folder to write the takes into. |
-| `--count` / `-n` INT | Takes in a batch. Default 6. |
+| `--count` / `-n` INT | Takes in a batch. Allowed: 1 to 12. Default 6. |
 | `--style` STR | natural: pitch and length move together, as with a lighter or heavier object. fixed_length: every take keeps the source's length; only the body is stretched. Default natural. |
-| `--pitch` FLOAT | Pitch spread, ± cents (100 is a semitone). Default 100. |
+| `--pitch` FLOAT | Pitch spread, ± cents (100 is a semitone). Allowed: 0 to 1200. Default 100. |
 | `--snap-to-notes` | Every take lands on a whole semitone from the source, so a tonal sound stays on notes; the pitch spread is then rounded down to whole semitones. Default False. |
-| `--movement` FLOAT | Slow pitch drift over the body, ± cents. Default 0. |
-| `--level` FLOAT | Level spread, ± dB. Default 1.5. |
-| `--tone` FLOAT | Bright/dark tilt spread, ± dB; leans with the level. Default 2. |
-| `--attack` FLOAT | Level of the hit against the body, ± dB. Default 2. |
-| `--timing` FLOAT | The body moved against the hit, ± ms. Default 2. |
-| `--tail` FLOAT | How far each take's tail gets its own fine structure, so overlapping tails do not comb against each other (%). Default 50. |
-| `--seed` INT | Batch seed: the same sound, settings and seed give the same takes. |
+| `--movement` FLOAT | Slow pitch drift over the body, ± cents. Allowed: 0 to 300. Default 0. |
+| `--level` FLOAT | Level spread, ± dB. Allowed: 0 to 6. Default 1.5. |
+| `--tone` FLOAT | Bright/dark tilt spread, ± dB; leans with the level. Allowed: 0 to 9. Default 2. |
+| `--attack` FLOAT | Level of the hit against the body, ± dB. Allowed: 0 to 9. Default 2. |
+| `--timing` FLOAT | The body moved against the hit, ± ms. Allowed: 0 to 10. Default 2. |
+| `--tail` FLOAT | How far each take's tail gets its own fine structure, so overlapping tails do not comb against each other (%). Allowed: 0 to 100. Default 50. |
+| `--seed` INT | Batch seed: the same sound, settings and seed give the same takes. Allowed: 0 to 4294967295. |
 | `--chain` PATH | A chain JSON file run over the sound first. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
