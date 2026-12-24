@@ -1,5 +1,14 @@
 @import "./design-system/styles.css";
 
+/* The kit's slider tick rail is left out (DESIGN.md, Sliders): the rail and the room it takes. */
+.ds-slider-track {
+  margin-bottom: 0;
+}
+
+.ds-slider-track::after {
+  content: none;
+}
+
 :root {
   --presence: 0.45;
   --sfx-row-cols: 34px minmax(200px, 1.25fr) minmax(240px, 1.55fr) 76px 64px max-content;

@@ -152,6 +152,7 @@ Sharp **2px** corners on all controls and panels; **full pill** only for switche
 
 ### Sliders (DsRange)
 - Real `ds-slider-track` (4px, `--control-track`, `--inset-rail`) + `ds-slider-fill` (primary ramp) + `ds-slider-knob` (14px gray-gradient disc, 2px primary border, muted-bg glow on drag/focus); native input overlaid transparent.
+- No tick rail: the kit recommends one under every slider, but here it was either meaningless (continuous and non-linear values) or busy and uneven across a rack. The app override at the top of `index.css` removes it and its room.
 
 ### Chips & Pills
 - **Candidate/choice pills:** sunken bg + subtle border; active = `primary-muted-bg` + primary border. Candidate `.rank` = Proposal Magenta, `.score` = Success.

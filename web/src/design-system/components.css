@@ -74,12 +74,44 @@ a.ds-btn,a.ds-btn:hover{text-decoration:none}
 .ds-slider-track:has(input:disabled),.ds-slider-track.disabled,.ds-slider-field.disabled .ds-slider-track{opacity:.5;box-shadow:none}
 .ds-slider-track input:disabled{cursor:not-allowed}
 .ds-slider-field:has(input:disabled) .ds-slider-label,.ds-slider-field:has(input:disabled) .ds-slider-value,.ds-slider-field.disabled .ds-slider-label,.ds-slider-field.disabled .ds-slider-value{color:var(--text-disabled)}
-/* Tick rail — auto-rendered below the track as part of the component.
-   20 perceptual steps via a repeating gradient; no markup required.
-   Suppressed when an explicit .ds-slider-ticks element is present. */
-.ds-slider-field:not(:has(.ds-slider-ticks)) .ds-slider-track::after{content:"";position:absolute;left:0;right:0;top:calc(100% + 6px);height:4px;background-image:repeating-linear-gradient(to right,var(--gray-600) 0 1px,transparent 1px 5%);opacity:.5;pointer-events:none}
-.ds-slider-ticks{display:flex;justify-content:space-between;margin-top:6px;padding:0 1px}
-.ds-slider-ticks span{width:1px;height:4px;background:var(--gray-600);opacity:.5}
+/* Tick rail — recommended, on by default, drawn on the track itself; no markup.
+   Opt out per slider with .no-ticks (decide case by case, see Slider.prompt.md).
+   --ticks: number of intervals (ticks = --ticks + 1, both ends included). Default 20 = a 5% scale.
+   Discrete sliders set --ticks to (max - min) / step so every tick is a value the knob can land on.
+   --ticks-major: every Nth tick is drawn tall. Default = --ticks (ends only). Use it to mark zero
+   on bipolar controls (--ticks:20; --ticks-major:10) or group steps (--ticks:24; --ticks-major:6).
+   Set both on .ds-slider-track or any ancestor. */
+.ds-slider-track{margin-bottom:13px}
+.ds-slider-track::after{content:"";position:absolute;left:0;right:0;top:calc(100% + 6px);height:7px;pointer-events:none;opacity:.5;
+  --_step:calc((100% - 1px) / var(--ticks,20));
+  background:
+    repeating-linear-gradient(to right,var(--gray-600) 0 1px,transparent 1px calc(var(--_step) * var(--ticks-major,var(--ticks,20)))) 0 0/100% 7px no-repeat,
+    repeating-linear-gradient(to right,var(--gray-600) 0 1px,transparent 1px var(--_step)) 0 0/100% 4px no-repeat}
+
+.ds-slider-track.no-ticks{margin-bottom:0}
+.ds-slider-track.no-ticks::after{content:none}
+
+/* ===== Knob: a rotary control. The dial is role="slider"; see components/knob/Knob.prompt.md ===== */
+.ds-knob{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
+.ds-knob.disabled{opacity:.5}
+.ds-knob-dial{width:44px;height:44px;border-radius:50%;cursor:ns-resize;touch-action:none}
+.ds-knob-dial:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+.ds-knob.disabled .ds-knob-dial{cursor:not-allowed}
+.ds-knob svg{display:block;width:100%;height:100%}
+.ds-knob-track,.ds-knob-value{fill:none;stroke-width:4;stroke-linecap:round}
+.ds-knob-track{stroke:var(--border-strong)}
+.ds-knob-value{stroke:var(--primary)}
+.ds-knob-cap{fill:var(--surface-raised);stroke:var(--border-subtle)}
+.ds-knob-pointer{stroke:var(--text-primary);stroke-width:2;stroke-linecap:round}
+.ds-knob-label-row{display:inline-flex;align-items:center;gap:3px;max-width:100%}
+.ds-knob-label{max-width:100%;overflow:hidden;color:var(--text-tertiary);font-size:var(--font-size-xs);text-align:center;text-overflow:ellipsis;white-space:nowrap}
+/* One fixed width for the readout and its type-in field, so the layout holds as values and units
+   change ("-120.0 dB", "-24.0 dBFS", "-16.0 LUFS", "10000 ms" fit). */
+.ds-knob-value-text,.ds-knob-input{box-sizing:border-box;width:calc(10ch + 10px);max-width:100%;padding:0 4px;border:1px solid transparent;border-radius:var(--radius-xs);background:none;color:var(--text-primary);font-family:var(--font-mono);font-size:var(--font-size-xs);text-align:center;cursor:text}
+.ds-knob-value-text:not(:disabled):hover{border-color:var(--border-subtle)}
+.ds-knob-value-text:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+.ds-knob-value-text:disabled{cursor:not-allowed}
+.ds-knob-input{border-color:var(--primary);background:var(--surface-sunken);outline:none}
 
 /* ===== Checkbox ===== */
 .ds-check{display:flex;align-items:center;gap:10px;cursor:pointer}
@@ -135,6 +167,19 @@ a.ds-btn,a.ds-btn:hover{text-decoration:none}
 .ds-select-option.active{background:var(--surface-hover);color:var(--text-primary);box-shadow:inset 2px 0 0 var(--primary)}
 .ds-select-option.active.sel{background:var(--primary-muted-bg)}
 .ds-select-hint{font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-tertiary)}
+
+/* ===== Disclosure: rows that open in place and show their value while closed ===== */
+.ds-disclosure-group{display:flex;flex-direction:column;border-top:var(--border-width) solid var(--border-subtle)}
+.ds-disclosure{border-bottom:var(--border-width) solid var(--border-subtle)}
+.ds-disclosure-head{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:36px;padding:0 var(--space-1);background:none;border:0;border-radius:var(--radius-xs);color:var(--text-secondary);font-family:var(--font-body);text-align:left;cursor:pointer}
+.ds-disclosure-head:not(:disabled):hover{color:var(--text-primary)}
+.ds-disclosure-head:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+.ds-disclosure-head:disabled{color:var(--text-disabled);cursor:not-allowed}
+.ds-disclosure-label{flex:0 0 auto;font-size:var(--text-sm);font-weight:500}
+.ds-disclosure-summary{flex:1 1 auto;min-width:0;overflow:hidden;color:var(--text-tertiary);font-size:var(--text-sm);text-align:right;text-overflow:ellipsis;white-space:nowrap}
+.ds-disclosure-chevron{width:14px;height:14px;flex:0 0 auto;margin-left:auto;color:var(--text-tertiary);transition:transform var(--duration-fast) var(--ease-standard)}
+.ds-disclosure.open .ds-disclosure-chevron{transform:rotate(90deg)}
+.ds-disclosure-body{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-1) var(--space-1) var(--space-4)}
 
 /* ===== Menu ===== */
 .ds-menu{padding:4px;background:var(--surface-overlay);border-radius:var(--radius-md);border:var(--border-width) solid var(--border-subtle);box-shadow:var(--shadow-md);display:flex;flex-direction:column;gap:1px;transition:opacity var(--duration-base) var(--ease-out),transform var(--duration-base) var(--ease-out);transition-behavior:allow-discrete}
