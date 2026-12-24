@@ -46,7 +46,7 @@ class AnalyzeParams(RegionParams):
     )
     chain: str | dict[str, Any] | None = Field(
         default=None,
-        description="A chain file's path, or the chain itself: measure its output instead of "
+        description="A chain, a saved chain's name or a chain file's path: measure its output instead of "
         "the sound, without writing a file. Use it to check a chain before fx_render or fx_apply.",
     )
     fields: list[AnalysisField] | None = Field(
@@ -319,7 +319,7 @@ def analyze(ctx: CommandContext, p: AnalyzeParams) -> AnalyzeResult:
     some with `fields`. With a chain and `compare`, also what the chain changed: try a chain
     this way before writing with fx_render or fx_apply. One entry per sound; a sound that
     fails gets an `error` and the rest are still measured."""
-    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
+    chain = load_chain(ctx, p.chain) if p.chain is not None else None
     out: list[SoundAnalysis] = []
     first_error: CommandError | None = None
     for ref in p.sounds:
@@ -530,7 +530,7 @@ class TextMatchParams(RegionParams):
     )
     chain: str | dict[str, Any] | None = Field(
         default=None,
-        description="A chain file's path, or the chain itself: score its output instead, "
+        description="A chain, a saved chain's name or a chain file's path: score its output instead, "
         "without writing a file (does the processed sound still match?).",
     )
 
@@ -620,7 +620,7 @@ def text_match(ctx: CommandContext, p: TextMatchParams) -> TextMatchResult:
     from .embed_common import compute_mean_file_vec, l2_normalize
     from .search import CLOSE_MATCH_LEVEL, match_level
 
-    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
+    chain = load_chain(ctx, p.chain) if p.chain is not None else None
     # Every sound is resolved first, so an unknown one fails before the model loads.
     sources = [_source_path(ctx, ref) for ref in p.sounds]
     whole_sound = chain is None and p.start is None and p.end is None and not p.trim_silence
@@ -691,7 +691,7 @@ class PictureParams(RegionParams):
     )
     chain: str | dict[str, Any] | None = Field(
         default=None,
-        description="A chain file's path, or the chain itself: draw its output instead, "
+        description="A chain, a saved chain's name or a chain file's path: draw its output instead, "
         "without writing an audio file.",
     )
     view: Literal["both", "waveform", "spectrogram"] = Field(
@@ -736,7 +736,7 @@ def picture(ctx: CommandContext, p: PictureParams) -> PictureResult:
     from .fx.region import resolve_region
     from .picture import render_png
 
-    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
+    chain = load_chain(ctx, p.chain) if p.chain is not None else None
     source, fid = _source_path(ctx, p.sound)
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate

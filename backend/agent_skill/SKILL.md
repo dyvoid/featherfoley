@@ -189,6 +189,11 @@ unknown sound fails the whole command and changes nothing.
    (`reduction_db`, one value per `step_s`). For a multiband compressor `bands` adds each band's gain, up and down.
    Same `--start`/`--end` as `render`.
 
+A saved chain's name works wherever these commands take a chain file: `featherfoley fx chains
+--json` lists the user's saved chains, the same ones the Studio loads. Save one with `featherfoley fx
+save chain.json "<name>"` only when asked; a name in use is refused unless they want it replaced
+(`--replace`).
+
 Output format follows the file extension or `--format` (wav, flac, mp3, ogg, opus), with
 `--bit-depth`, `--bitrate` and `--sample-rate`. Existing files are never overwritten: `render`
 refuses (exit 2), `apply` adds " (2)". Each output reports its `peak_dbfs` and `true_peak_dbtp`,

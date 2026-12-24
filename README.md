@@ -165,6 +165,8 @@ uv run featherfoley export <sound>... --to D:/Picks   # or --zip D:/picks.zip; n
 uv run featherfoley fx modules                    # modules, parameters, chain file format (--json)
 uv run featherfoley fx render chain.json <sound> -o out.flac --bit-depth 24
 uv run featherfoley fx apply chain.json D:/SFX/Raw --to D:/SFX/Processed --suffix _clean
+uv run featherfoley fx save chain.json "Radio voice"  # the Studio's Load chain lists it
+uv run featherfoley fx chains                     # saved chains; a name works wherever chain.json does
 # Outputs written inside a library folder are indexed right away (--no-index to skip).
 # While `serve` runs, library changes go through it (it is the library's one writer), and
 # `index` is refused there: use `rescan`.

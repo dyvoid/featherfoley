@@ -23,6 +23,11 @@ def usable_in_name(part: str) -> bool:
     return part == part.strip() and not any(c in '<>:"/\\|?*' or ord(c) < 32 for c in part)
 
 
+def is_reserved_stem(stem: str) -> bool:
+    """`stem` is a device name Windows keeps for itself, with or without an extension."""
+    return stem.split(".")[0].strip().upper() in _WINDOWS_RESERVED_NAMES
+
+
 def strip_known_extension(name: str) -> str:
     """`name` without surrounding spaces or a known audio extension."""
     custom = name.strip()
@@ -38,6 +43,6 @@ def safe_stem(name: str) -> str:
     `_`. Empty when nothing usable is left."""
     kept = "".join(ch for ch in name if ch.isalnum() or ch in (".", "_", "-", " "))
     safe = kept[:MAX_STEM].strip(" .")
-    if safe and safe.split(".")[0].strip().upper() in _WINDOWS_RESERVED_NAMES:
+    if safe and is_reserved_stem(safe):
         safe = f"_{safe}"
     return safe

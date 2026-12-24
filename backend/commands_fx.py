@@ -13,7 +13,6 @@ path stays light.
 from __future__ import annotations
 
 import errno
-import json
 import logging
 import os
 from contextlib import suppress
@@ -111,39 +110,46 @@ def _chain_file_schema() -> dict[str, Any]:
 # --- Chains and output formats ------------------------------------------------------------------
 
 
-def load_chain(chain: str | dict[str, Any], *, files: bool = True) -> ChainSpec:
-    """A chain from a JSON file path or an object, validated. A chain file has no region (that
-    is per sound) and no stop_after (a Studio view). `files=False` refuses a path (a caller that
-    may read only the library)."""
-    from .fx.chain import ChainSpec, prepare
+#: What a command's `chain` parameter takes, as `chain_data` reads it.
+CHAIN_REF = (
+    "The chain itself, a saved chain's name (`chains` lists them), or a chain file's path "
+    "(it ends in .json or has a folder in it)."
+)
 
-    if isinstance(chain, str) and not files:
-        raise CommandError("invalid_argument", "Give the chain as an object, not a file path.")
-    if isinstance(chain, str):
+
+def chain_data(ctx: CommandContext, chain: str | dict[str, Any]) -> dict[str, Any]:
+    """The chain a `chain` parameter names (`CHAIN_REF`), not checked yet. A caller that may read
+    only the library gets saved chains, but no other file."""
+    # Imported here: chain_files imports commands, which imports this module.
+    from .chain_files import chain_object, find_chain, is_chain_path, read_chain_file
+
+    if not isinstance(chain, str):
+        return chain_object(chain)
+    if is_chain_path(chain):
+        if ctx.library_only:
+            raise CommandError(
+                "invalid_argument",
+                "Give the chain as an object or a saved chain's name, not a file path.",
+            )
         path = Path(chain)
         if not path.is_file():
             raise CommandError("not_found", f"Chain file not found: {chain}")
-        try:
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError) as exc:
-            raise CommandError("invalid_argument", f"Not a JSON chain file: {exc}") from exc
-    else:
-        data = chain
-    if not isinstance(data, dict):
-        raise CommandError("invalid_argument", "A chain is a JSON object.")
-    for key in ("region", "stop_after"):
-        if data.get(key) is not None:
-            raise CommandError("invalid_argument", f"A chain file cannot set {key}.")
-    try:
-        spec = ChainSpec.model_validate(data)
-        prepare(spec)
-    except ValueError as exc:  # pydantic's ValidationError is one
-        raise CommandError("invalid_argument", f"Invalid chain: {_one_line(exc)}") from exc
-    return spec
+        return read_chain_file(path)
+    saved = find_chain(ctx.config, chain)
+    if saved is None:
+        raise CommandError(
+            "not_found",
+            f"No saved chain is called {chain!r}. A chain file's path ends in .json or has a "
+            "folder in it.",
+        )
+    return read_chain_file(saved)
 
 
-def _one_line(exc: Exception) -> str:
-    return " ".join(str(exc).split())
+def load_chain(ctx: CommandContext, chain: str | dict[str, Any]) -> ChainSpec:
+    """The chain a `chain` parameter names, checked and ready to render."""
+    from .chain_files import parse_chain
+
+    return parse_chain(chain_data(ctx, chain))
 
 
 # --- output_formats -----------------------------------------------------------------------------
@@ -534,7 +540,7 @@ class FxRenderResult(BaseModel):
 
 
 class FxRenderParams(OutputParams, RegionParams):
-    chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
+    chain: str | dict[str, Any] = Field(description=CHAIN_REF)
     sound: SoundRef = Field(
         min_length=1, description="A file_id, an indexed path or any audio file."
     )
@@ -546,7 +552,7 @@ def fx_render(ctx: CommandContext, p: FxRenderParams) -> FxRenderResult:
     """Run an effects chain over one sound and write the result."""
     from .transcode import EXTENSIONS
 
-    chain = load_chain(p.chain, files=not ctx.library_only)
+    chain = load_chain(ctx, p.chain)
     source, fid = _source_path(ctx, p.sound)
     target = os.path.abspath(p.output)
     ext = Path(target).suffix.lower().lstrip(".")
@@ -590,7 +596,7 @@ def _peak_warnings(measured: Peaks, name: str = "") -> list[str]:
 
 
 class FxApplyParams(OutputParams):
-    chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
+    chain: str | dict[str, Any] = Field(description=CHAIN_REF)
     sounds: list[str] = Field(
         default_factory=list,
         max_length=MAX_SOUNDS,
@@ -686,7 +692,7 @@ def fx_apply(ctx: CommandContext, p: FxApplyParams) -> FxApplyResult:
     """Run an effects chain over many sounds or folders, one output file each."""
     from .commands import _unique_name
 
-    chain = load_chain(p.chain, files=not ctx.library_only)
+    chain = load_chain(ctx, p.chain)
     spec = _encode_spec(p, "wav")
     from .scan import to_os_path
 
@@ -778,7 +784,7 @@ class VariationsParams(OutputParams):
 
     chain: str | dict[str, Any] | None = Field(
         default=None,
-        description="A chain file's path, or the chain itself, run over the sound first: the "
+        description="A chain, a saved chain's name or a chain file's path, run over the sound first: the "
         "takes are made from its output.",
     )
     spec: VariationSpec = Field(
@@ -825,7 +831,7 @@ def variations_generate(ctx: CommandContext, p: VariationsParams) -> VariationsR
     from .fx.variations import generate, new_seed, take_name
     from .scan import to_os_path
 
-    chain = load_chain(p.chain, files=not ctx.library_only) if p.chain is not None else None
+    chain = load_chain(ctx, p.chain) if p.chain is not None else None
     spec = _encode_spec(p, "wav")
     source, fid = _source_path(ctx, p.sound)
     dest = os.path.abspath(p.destination)
@@ -903,7 +909,7 @@ class SplitParams(BaseModel):
     )
     chain: str | dict[str, Any] | None = Field(
         default=None,
-        description="A chain file's path, or the chain itself, run over the sound first: the "
+        description="A chain, a saved chain's name or a chain file's path, run over the sound first: the "
         "split is made of its output.",
     )
     spec: SplitSpec = Field(
@@ -975,7 +981,7 @@ def _chain_output(
     starts at (None when the chain plays it backwards)."""
     from .fx.chain import clamp_region
 
-    chain = load_chain(chain_ref, files=not ctx.library_only) if chain_ref is not None else None
+    chain = load_chain(ctx, chain_ref) if chain_ref is not None else None
     source, fid = _source_path(ctx, sound)
     audio, probe = _decode(ctx, source)
     sr = probe.sample_rate
@@ -1213,7 +1219,7 @@ class LoopSoundParams(BaseModel):
     )
     chain: str | dict[str, Any] | None = Field(
         default=None,
-        description="A chain file's path, or the chain itself, run over the sound first: the "
+        description="A chain, a saved chain's name or a chain file's path, run over the sound first: the "
         "loop is made of its output.",
     )
 
@@ -1411,7 +1417,7 @@ MAX_TRACE_POINTS = 20000
 
 
 class FxTraceParams(RegionParams):
-    chain: str | dict[str, Any] = Field(description="A chain file's path, or the chain itself.")
+    chain: str | dict[str, Any] = Field(description=CHAIN_REF)
     sound: SoundRef = Field(
         min_length=1, description="A file_id, an indexed path or any audio file."
     )
@@ -1474,7 +1480,7 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
     from .fx.store import FxStore
 
     ffmpeg_filter.configure(ctx.config.paths.ffmpeg)
-    chain = load_chain(p.chain, files=not ctx.library_only)
+    chain = load_chain(ctx, p.chain)
     ids = [m.id for m in chain.modules]
     if p.module not in ids:
         raise CommandError("invalid_argument", f"The chain has no module {p.module!r}.")
@@ -1490,7 +1496,7 @@ def fx_trace(ctx: CommandContext, p: FxTraceParams) -> FxTraceResult:
     try:
         result = module_trace(store, store.add_source(audio, sr), chain)
     except ValueError as exc:
-        raise CommandError("invalid_argument", _one_line(exc)) from exc
+        raise CommandError("invalid_argument", " ".join(str(exc).split())) from exc
     except RenderError as exc:
         raise CommandError("failed", f"{Path(source).name}: {exc}") from exc
     t = result.trace

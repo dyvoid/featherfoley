@@ -135,7 +135,7 @@ class CommandContext:
     ) -> None:
         self.config = config
         #: The caller may read only the library (a remote MCP client, ADR 0023): a sound must be
-        #: an indexed one, and a chain an object rather than a file on this machine.
+        #: an indexed one, and a chain an object or a saved one rather than any file here.
         self.library_only = library_only
         self._store = store
         self.embedder = embedder
@@ -233,7 +233,7 @@ def format_eta(seconds: float) -> str:
     return f"{secs}s"
 
 
-def _validation_message(exc: ValidationError) -> str:
+def validation_message(exc: ValidationError) -> str:
     parts: list[str] = []
     for err in exc.errors():
         loc = ".".join(str(p) for p in err.get("loc", ()) if p != "__root__")
@@ -246,12 +246,13 @@ def _validation_message(exc: ValidationError) -> str:
 M = TypeVar("M", bound=BaseModel)
 
 
-def parse_model(model: type[M], raw: dict[str, Any]) -> M:
-    """Validate raw parameters against `model`; a bad value is an `invalid_argument` error."""
+def parse_model(model: type[M], raw: dict[str, Any], prefix: str = "") -> M:
+    """Validate raw parameters against `model`; a bad value is an `invalid_argument` error, its
+    message starting with `prefix`."""
     try:
         return model.model_validate(raw)
     except ValidationError as exc:
-        raise CommandError("invalid_argument", _validation_message(exc)) from exc
+        raise CommandError("invalid_argument", prefix + validation_message(exc)) from exc
 
 
 def parse_params(name: str, params: BaseModel | dict[str, Any]) -> BaseModel:
@@ -1736,3 +1737,4 @@ def export(ctx: CommandContext, p: ExportParams) -> ExportResult:
 importlib.import_module(f"{__package__}.commands_fx")
 importlib.import_module(f"{__package__}.commands_analysis")
 importlib.import_module(f"{__package__}.commands_library")
+importlib.import_module(f"{__package__}.commands_chains")

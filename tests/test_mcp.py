@@ -76,9 +76,11 @@ async def test_read_only_serves_only_tools_that_change_nothing() -> None:
         "fx_modules",
         "analyze",
         "hits",
+        "chains",
     } <= names
     assert {"picture", "text_match", "duplicates", "problems"} <= names
     assert not names & {"favorite", "tag", "note", "roots_add", "rescan", "fx_apply", "export"}
+    assert "chain_save" not in names
 
 
 async def test_search_detail_and_user_data(library: dict[str, Any]) -> None:

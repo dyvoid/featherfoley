@@ -34,6 +34,7 @@ from rich.table import Table
 # package's classes would miss them.
 from typer._click import exceptions as click_exc
 
+from .chain_files import is_chain_path
 from .commands import (
     COMMANDS,
     EXIT_CODES,
@@ -67,6 +68,7 @@ from .commands_analysis import (
     SoundAnalysis,
     TextMatchResult,
 )
+from .commands_chains import ChainSaveResult, ChainsResult
 from .commands_fx import (
     FxApplyResult,
     FxModulesResult,
@@ -1235,10 +1237,22 @@ app.add_typer(fx_app, name="fx")
 ChainArg = Annotated[
     Path,
     typer.Argument(
-        help="A chain JSON file (`featherfoley fx modules` shows the format).",
+        help="A chain JSON file (`featherfoley fx modules` shows the format), or a saved chain's "
+        "name (`featherfoley fx chains`).",
         show_default=False,
     ),
 ]
+
+
+def _chain_ref(chain: Path | None) -> str | None:
+    """A chain argument as the commands take it: a file's absolute path, or a saved chain's name.
+    A file in the current folder wins over a saved chain of the same name."""
+    if chain is None:
+        return None
+    ref = str(chain)
+    return os.path.abspath(ref) if is_chain_path(ref) or os.path.isfile(ref) else ref
+
+
 FormatOpt = Annotated[
     str | None,
     typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default: from the name."),
@@ -1343,6 +1357,49 @@ def cmd_fx_formats(as_json: JsonFlag = None, config_file: ConfigFile = None) -> 
     _execute("output_formats", {}, as_json, config_file, render)
 
 
+@fx_app.command("chains")
+@_runs("chains")
+def cmd_fx_chains(as_json: JsonFlag = None, config_file: ConfigFile = None) -> None:
+    """The saved chains (the Studio's Load chain). Use a name wherever a chain file goes."""
+
+    def render(res: ChainsResult) -> None:
+        for name in res.chains:
+            console.print(escape(name), highlight=False)
+        if not res.chains:
+            console.print("No saved chains.")
+        console.print(f"[dim]{escape(res.folder)}[/dim]", highlight=False)
+
+    _execute("chains", {}, as_json, config_file, render)
+
+
+@fx_app.command("save")
+@_runs("chain_save")
+def cmd_fx_save(
+    chain: ChainArg,
+    name: Annotated[
+        str, typer.Argument(help="The name to save it under, as in the Studio.", show_default=False)
+    ],
+    replace: Annotated[
+        bool, typer.Option("--replace", help="Replace the saved chain of this name.")
+    ] = False,
+    as_json: JsonFlag = None,
+    config_file: ConfigFile = None,
+) -> None:
+    """Save a chain under a name, to load in the Studio or use by that name."""
+
+    def render(res: ChainSaveResult) -> None:
+        done = "Replaced" if res.replaced else "Saved"
+        console.print(f"[bold green]{done}[/bold green] {escape(res.name)} ({escape(res.path)})")
+
+    _execute(
+        "chain_save",
+        {"chain": _chain_ref(chain), "name": name, "replace": replace},
+        as_json,
+        config_file,
+        render,
+    )
+
+
 @fx_app.command("render")
 @_runs("fx_render", "index_files")
 def cmd_fx_render(
@@ -1378,7 +1435,7 @@ def cmd_fx_render(
     _execute(
         "fx_render",
         {
-            "chain": os.path.abspath(chain),
+            "chain": _chain_ref(chain),
             "sound": _absolute_reference(sound),
             "output": os.path.abspath(output),
             "start": start,
@@ -1438,7 +1495,7 @@ def cmd_fx_trace(
     _execute(
         "fx_trace",
         {
-            "chain": os.path.abspath(chain),
+            "chain": _chain_ref(chain),
             "sound": _absolute_reference(sound),
             "module": module,
             "step_ms": step,
@@ -1495,7 +1552,7 @@ def cmd_fx_apply(
     _execute(
         "fx_apply",
         lambda: {
-            "chain": os.path.abspath(chain),
+            "chain": _chain_ref(chain),
             "sounds": _sound_refs(sounds),
             "destination": os.path.abspath(to),
             "recursive": recursive,
@@ -1641,7 +1698,7 @@ def cmd_analyze(
         "analyze",
         lambda: {
             "sounds": _sound_refs(sounds),
-            "chain": os.path.abspath(chain) if chain is not None else None,
+            "chain": _chain_ref(chain),
             "fields": fields or None,
             "compare": compare,
             "start": start,
@@ -1786,7 +1843,7 @@ def cmd_match(
         lambda: {
             "sounds": _sound_refs(sounds),
             "descriptions": descriptions,
-            "chain": os.path.abspath(chain) if chain is not None else None,
+            "chain": _chain_ref(chain),
             "start": start,
             "end": end,
             "trim_silence": trim_silence,
@@ -1849,7 +1906,7 @@ def cmd_picture(
             raise CommandError("not_found", f"Folder not found: {os.path.dirname(target)}")
         return {
             "sound": _absolute_reference(sound),
-            "chain": os.path.abspath(chain) if chain is not None else None,
+            "chain": _chain_ref(chain),
             "view": view,
             "width": width,
             "height": height,
@@ -1963,7 +2020,9 @@ def cmd_variations_generate(
     ] = None,
     chain: Annotated[
         Path | None,
-        typer.Option("--chain", help="A chain JSON file run over the sound first."),
+        typer.Option(
+            "--chain", help="A chain JSON file, or a saved chain's name, run over the sound first."
+        ),
     ] = None,
     fmt: Annotated[
         str | None, typer.Option("--format", "-f", help="wav, flac, mp3, ogg or opus. Default wav.")
@@ -2006,7 +2065,7 @@ def cmd_variations_generate(
         {
             "sound": _absolute_reference(sound),
             "destination": os.path.abspath(to),
-            "chain": os.path.abspath(chain) if chain else None,
+            "chain": _chain_ref(chain),
             "spec": {k: v for k, v in given.items() if v is not None},
             "seed": seed,
             "format": fmt,
@@ -2082,7 +2141,10 @@ SplitNameOpt = Annotated[
     ),
 ]
 SplitChain = Annotated[
-    Path | None, typer.Option("--chain", help="A chain JSON file run over the sound first.")
+    Path | None,
+    typer.Option(
+        "--chain", help="A chain JSON file, or a saved chain's name, run over the sound first."
+    ),
 ]
 
 
@@ -2118,7 +2180,7 @@ def _split_params(
     }
     return {
         "sound": _absolute_reference(sound),
-        "chain": os.path.abspath(chain) if chain else None,
+        "chain": _chain_ref(chain),
         "spec": {k: v for k, v in given.items() if v is not None},
         "joins_s": join or [],
         "cuts_s": cut or [],
@@ -2268,7 +2330,10 @@ LoopSound = Annotated[
     str, typer.Argument(help="A file_id, an indexed path or any audio file.", show_default=False)
 ]
 LoopChain = Annotated[
-    Path | None, typer.Option("--chain", help="A chain JSON file run over the sound first.")
+    Path | None,
+    typer.Option(
+        "--chain", help="A chain JSON file, or a saved chain's name, run over the sound first."
+    ),
 ]
 
 
@@ -2312,7 +2377,7 @@ def cmd_loop_find(
         "loop_find",
         {
             "sound": _absolute_reference(sound),
-            "chain": os.path.abspath(chain) if chain else None,
+            "chain": _chain_ref(chain),
             "min_length_s": min_length,
             "end_s": end,
             "window_ms": window,
@@ -2385,7 +2450,7 @@ def cmd_loop_write(
         "loop_write",
         {
             "sound": _absolute_reference(sound),
-            "chain": os.path.abspath(chain) if chain else None,
+            "chain": _chain_ref(chain),
             "destination": os.path.abspath(to),
             "start_s": start,
             "end_s": end,

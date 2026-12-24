@@ -31,6 +31,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from .asyncio_noise import install_connection_lost_filter
+from .chain_routes import build_chain_router
 from .commands import (
     COMMANDS,
     HTTP_STATUS,
@@ -684,6 +685,7 @@ def create_app(
     fx_store = FxStore(cfg.studio.fx_cache_mb * 1024 * 1024)
     app.state.fx_store = fx_store
     app.include_router(build_fx_router(cfg, st, fx_store))
+    app.include_router(build_chain_router(cfg, _require_local))
 
     @app.exception_handler(ModelMismatchError)
     async def model_mismatch_handler(request: Request, exc: ModelMismatchError) -> JSONResponse:

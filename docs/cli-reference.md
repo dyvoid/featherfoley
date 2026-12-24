@@ -435,6 +435,28 @@ Output formats with their bit depths, bitrates and sample rates (`render`, `appl
 
 Runs `output_formats` (always runs here). JSON result: `OutputFormatsResult`.
 
+### `fx chains`
+
+`featherfoley fx chains [OPTIONS]`
+
+The saved chains (the Studio's Load chain). Use a name wherever a chain file goes.
+
+Runs `chains` (always runs here). JSON result: `ChainsResult`.
+
+### `fx save`
+
+`featherfoley fx save CHAIN NAME [OPTIONS]`
+
+Save a chain under a name, to load in the Studio or use by that name.
+
+Runs `chain_save` (always runs here). JSON result: `ChainSaveResult`.
+
+| Argument or option | What it does |
+|---|---|
+| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format), or a saved chain's name (`featherfoley fx chains`). |
+| `NAME` (required) | The name to save it under, as in the Studio. |
+| `--replace` | Replace the saved chain of this name. |
+
 ### `fx render`
 
 `featherfoley fx render CHAIN SOUND [OPTIONS]`
@@ -447,7 +469,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 
 | Argument or option | What it does |
 |---|---|
-| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format). |
+| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format), or a saved chain's name (`featherfoley fx chains`). |
 | `SOUND` (required) | A file_id, an indexed path or any audio file. |
 | `--output` / `-o` PATH (required) | The file to write; must not exist. |
 | `--start` FLOAT | Render from this time (seconds). Default: the start. |
@@ -470,7 +492,7 @@ Runs `fx_trace` (always runs here). JSON result: `FxTraceResult`.
 
 | Argument or option | What it does |
 |---|---|
-| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format). |
+| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format), or a saved chain's name (`featherfoley fx chains`). |
 | `SOUND` (required) | A file_id, an indexed path or any audio file. |
 | `--module` / `-m` STR (required) | The id of the dynamics module to trace, as the chain names it. |
 | `--step` FLOAT | Milliseconds per value in the series (--json). Default: `10.0`. |
@@ -491,7 +513,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 
 | Argument or option | What it does |
 |---|---|
-| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format). |
+| `CHAIN` (required) | A chain JSON file (`featherfoley fx modules` shows the format), or a saved chain's name (`featherfoley fx chains`). |
 | `SOUNDS` (required) | Sounds (file_id or path), audio files or folders; '-' reads them from stdin. |
 | `--to` PATH (required) | The folder to write into. |
 | `--recursive` / `-r` | Include subfolders of folders. |
@@ -529,7 +551,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--timing` FLOAT | The body moved against the hit, ± ms. Allowed: 0 to 10. Default 2. |
 | `--tail` FLOAT | How far each take's tail gets its own fine structure, so overlapping tails do not comb against each other (%). Allowed: 0 to 100. Default 50. |
 | `--seed` INT | Batch seed: the same sound, settings and seed give the same takes. Allowed: 0 to 4294967295. |
-| `--chain` PATH | A chain JSON file run over the sound first. |
+| `--chain` PATH | A chain JSON file, or a saved chain's name, run over the sound first. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
@@ -554,7 +576,7 @@ Runs `split_plan` (always runs here). JSON result: `SplitPlanResult`.
 | `--join` FLOAT (repeatable) | Join the pieces at the cut whose pause holds this time (s), e.g. a cut's time from `split plan`, or at a --cut of this time. They become one file, the pause between them kept. Repeat for more. |
 | `--cut` FLOAT (repeatable) | Also cut at this time (s), moved onto the nearest zero crossing. Repeat for more. |
 | `--name` STR (repeatable) | Name a piece: NUMBER=NAME (the number from `split plan`), e.g. 3=door-slam. The name is its file name and its marker label. Repeat for more. |
-| `--chain` PATH | A chain JSON file run over the sound first. |
+| `--chain` PATH | A chain JSON file, or a saved chain's name, run over the sound first. |
 
 ### `split write`
 
@@ -581,7 +603,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--one-file` | One WAV (<name>.split.wav) with a marker per piece; a left-out piece is cut out of it with the pause after it. |
 | `--fade-ms` FLOAT | Length (ms) of the fade in and out at each piece's cut edges. Default 10. |
 | `--no-fade` | Write the pieces without fades. |
-| `--chain` PATH | A chain JSON file run over the sound first. |
+| `--chain` PATH | A chain JSON file, or a saved chain's name, run over the sound first. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
@@ -603,7 +625,7 @@ Runs `loop_find` (always runs here). JSON result: `LoopFindResult`.
 | `--end` FLOAT | Keep the loop's end here (s) and find starts for it. Default: both ends free. |
 | `--window` FLOAT | Audio compared on each side of a join (ms). Default: `400`. |
 | `--count` INT | Most suggestions to list. Default: `8`. |
-| `--chain` PATH | A chain JSON file run over the sound first. |
+| `--chain` PATH | A chain JSON file, or a saved chain's name, run over the sound first. |
 
 ### `loop write`
 
@@ -624,7 +646,7 @@ Then runs `index_files` (changes the library; goes through the server serving it
 | `--fade` FLOAT | Crossfade length (ms) across the loop's seam; at most the loop. Default 350. |
 | `--placement` STR | pre: the end blends into the audio just before the start; post: the start blends in from the audio just after the end; head: only the loop itself (it comes out one crossfade shorter); auto: pre, else post, else head, whichever has room. Default auto. |
 | `--snap` / `--no-snap` | Move the points given onto the nearest rising zero crossing. |
-| `--chain` PATH | A chain JSON file run over the sound first. |
+| `--chain` PATH | A chain JSON file, or a saved chain's name, run over the sound first. |
 | `--format` / `-f` STR | wav, flac, mp3, ogg or opus. Default wav. |
 | `--bit-depth` INT | WAV 16/24/32 (float), FLAC 16/24. Default: the source's. |
 | `--bitrate` INT | MP3, Ogg, Opus bitrate in kbps. Default 192. |
@@ -730,6 +752,17 @@ Print SKILL.md as Markdown (always, even when piped), e.g. to install it by hand
 - `clipped_samples_added` (integer): Clipped samples in the output, minus the input's.
 - `centroid_change_hz` (number or null): Brighter (+) or darker (-).
 - `bands` (list of BandChange)
+
+`ChainSaveResult`
+
+- `name` (string)
+- `path` (string): The chain file written.
+- `replaced` (boolean): A saved chain of this name was there and is replaced.
+
+`ChainsResult`
+
+- `folder` (string): Where the chain files are, one JSON file each.
+- `chains` (list of string): Names: give one as `chain` to any command taking one.
 
 `ChunkInfo`
 

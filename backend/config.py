@@ -142,6 +142,11 @@ class Config(BaseModel):
         return Path(self.paths.data_dir) / "transcode_cache"
 
     @property
+    def chains_dir(self) -> Path:
+        """Saved effects chains, one JSON file each (`chain_files`, ADR 0043)."""
+        return Path(self.paths.data_dir) / "chains"
+
+    @property
     def settings_file(self) -> Path:
         return Path(self.paths.data_dir) / "settings.json"
 
