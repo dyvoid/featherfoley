@@ -16,6 +16,10 @@ interface DsSelectProps {
   width?: number | string;
   height?: number | string;
   ariaLabel?: string;
+  /** What the closed field shows instead of the picked option's label (a short form). */
+  valueLabel?: string;
+  /** Which edge of the field the list lines up with; "end" for a field at the window's right. */
+  align?: "start" | "end";
 }
 
 const POP_MAX_HEIGHT = 260;
@@ -28,6 +32,8 @@ export const DsSelect: React.FC<DsSelectProps> = ({
   width = 160,
   height,
   ariaLabel,
+  valueLabel,
+  align = "start",
 }) => {
   const [open, setOpen] = useState<boolean>(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -47,12 +53,14 @@ export const DsSelect: React.FC<DsSelectProps> = ({
     const above = r.top - gap;
     const up = below < POP_MAX_HEIGHT && above > below;
     setPlace({
-      left: r.left,
+      ...(align === "end"
+        ? { right: document.documentElement.clientWidth - r.right }
+        : { left: r.left }),
       minWidth: r.width,
       maxHeight: Math.max(120, Math.min(POP_MAX_HEIGHT, (up ? above : below) - gap)),
       ...(up ? { bottom: window.innerHeight - r.top, marginBottom: gap, marginTop: 0 } : { top: r.bottom }),
     });
-  }, [open]);
+  }, [open, align]);
 
   const selectedOption =
     options.find((o) => o.value === value) || options[0] || { value: "", label: "" };
@@ -165,7 +173,7 @@ export const DsSelect: React.FC<DsSelectProps> = ({
             textOverflow: "ellipsis",
           }}
         >
-          {selectedOption.label}
+          {valueLabel ?? selectedOption.label}
         </span>
         <ChevronDown className="ds-select-chev" size={14} />
       </button>
