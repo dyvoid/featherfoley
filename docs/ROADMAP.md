@@ -9,8 +9,7 @@ Build in this order: each item rests on groundwork the ones above it settle. Eve
 
 | # | Feature | Status | Why in this order | Description | ADR |
 |---|---------|--------|-------------------|-------------|-----|
-| 1 | **Design system: Contribute components back** | Open | Every module card and dialog built after this uses the knob and the folded-row disclosure, so move them into the kit first; later work then takes them from the kit instead of re-vendoring changed copies. | Move the reusable controls built here into the dyvoided design system, so every app on the kit gets them: `DsKnob` (rotary knob), the folded-row `Disclosure` used in the Save / Download dialog, and any further generic components built along the way. Each moves with its tokens, keyboard behaviour and a re-vendor note in the app; app-specific text and behaviour stay behind | — |
-| 2 | **Library: Detect changes on startup** | Open | Small next to the Studio work: it runs the existing scan at launch, but needs a rule for what a slow or offline folder does to launch. | Check the library folders for added, changed and removed files when the app starts, so the index follows the disk without a manual scan | — |
+| 1 | **Library: Detect changes on startup** | Open | Small next to the Studio work: it runs the existing scan at launch, but needs a rule for what a slow or offline folder does to launch. | Check the library folders for added, changed and removed files when the app starts, so the index follows the disk without a manual scan | — |
 
 ## Other work
 

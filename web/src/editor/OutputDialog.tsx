@@ -388,7 +388,7 @@ export const OutputDialog: React.FC<OutputDialogProps> = (p) => {
               </span>
             </label>
           )}
-          <div className="sfx-disclosure-group">
+          <div className="ds-disclosure-group">
             <Disclosure
               label="Format"
               summary={formatSummary}

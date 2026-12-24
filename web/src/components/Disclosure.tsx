@@ -14,7 +14,8 @@ interface DisclosureProps {
 
 /**
  * A row that opens in place. Closed, it shows its label and current value, so a choice is never
- * hidden, only folded. Rows stack in a `.sfx-disclosure-group`; each opens on its own.
+ * hidden, only folded. Rows stack in a `.ds-disclosure-group`; each opens on its own.
+ * Styled by the kit (`ds-disclosure*` in the vendored components.css); change the look there.
  */
 export const Disclosure: React.FC<DisclosureProps> = ({
   label,
@@ -26,24 +27,24 @@ export const Disclosure: React.FC<DisclosureProps> = ({
 }) => {
   const bodyId = useId();
   return (
-    <div className={`sfx-disclosure ${open ? "open" : ""} ${className ?? ""}`}>
+    <div className={`ds-disclosure ${open ? "open" : ""} ${className ?? ""}`}>
       <button
         type="button"
-        className="sfx-disclosure-head"
+        className="ds-disclosure-head"
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={onToggle}
       >
-        <span className="sfx-disclosure-label">{label}</span>
+        <span className="ds-disclosure-label">{label}</span>
         {!open && (
-          <span className="sfx-disclosure-summary" title={summary}>
+          <span className="ds-disclosure-summary" title={summary}>
             {summary}
           </span>
         )}
-        <ChevronRight size={14} className="sfx-disclosure-chevron" aria-hidden="true" />
+        <ChevronRight size={14} className="ds-disclosure-chevron" aria-hidden="true" />
       </button>
       {open && (
-        <div id={bodyId} className="sfx-disclosure-body">
+        <div id={bodyId} className="ds-disclosure-body">
           {children}
         </div>
       )}

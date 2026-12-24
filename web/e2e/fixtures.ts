@@ -801,8 +801,8 @@ export const saveDialog = (page: Page) => page.getByRole("dialog", { name: "Save
 
 /** Open a folded row of the Save / Download dialog ("Format", "Files", "Included"); no-op if open. */
 export async function openDialogRow(dialog: Locator, row: string): Promise<void> {
-  const head = dialog.locator(".sfx-disclosure-head").filter({
-    has: dialog.page().locator(".sfx-disclosure-label", { hasText: new RegExp(`^${row}$`) }),
+  const head = dialog.locator(".ds-disclosure-head").filter({
+    has: dialog.page().locator(".ds-disclosure-label", { hasText: new RegExp(`^${row}$`) }),
   });
   if ((await head.getAttribute("aria-expanded")) !== "true") {
     await head.click();

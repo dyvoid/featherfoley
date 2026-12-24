@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Tip } from "./Tip";
 
 /**
- * A rotary knob built from the kit's tokens (the kit has none yet). It is a role="slider":
+ * The kit's rotary knob (`ds-knob*` in the vendored components.css; change the look there),
+ * with the app's help tip. It is a role="slider":
  * Arrow keys step (Shift: a tenth), PageUp/PageDown take ten steps, Home/End go to the ends,
  * like the native sliders (Keyboard Contract S7); keys it does not handle pass on to the
  * Studio (S8). Drag up/down changes the value (Shift: fine), the wheel steps, double-click
