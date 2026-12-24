@@ -49,7 +49,23 @@ export type ChainAction =
   | { kind: "params"; id: string; params: Record<string, unknown> }
   | { kind: "outputGain"; db: number }
   | { kind: "mono"; mode: MonoMode }
-  | { kind: "trim"; startMs: number; endMs: number };
+  | { kind: "trim"; startMs: number; endMs: number }
+  | { kind: "load"; chain: ChainFile };
+
+/** A saved chain (ADR 0043), as the backend checks and completes it: the document without the
+ * trim, which belongs to the sound. */
+export interface ChainFile {
+  version: 1;
+  modules: ChainModule[];
+  output_gain_db: number;
+  mono: MonoMode;
+}
+
+/** The document as a chain file. Each module keeps its own switch, also while the whole chain is
+ * bypassed: that switch is not part of the file. */
+export function toChainFile(doc: ChainDoc): ChainFile {
+  return { version: 1, modules: doc.modules, output_gain_db: doc.outputGainDb, mono: doc.mono };
+}
 
 /** A fresh id for a module of `type` that no module in `doc` has. */
 export function newModuleId(doc: ChainDoc, type: string): string {
@@ -112,6 +128,22 @@ export function applyChainAction(doc: ChainDoc, a: ChainAction): ChainDoc {
       return a.startMs === doc.trim.startMs && a.endMs === doc.trim.endMs
         ? doc
         : { ...doc, trim: { startMs: a.startMs, endMs: a.endMs } };
+    case "load": {
+      // Fresh ids: none of the replaced modules' view state (collapsed, last render) carries over.
+      const taken: ChainModule[] = [...mods];
+      const modules = a.chain.modules.map((m) => {
+        const next = { ...m, id: newModuleId({ ...doc, modules: taken }, m.type) };
+        taken.push(next);
+        return next;
+      });
+      return {
+        ...doc,
+        modules,
+        outputGainDb: a.chain.output_gain_db,
+        mono: a.chain.mono,
+        bypassed: false,
+      };
+    }
   }
 }
 

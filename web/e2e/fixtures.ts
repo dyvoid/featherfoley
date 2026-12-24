@@ -15,6 +15,7 @@ import type {
   ModelStatus,
   SearchHit,
 } from "../src/types";
+import type { ChainFile } from "../src/editor/chain/model";
 import { FxMock } from "./fxMock";
 import type { FormatCatalog } from "../src/editor/audio/outputFormat";
 
@@ -202,6 +203,8 @@ export interface ApiOptions {
   searchDelayMs: number;
   /** What GET /api/model reports. */
   model: ModelStatus;
+  /** The saved chains by name; "Broken" always fails to open. */
+  chains: Record<string, ChainFile>;
   /** Name hits, folders and roots like a real library (see REAL_ROOT and realLibraryHit). */
   realLibrary: boolean;
 }
@@ -235,6 +238,7 @@ export const DEFAULT_API_OPTIONS: ApiOptions = {
   isLocal: true,
   searchDelayMs: 0,
   model: READY_MODEL,
+  chains: {},
   realLibrary: false,
 };
 
@@ -252,6 +256,7 @@ export class MockApi {
   constructor(opts: Partial<ApiOptions> = {}) {
     this.opts = { ...DEFAULT_API_OPTIONS, ...opts };
     this.opts.model = { ...this.opts.model };
+    this.opts.chains = { ...this.opts.chains };
     if (this.opts.realLibrary && opts.roots === undefined) this.opts.roots = [REAL_ROOT];
     this.wav = makeWav(
       this.opts.audioSeconds,
@@ -332,9 +337,42 @@ export class MockApi {
       (p === "/api/library/pick-folder" ||
         p === "/api/library/save" ||
         p.startsWith("/api/commands/") ||
-        p.endsWith("/reveal"));
+        p.endsWith("/reveal") ||
+        (p === "/api/chains" && m === "POST"));
     if (hostOnly) return json({ detail: "Only on the host machine" }, 403);
     if (await this.fx.handle(route, p, url)) return;
+    if (p.startsWith("/api/chains") && !p.endsWith("/reveal")) {
+      // backend/chain_routes.py; the checks are tested in tests/test_chain_files.py.
+      const saved = this.opts.chains;
+      if (m === "GET") return json({ chains: Object.keys(saved).sort() });
+      const body = JSON.parse(req.postData() ?? "{}") as {
+        name: string;
+        chain: ChainFile;
+        replace?: boolean;
+      };
+      if (p.endsWith("/open")) {
+        return body.name === "Broken"
+          ? json({ detail: "Not a chain file: it is not valid JSON (line 1)" }, 400)
+          : json(saved[body.name]);
+      }
+      if (p.endsWith("/check")) return json(body.chain);
+      if (p.endsWith("/file")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          headers: {
+            "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(body.name)}.json`,
+          },
+          body: JSON.stringify(body.chain),
+        });
+      }
+      const name = body.name.trim();
+      if (name.includes("/")) return json({ detail: "A name cannot contain /" }, 400);
+      const known = Object.keys(saved).find((n) => n.toLowerCase() === name.toLowerCase());
+      if (known && !body.replace) return json({ detail: `A chain called '${known}' already exists.` }, 400);
+      saved[known ?? name] = body.chain;
+      return json({ name: known ?? name, replaced: known !== undefined });
+    }
 
     if (p === "/api/model" && m === "GET") return json(this.opts.model);
     if ((p === "/api/search" || p.startsWith("/api/similar/")) && this.opts.searchDelayMs > 0) {

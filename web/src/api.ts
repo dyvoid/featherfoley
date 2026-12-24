@@ -14,7 +14,7 @@ import { OutputMarker, uploadForm } from "./editor/audio/outputFormat";
 
 /** The server's own reason for a failed request (a route's `detail`, or a command's
  * `error.message`), else the status text. */
-async function failureReason(res: Response): Promise<string> {
+export async function failureReason(res: Response): Promise<string> {
   const body = await res.json().catch(() => null);
   const detail =
     body && typeof body.detail === "string"

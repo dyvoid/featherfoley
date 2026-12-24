@@ -63,6 +63,7 @@ import {
   type SplitSpec,
 } from "./audio/fxClient";
 import { measureSignalStats, SignalStats } from "./audio/levels";
+import { ChainFiles } from "./chain/ChainFiles";
 import { ChainPanel, OUTPUT_ID } from "./chain/ChainPanel";
 import { ClipperCard } from "./chain/cards/ClipperCard";
 import { CompressorCard } from "./chain/cards/CompressorCard";
@@ -79,6 +80,7 @@ import { eqParamsFromSpec, eqSpecFromParams } from "./chain/eqParams";
 import {
   ChainAction,
   ChainDoc,
+  ChainFile,
   ChainModule,
   EMPTY_CHAIN,
   historyReducer,
@@ -441,6 +443,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // View state, not undone: which module is selected and which cards are collapsed.
   const [selectedModule, setSelectedModule] = useState<string>(OUTPUT_ID);
   const [collapsedModules, setCollapsedModules] = useState<ReadonlySet<string>>(() => new Set());
+  /** Put a saved chain in place of this one: one undo step, the trim stays. */
+  const loadChain = useCallback(
+    (chain: ChainFile) => {
+      dispatchChain({ kind: "load", chain });
+      setSelectedModule(OUTPUT_ID);
+    },
+    [dispatchChain]
+  );
   const toggleCollapsed = useCallback(
     (id: string) =>
       setCollapsedModules((s) => {
@@ -4552,6 +4562,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 Create
               </button>
             </div>
+            {panelTab === "edit" && (
+              <ChainFiles
+                doc={editedDoc}
+                isLocal={isLocal}
+                onLoad={loadChain}
+                onSaved={(name) => setStatusMsg(`Saved the chain "${name}"`)}
+                onError={reportError}
+              />
+            )}
           </div>
           {panelTab === "edit" ? (
             <div

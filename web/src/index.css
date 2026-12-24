@@ -4270,6 +4270,68 @@ button.ds-check:focus-visible {
   border-bottom: var(--border-width) solid var(--border-subtle);
 }
 
+/* Save chain and Load chain (chain/ChainFiles.tsx) at the end of that row, on the tabs' line. */
+.sfx-chain-files {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--space-2);
+  margin-left: calc(-1 * var(--space-4));
+  border-bottom: var(--border-width) solid var(--border-subtle);
+}
+
+/* Both popups are placed by usePopup from their button (fixed: nothing clips them). */
+.sfx-chain-save,
+.sfx-chain-menu {
+  position: fixed;
+  z-index: 40;
+}
+
+.sfx-chain-save {
+  gap: var(--space-2);
+  width: 300px;
+  padding: var(--space-3);
+  outline: none;
+}
+
+.sfx-chain-save-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.sfx-chain-menu {
+  width: 260px;
+}
+
+/* A long list scrolls by itself, so the item under it stays in view. */
+.sfx-chain-menu-names {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 1px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.sfx-chain-menu-names .ds-menu-item {
+  flex-shrink: 0;
+}
+
+.sfx-chain-menu-names .l {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sfx-chain-menu-empty {
+  margin: 0;
+  padding: 7px 10px;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
 .sfx-panel-tabs .ds-tab {
   display: inline-flex;
   align-items: center;
