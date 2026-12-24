@@ -75,9 +75,12 @@ test("at 1024x560 the module cards and the Output strip stay inside the panel, h
   expect(m.headTop).toBeGreaterThanOrEqual(m.rackTop);
   expect(m.outputBottom).toBeLessThanOrEqual(m.footTop);
   // The rest of the Output strip is reached by scrolling it.
-  const channels = studioShell(app).getByText("Channels", { exact: true });
-  await channels.scrollIntoViewIfNeeded();
-  await expect(channels).toBeInViewport({ ratio: 1 });
+  await expect(studioShell(app).getByRole("button", { name: "Output channels" })).toBeInViewport({ ratio: 1 });
+  const bottom = await studioShell(app).locator(".sfx-output-card").evaluate((card) => {
+    card.scrollTop = card.scrollHeight;
+    return card.lastElementChild!.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom;
+  });
+  expect(bottom).toBeLessThanOrEqual(0.5);
 });
 
 // ADR 0019: every card fits the panel at its full height (three rows of knobs at most), so no
