@@ -4,10 +4,10 @@
  * trigger shows the preset the settings still match, and "Presets" once they differ from all.
  */
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import { anchorMoved } from "../../components/anchorMoved";
 import { resolveSchema, type ModuleDef, type ModulePreset } from "./registry";
+import { focusMenu, menuKeyDown, usePopup } from "./usePopup";
 
 /** Numbers equal up to float noise; objects and arrays compared key by key. */
 function sameValue(a: unknown, b: unknown): boolean {
@@ -57,75 +57,13 @@ export const ModulePresets: React.FC<ModulePresetsProps> = ({ def, params, onPic
   const menuRef = useRef<HTMLDivElement | null>(null);
   const current = matchingPreset(def, params);
 
-  // The menu is fixed to the window, so the card row's overflow cannot clip it on a short
-  // panel: below the trigger where it fits, above it otherwise.
-  useLayoutEffect(() => {
-    const menu = menuRef.current;
-    const trigger = triggerRef.current;
-    if (!open || !menu || !trigger) {
-      return;
-    }
-    const t = trigger.getBoundingClientRect();
-    const h = menu.offsetHeight;
-    const gap = 4;
-    const below = t.bottom + gap + h <= window.innerHeight - gap;
-    menu.style.top = `${below ? t.bottom + gap : Math.max(gap, t.top - gap - h)}px`;
-    menu.style.right = `${Math.max(gap, document.documentElement.clientWidth - t.right)}px`;
-  }, [open]);
-
+  const close = useCallback(() => setOpen(false), []);
+  usePopup(open, close, { wrap: wrapRef, trigger: triggerRef, popup: menuRef });
   useEffect(() => {
-    if (!open) {
-      return;
+    if (open) {
+      focusMenu(menuRef.current);
     }
-    const items = Array.from(wrapRef.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? []);
-    (items.find((el) => el.dataset.current === "true") ?? items[0])?.focus();
-    const onPointerDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    // A fixed menu would drift from its card when a scroll moves it or the window resizes:
-    // close it.
-    const moved = anchorMoved(triggerRef.current!);
-    const onScroll = () => {
-      if (moved()) {
-        setOpen(false);
-      }
-    };
-    const onResize = () => setOpen(false);
-    document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onResize);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onResize);
-    };
   }, [open]);
-
-  const onMenuKeyDown = (e: React.KeyboardEvent) => {
-    const items = Array.from(wrapRef.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? []);
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation(); // an open menu owns Escape; keep it from the Studio
-      setOpen(false);
-      triggerRef.current?.focus();
-    } else if (e.key === "Tab") {
-      // From the trigger, so the browser's Tab moves on from there.
-      triggerRef.current?.focus();
-      setOpen(false);
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      e.stopPropagation();
-      const step = e.key === "ArrowDown" ? 1 : -1;
-      items[(at + step + items.length) % items.length]?.focus();
-    } else if (e.key === "Home" || e.key === "End") {
-      e.preventDefault();
-      e.stopPropagation();
-      items[e.key === "Home" ? 0 : items.length - 1]?.focus();
-    }
-  };
 
   return (
     <div ref={wrapRef} className="sfx-preset-menu-wrap">
@@ -155,7 +93,7 @@ export const ModulePresets: React.FC<ModulePresetsProps> = ({ def, params, onPic
             }
           }}
           aria-label={`${def.label} presets`}
-          onKeyDown={onMenuKeyDown}
+          onKeyDown={(e) => menuKeyDown(e, menuRef.current, triggerRef.current, close)}
         >
           {def.presets.map((p) => (
             <button
