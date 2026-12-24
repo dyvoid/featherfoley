@@ -12,6 +12,8 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 import pytest
+import typer
+from featherfoley.cli import app
 from featherfoley.fx.variation_spec import VariationSpec
 from featherfoley.fx.variations import (
     CEILING_DBFS,
@@ -326,3 +328,14 @@ def test_the_command_refuses_a_bad_setting(
         "variations", "generate", str(library["wind"]), "--to", str(tmp_path), "--pitch", "1500"
     )
     assert res.exit_code == 2
+
+
+def test_the_command_help_gives_each_limit() -> None:
+    group: Any = typer.main.get_command(app)
+    ctx = group.make_context("featherfoley", ["variations"], resilient_parsing=True)
+    command = group.get_command(ctx, "variations").get_command(ctx, "generate")
+    options = {p.name: p.help for p in command.params if hasattr(p, "help")}
+    assert "Allowed: 1 to 12." in options["count"]
+    assert "Allowed: 0 to 1200." in options["pitch"]
+    assert "Allowed: 0 to 4294967295." in options["seed"]
+    assert "Allowed" not in options["style"]

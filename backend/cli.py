@@ -24,6 +24,7 @@ from typing import Annotated, Any, Literal, TypeVar
 
 import typer
 from pydantic import BaseModel, Field
+from pydantic.fields import FieldInfo
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
@@ -75,6 +76,7 @@ from .commands_fx import (
     OutputFormatsResult,
     SplitPlanResult,
     SplitWriteResult,
+    VariationsParams,
     VariationsResult,
 )
 from .commands_library import (
@@ -1885,8 +1887,16 @@ app.add_typer(variations_app, name="variations")
 _SPEC = VariationSpec.model_fields
 
 
+def _allowed(field: FieldInfo) -> str:
+    """The limits validation puts on a number, for its option's help; empty if it has none."""
+    low = next((m.ge for m in field.metadata if hasattr(m, "ge")), None)
+    high = next((m.le for m in field.metadata if hasattr(m, "le")), None)
+    return "" if low is None or high is None else f" Allowed: {low} to {high}."
+
+
 def _spec_help(field: str) -> str:
-    return f"{_SPEC[field].description} Default {_SPEC[field].default}."
+    info = _SPEC[field]
+    return f"{info.description}{_allowed(info)} Default {info.default}."
 
 
 @variations_app.command("generate")
@@ -1933,7 +1943,8 @@ def cmd_variations_generate(
         int | None,
         typer.Option(
             "--seed",
-            help="Batch seed: the same sound, settings and seed give the same takes.",
+            help="Batch seed: the same sound, settings and seed give the same takes."
+            + _allowed(VariationsParams.model_fields["seed"]),
             show_default=False,
         ),
     ] = None,
