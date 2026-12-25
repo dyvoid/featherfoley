@@ -287,7 +287,6 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
             </div>
           ) : (
             p.candidates.map((c, idx) => {
-              const pct = Math.round(c.score * 100);
               const lenS = ((c.end - c.start) / p.sampleRate).toFixed(2);
               return (
                 <button
@@ -300,7 +299,6 @@ export const LoopPanels: React.FC<LoopPanelsProps> = (p) => {
                   ).toFixed(2)}s`}
                 >
                   <span className="rank">#{idx + 1}</span>
-                  <span className="score">{pct}%</span>
                   <span className="dur">{lenS}s</span>
                 </button>
               );

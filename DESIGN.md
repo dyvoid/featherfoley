@@ -164,7 +164,7 @@ Sharp **2px** corners on all controls and panels; **full pill** only for switche
 - The kit's `ds-disclosure` rows in a `ds-disclosure-group`: hairlines between, the current value shown while closed, chevron that turns on open.
 
 ### Chips & Pills
-- **Candidate/choice pills:** sunken bg + subtle border; active = `primary-muted-bg` + primary border. Candidate `.rank` = Proposal Magenta, `.score` = Success.
+- **Candidate/choice pills:** sunken bg + subtle border; active = `primary-muted-bg` + primary border. Candidate `.rank` = Proposal Magenta; no match score is shown.
 - **Badges:** `ds-badge-*` muted-bg + matching 400 text; pill radius.
 
 ### Cards / Containers

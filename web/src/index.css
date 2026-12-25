@@ -2599,11 +2599,6 @@ body.sfx-resizing-x {
   color: var(--accent-3-400);
 }
 
-.sfx-candidate-chip .score {
-  font-weight: 600;
-  color: var(--success-500);
-}
-
 .sfx-candidate-chip .dur {
   color: var(--text-secondary);
 }

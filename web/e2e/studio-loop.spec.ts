@@ -52,6 +52,15 @@ test.describe("Studio, loop search on the backend", () => {
     expect(req?.chain.modules?.map((m) => m.type)).toEqual(["gain"]);
   });
 
+  test("suggestions show rank and length, no match score", async ({ app }) => {
+    await openStudio(app);
+    await openPage(app, "loop");
+    await app.keyboard.press("f");
+    const chip = app.locator(".sfx-candidate-chip").first();
+    await expect(chip).toHaveText(/^#1\s*\d+\.\d{2}s$/);
+    await expect(app.getByText(/Applied loop suggestion #1\/\d+ \(\d+\.\d{2}s\)/)).toBeVisible();
+  });
+
   test("Match end keeps the end marker and sends it", async ({ app, api }) => {
     await openStudio(app);
     await openPage(app, "loop");

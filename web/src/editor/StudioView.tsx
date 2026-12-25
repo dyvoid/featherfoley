@@ -2013,12 +2013,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
           tp.playFile(pts[0]);
         }
       }
-      const pct = Math.round(c.score * 100);
       const durS = ((c.end - c.start) / sampleRate).toFixed(2);
       setStatusMsg(
         `Applied loop suggestion #${index + 1}/${
           list.length
-        } (${pct}% match · ${durS}s)`
+        } (${durS}s)`
       );
     },
     [
