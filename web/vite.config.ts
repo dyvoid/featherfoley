@@ -3,6 +3,10 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    // Vite warns above 500 kB. The app is served locally or over a LAN, so warn only on a real jump.
+    chunkSizeWarningLimit: 700,
+  },
   server: {
     port: 5173,
     proxy: {
