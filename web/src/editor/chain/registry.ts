@@ -50,9 +50,9 @@ export interface ModuleDef {
   trace: boolean;
   /** Static data its live indicators read (ADR 0029 decision 5), e.g. the de-esser's table. */
   tables: Record<string, unknown>;
-  /** A Mix control blends the processed sound with the dry one; its parameter is `mix_pct`
-   * (ADR 0031). The card's edge strip shows it with the level change, never among the card's
-   * own controls. */
+  /** A Mix control blends the processed sound with the dry one (`mix_pct`, ADR 0031) and an
+   * output gain follows it (`output_gain_db`, ADR 0045). The card's edge strip shows both with
+   * the level change, never among the card's own controls. */
   mix: boolean;
   params: {
     title?: string;

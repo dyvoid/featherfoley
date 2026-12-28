@@ -113,13 +113,13 @@ def test_compressor_trace_is_the_measured_gain_without_makeup() -> None:
 
 
 @pytest.mark.parametrize("kind", ["compressor", "gate", "de_esser", "limiter", "clipper"])
-def test_a_trace_shows_the_module_alone_whatever_the_mix(kind: str) -> None:
-    """The Mix is a blend after the module (ADR 0031): it does not change what the module's
-    trace says it takes off."""
+def test_a_trace_shows_the_module_alone_whatever_the_mix_and_gain(kind: str) -> None:
+    """The Mix and the output gain come after the module (ADR 0031, 0045): neither changes what
+    the module's trace says it takes off."""
     x = _tone(-6.0) if kind != "gate" else _tone(-60.0)
     full = _trace(kind, x)
     for mix in (50.0, 0.0):
-        t = _trace(kind, x, mix_pct=mix)
+        t = _trace(kind, x, mix_pct=mix, output_gain_db=9.0)
         assert np.allclose(t.gain_db, full.gain_db, atol=1e-4)
 
 

@@ -282,6 +282,8 @@ function renderChain(
     // The Mix stage (ADR 0031), without the backend's latency alignment (no mocked module lags).
     const mix = MIXED.has(m.type) ? num(m.params ?? {}, "mix_pct", 100) / 100 : 1;
     if (mix < 1) chs = chs.map((ch, c) => ch.map((v, i) => v * mix + dry[c][i] * (1 - mix)));
+    const gain = MIXED.has(m.type) ? num(m.params ?? {}, "output_gain_db", 0) : 0;
+    if (gain !== 0) chs = scaled(chs, Math.pow(10, gain / 20));
     const level: Record<string, number> = {};
     // Whole-sound RMS: the backend leaves silent stretches out, which the mocked sine has none of.
     const [pin, pout] = [meanSquare(dry), meanSquare(chs)];

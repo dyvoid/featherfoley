@@ -71,7 +71,7 @@ import { DeEsserCard } from "./chain/cards/DeEsserCard";
 import { GateCard } from "./chain/cards/GateCard";
 import { LimiterCard } from "./chain/cards/LimiterCard";
 import { MultibandCard } from "./chain/cards/MultibandCard";
-import { MIX_KEY } from "./chain/cards/MixStrip";
+import { MIX_KEY, OUTPUT_GAIN_KEY } from "./chain/cards/MixStrip";
 import type { DynamicsTrace } from "./chain/dynamics";
 import { outputScale, type OutputRange } from "./chain/outputScale";
 import { summarizeChain } from "./chain/describe";
@@ -221,6 +221,12 @@ const DRY_CHAIN: FxChainSpec = { version: 1, region: null, modules: [] };
 function mixOf(chain: FxChainSpec, id: string): number {
   const pct = chain.modules.find((m) => m.id === id)?.params?.[MIX_KEY];
   return typeof pct === "number" ? pct / 100 : 1;
+}
+
+/** A module's output gain (dB) in a chain, as it was sent to the backend; 0 when it has none. */
+function outputGainOf(chain: FxChainSpec, id: string): number {
+  const db = chain.modules.find((m) => m.id === id)?.params?.[OUTPUT_GAIN_KEY];
+  return typeof db === "number" ? db : 0;
 }
 /** After the loop points stop moving this long (ms), the baked loop is fetched to play. */
 const LOOP_SETTLE_MS = 120;
@@ -574,6 +580,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     info: FxModuleInfo | undefined;
     /** The module's Mix in this render (0 to 1; 1 without a Mix), for its delta. */
     mix: number;
+    outputGainDb: number;
     region: [number, number];
     /** A dynamics module's gain-reduction trace of this render (the backend's). */
     trace: DynamicsTrace | null;
@@ -1060,6 +1067,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           input,
           info: out.info[view.id],
           mix: mixOf(view.out, view.id),
+          outputGainDb: outputGainOf(view.out, view.id),
           region: view.region,
           trace,
         });
@@ -1244,7 +1252,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
             moduleView.input,
             moduleView.out,
             moduleView.mix,
-            moduleView.info?.delta_gain_db ?? 0
+            moduleView.info?.delta_gain_db ?? 0,
+            moduleView.outputGainDb
           )
         : null,
     [deltaActive, moduleViewActive, moduleView]

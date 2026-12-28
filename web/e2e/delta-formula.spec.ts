@@ -34,6 +34,18 @@ test("the delta is what the module removed, scaled by the Mix", () => {
   }
 });
 
+test("the output gain stays out of the delta", () => {
+  const removed = (i: number) => (i % 16 === 0 ? 0.2 : 0);
+  for (const outputGainDb of [-24, 6, 24]) {
+    const g = 10 ** (outputGainDb / 20);
+    const out = rendered(0.5, 9, removed).map((ch) => ch.map((v) => v * g));
+    const d = deltaOf(input, out, 0.5, 9, outputGainDb);
+    for (let i = 0; i < N; i++) {
+      expect(Math.abs(d[0][i] - 0.5 * removed(i))).toBeLessThan(1e-5);
+    }
+  }
+});
+
 test("with no Mix or gain it is the input minus the output", () => {
   const out = [input[0].map((v) => v * 0.5)];
   const d = deltaOf(input, out);

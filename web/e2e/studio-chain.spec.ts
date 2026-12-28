@@ -570,7 +570,7 @@ test.describe("Studio chain", () => {
     await expect(card).not.toContainText("Under 0.4 s");
   });
 
-  test("P13 the edge strip: Mix and the level change on processing modules only", async ({ app }) => {
+  test("P13 the edge strip: Mix, Gain and the level change on processing modules only", async ({ app }) => {
     for (const l of ["Gain", "Fades", "Reverse", "Utility", "Clipper", "EQ"]) await addModule(app, l);
     for (const l of ["Gain", "Fades", "Reverse", "Utility"]) {
       await expect(moduleCard(app, l).locator(".sfx-mix-strip")).toHaveCount(0);
@@ -579,6 +579,7 @@ test.describe("Studio chain", () => {
       const strip = moduleCard(app, l).locator(".sfx-mix-strip");
       await expect(strip.getByRole("slider", { name: "Mix" })).toHaveCount(1);
       await expect(moduleCard(app, l).getByRole("slider", { name: "Mix" })).toHaveCount(1);
+      await expect(strip.getByRole("slider", { name: "Gain" })).toHaveAttribute("aria-valuenow", "0");
       await expect(strip.getByRole("img", { name: /^Level change / })).toHaveCount(1);
     }
     await renderSettled(app);
@@ -600,6 +601,11 @@ test.describe("Studio chain", () => {
     await setKnob(app, "Clipper", "Mix", "0");
     await renderSettled(app);
     await expect(level).toHaveText("\u00b10.0 dB");
+    expect((await clip.boundingBox())!.width).toBeCloseTo(width, 0);
+    // The output gain comes after the Mix, so it moves the level even at Mix 0.
+    await setKnob(app, "Clipper", "Gain", "6");
+    await renderSettled(app);
+    await expect(level).toHaveText("+6.0 dB");
     expect((await clip.boundingBox())!.width).toBeCloseTo(width, 0);
   });
 

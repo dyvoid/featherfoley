@@ -1,7 +1,7 @@
 """Null tests for the delta's gain compensation (ADR 0034).
 
-A sound a module leaves alone must give a silent delta at any Mix, once the module's fixed gain
-(`delta_gain_db`) is taken back out. `compensated_delta` mirrors `deltaOf` in
+A sound a module leaves alone must give a silent delta at any Mix and output gain, once the output
+gain (ADR 0045) and the module's fixed gain (`delta_gain_db`) are taken back out. `compensated_delta` mirrors `deltaOf` in
 web/src/editor/audio/delta.ts; web/e2e/delta-formula.spec.ts pins the browser's side.
 """
 
@@ -25,11 +25,14 @@ MIXES = (0.0, 25.0, 60.0, 100.0)
 NULL_DB = -90.0
 
 
-def compensated_delta(x: F32, out: F32, mix: float, gain_db: float) -> npt.NDArray[np.float64]:
-    """What the module removed: mix * x - (out - (1 - mix) * x) / gain."""
+def compensated_delta(
+    x: F32, out: F32, mix: float, gain_db: float, output_gain_db: float = 0.0
+) -> npt.NDArray[np.float64]:
+    """What the module removed: mix * x - (out / output_gain - (1 - mix) * x) / gain."""
     g = 10 ** (gain_db / 20)
     x64 = x.astype(np.float64)
-    return mix * x64 - (out.astype(np.float64) - (1 - mix) * x64) / g
+    blend = out.astype(np.float64) / 10 ** (output_gain_db / 20)
+    return mix * x64 - (blend - (1 - mix) * x64) / g
 
 
 def _sine(level_db: float, hz: float = 440.0, seconds: float = 1.0, cosine: bool = False) -> F32:
@@ -49,9 +52,9 @@ def _run(kind: str, x: F32, **params: Any) -> RenderResult:
     return render(store, store.add_source(x, SR), chain)
 
 
-def _null_db(x: F32, res: RenderResult, mix_pct: float) -> float:
+def _null_db(x: F32, res: RenderResult, mix_pct: float, output_gain_db: float = 0.0) -> float:
     gain_db = res.info["m"]["delta_gain_db"]
-    d = compensated_delta(x, res.audio, mix_pct / 100, gain_db)
+    d = compensated_delta(x, res.audio, mix_pct / 100, gain_db, output_gain_db)
     return 20 * math.log10(max(float(np.abs(d).max()), 1e-30) / dsp.peak_of(x))
 
 
@@ -76,6 +79,16 @@ def test_an_untouched_sound_gives_a_silent_delta(
 ) -> None:
     res = _run(kind, x, mix_pct=mix_pct, **params)
     assert _null_db(x, res, mix_pct) < NULL_DB
+
+
+@pytest.mark.parametrize("output_gain_db", [-24.0, 7.5, 24.0])
+@pytest.mark.parametrize("mix_pct", [25.0, 100.0])
+@pytest.mark.parametrize(("kind", "x", "params"), UNTOUCHED, ids=lambda v: str(v)[:24])
+def test_the_output_gain_stays_out_of_the_delta(
+    kind: str, x: F32, params: dict[str, Any], mix_pct: float, output_gain_db: float
+) -> None:
+    res = _run(kind, x, mix_pct=mix_pct, output_gain_db=output_gain_db, **params)
+    assert _null_db(x, res, mix_pct, output_gain_db) < NULL_DB
 
 
 def test_every_delta_module_reports_its_delta_gain() -> None:

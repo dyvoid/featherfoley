@@ -964,6 +964,24 @@ def test_run_module_lines_the_dry_sound_up_with_a_lagging_module() -> None:
     assert info["level_change_db"] == pytest.approx(0.0, abs=1e-6)
 
 
+def test_the_output_gain_follows_the_mix() -> None:
+    from featherfoley.fx.chain import PreparedModule, run_module
+    from featherfoley.fx.moduledef import MixParams, ModuleDef, Processed
+
+    def silence(x: F32, sr: int, p: MixParams) -> Processed:
+        return Processed(np.zeros_like(x))
+
+    d = ModuleDef("mute", 1, "Mute", "", MixParams, silence, category="Tone", mix=True)
+    x = np.full((2, 4800), 0.25, dtype=np.float32)
+    params = MixParams(mix_pct=50, output_gain_db=6.0)
+    out, info = run_module(PreparedModule(_mod("m", "eq"), d, params), x, SR)
+    # Half of the dry sound (the wet one is silent), then 6 dB up: the gain reaches both.
+    factor = 0.5 * 10 ** (6 / 20)
+    assert np.allclose(out, 0.25 * factor)
+    assert info["out_peak"] == pytest.approx(0.25 * factor)
+    assert info["level_change_db"] == pytest.approx(20 * math.log10(factor), abs=1e-3)
+
+
 def test_a_module_cannot_declare_mix_without_its_parameter() -> None:
     from featherfoley.fx.moduledef import ModuleDef
 

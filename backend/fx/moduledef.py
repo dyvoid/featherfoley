@@ -74,9 +74,11 @@ def num_field(
 
 
 class MixParams(Params):
-    """The parameter every module with `ModuleDef.mix` carries: the chain runner, not the
-    module, blends the processed sound with the dry one by it (ADR 0031). Subclass this
-    instead of declaring a mix of a module's own."""
+    """The parameters every module with `ModuleDef.mix` carries. The chain runner, not the
+    module, applies both: it blends the processed sound with the dry one (ADR 0031), then
+    raises or lowers that blend by the output gain (ADR 0045). Subclass this instead of
+    declaring a mix or an output gain of a module's own; a gain inside the module (makeup,
+    drive) is a different thing and stays with the module."""
 
     mix_pct: float = num_field(
         100.0,
@@ -87,6 +89,16 @@ class MixParams(Params):
         step=1,
         tip="How much of the processed sound you hear against the sound going in. 100% is"
         " fully processed; lower values blend the unprocessed sound back in.",
+    )
+    output_gain_db: float = num_field(
+        0.0,
+        -24.0,
+        24.0,
+        "Gain",
+        "dB",
+        step=0.5,
+        tip="Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling"
+        " and a Clipper's threshold apply before it.",
     )
 
 
@@ -115,9 +127,9 @@ class ModuleDef:
     #: removes or adds). Only for modules where that difference means something on its own;
     #: not for level, length, order or pitch changes, whose difference is the whole sound.
     delta: bool = False
-    #: A Mix control blends the processed sound with the dry one after this module, and the
-    #: render reports the level change it makes (ADR 0031). Its parameter model must subclass
-    #: MixParams. Only for processors, where a blend is a different sound and the level change
+    #: A Mix control blends the processed sound with the dry one after this module, an output
+    #: gain follows it (ADR 0045), and the render reports the level change the two leave
+    #: (ADR 0031). Its parameter model must subclass MixParams. Only for processors, where a blend is a different sound and the level change
     #: is a side effect the controls don't state; not for level, fade, order or pitch modules.
     mix: bool = False
     #: migrations[v] turns version-v params into version v+1 params.

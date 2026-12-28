@@ -1,7 +1,8 @@
 /**
  * The strip on the right edge of a card whose module has a Mix (ADR 0031): the Mix knob at the
- * top and the level change the module makes at the bottom. The same component in the same place
- * on every such card, so neither lives among a card's own controls.
+ * top, the output gain after it (ADR 0045) and the level change the module makes at the bottom.
+ * The same component in the same place on every such card, so none of them lives among a card's
+ * own controls.
  */
 
 import React from "react";
@@ -10,6 +11,9 @@ import type { FxModuleInfo } from "../../audio/fxClient";
 import { dbfs, ParamKnob, type CardProps } from "./params";
 
 export const MIX_KEY = "mix_pct";
+export const OUTPUT_GAIN_KEY = "output_gain_db";
+/** The parameters the strip holds, which a card therefore leaves out of its own controls. */
+export const STRIP_KEYS: readonly string[] = [MIX_KEY, OUTPUT_GAIN_KEY];
 
 /** Whether a module's card gets the strip. */
 export function hasStrip(def: CardProps["def"]): boolean {
@@ -57,6 +61,7 @@ const LevelChange: React.FC<{ enabled: boolean; info: FxModuleInfo | undefined }
 export const MixStrip: React.FC<CardProps> = (p) => (
   <div className="sfx-mix-strip">
     <ParamKnob p={p} k={MIX_KEY} />
+    <ParamKnob p={p} k={OUTPUT_GAIN_KEY} />
     <LevelChange enabled={p.module.enabled} info={p.info} />
   </div>
 );

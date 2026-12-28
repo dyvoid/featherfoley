@@ -1436,6 +1436,7 @@ Clip peaks relative to the sound's own peak; the knee sets how soft (0 is hard).
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `reduction_db` | number | 0.0 to 12.0 | 3.0 | dB | Shaves this much off the loudest peaks of the sound reaching the Clipper, so a few stray peaks no longer hold a Normalize after it down. More than a few dB on sustained sound starts to distort. |
 | `knee` | number | 0.0 to 1.0 | 0.5 |  | 0 is a hard clip at the threshold; higher values start bending earlier (up to 8 dB below it) for a rounder, less audible clip. |
 | `oversample` | boolean |  | true |  | Clips at four times the sample rate so its harmonics don't fold back as aliasing (audible on hard clips of bright sounds). Off is a fast draft for long files; the save dialog says so while it is off. |
@@ -1475,6 +1476,7 @@ Five-band equalizer: cuts, shelves and bells.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `hp` | CutBand |  | {"on": false, "freq_hz": 80.0, "slope": 24} |  |  |
 | `low` | ToneBand |  | {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"} |  |  |
 | `mid` | BellBand |  | {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0} |  |  |
@@ -1510,9 +1512,9 @@ Five-band equalizer: cuts, shelves and bells.
 
 Presets (use their `params` as they are, or as a starting point):
 
-- De-Rumble: `{"mix_pct": 100.0, "hp": {"on": true, "freq_hz": 110.0, "slope": 24}, "low": {"on": true, "freq_hz": 120.0, "gain_db": -3.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": false, "freq_hz": 16000.0, "slope": 24}}`
-- Warm Ambience: `{"mix_pct": 100.0, "hp": {"on": true, "freq_hz": 60.0, "slope": 12}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": true, "freq_hz": 4500.0, "gain_db": -6.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 2400.0, "slope": 12}}`
-- Radio Comms: `{"mix_pct": 100.0, "hp": {"on": true, "freq_hz": 420.0, "slope": 24}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1400.0, "gain_db": 6.0, "q": 1.8}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 3400.0, "slope": 24}}`
+- De-Rumble: `{"mix_pct": 100.0, "output_gain_db": 0.0, "hp": {"on": true, "freq_hz": 110.0, "slope": 24}, "low": {"on": true, "freq_hz": 120.0, "gain_db": -3.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": false, "freq_hz": 16000.0, "slope": 24}}`
+- Warm Ambience: `{"mix_pct": 100.0, "output_gain_db": 0.0, "hp": {"on": true, "freq_hz": 60.0, "slope": 12}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1200.0, "gain_db": 0.0, "q": 1.0}, "high": {"on": true, "freq_hz": 4500.0, "gain_db": -6.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 2400.0, "slope": 12}}`
+- Radio Comms: `{"mix_pct": 100.0, "output_gain_db": 0.0, "hp": {"on": true, "freq_hz": 420.0, "slope": 24}, "low": {"on": false, "freq_hz": 120.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "mid": {"on": true, "freq_hz": 1400.0, "gain_db": 6.0, "q": 1.8}, "high": {"on": false, "freq_hz": 4500.0, "gain_db": 0.0, "q": 0.7071067811865476, "type": "shelf"}, "lp": {"on": true, "freq_hz": 3400.0, "slope": 24}}`
 
 ### `transient_shaper` (version 1, Dynamics): Transient shaper
 
@@ -1521,6 +1523,7 @@ Raise or lower the attack and the sustain of each hit apart, at any level.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `attack_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises (punchier, snappier) or lowers (softer, further away) the start of each hit, whatever its level. |
 | `sustain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises (fuller, more room and ring) or lowers (tighter, drier) what follows each hit while it dies away. |
 | `attack_ms` | number | 5.0 to 100.0 | 20.0 | ms | How long the start of a hit counts as its attack. Short shapes only the click; longer takes in more of the body. |
@@ -1528,11 +1531,11 @@ Raise or lower the attack and the sustain of each hit apart, at any level.
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Punch: `{"mix_pct": 100.0, "attack_db": 6.0, "sustain_db": 0.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
-- Soften attack: `{"mix_pct": 100.0, "attack_db": -6.0, "sustain_db": 0.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
-- Tighten tail: `{"mix_pct": 100.0, "attack_db": 0.0, "sustain_db": -9.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
-- Longer tail: `{"mix_pct": 100.0, "attack_db": 0.0, "sustain_db": 6.0, "attack_ms": 20.0, "sustain_ms": 400.0}`
-- Snappy and dry: `{"mix_pct": 100.0, "attack_db": 6.0, "sustain_db": -6.0, "attack_ms": 10.0, "sustain_ms": 200.0}`
+- Punch: `{"mix_pct": 100.0, "output_gain_db": 0.0, "attack_db": 6.0, "sustain_db": 0.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
+- Soften attack: `{"mix_pct": 100.0, "output_gain_db": 0.0, "attack_db": -6.0, "sustain_db": 0.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
+- Tighten tail: `{"mix_pct": 100.0, "output_gain_db": 0.0, "attack_db": 0.0, "sustain_db": -9.0, "attack_ms": 20.0, "sustain_ms": 200.0}`
+- Longer tail: `{"mix_pct": 100.0, "output_gain_db": 0.0, "attack_db": 0.0, "sustain_db": 6.0, "attack_ms": 20.0, "sustain_ms": 400.0}`
+- Snappy and dry: `{"mix_pct": 100.0, "output_gain_db": 0.0, "attack_db": 6.0, "sustain_db": -6.0, "attack_ms": 10.0, "sustain_ms": 200.0}`
 
 ### `saturation` (version 1, Creative): Saturation
 
@@ -1541,6 +1544,7 @@ Add harmonics and soft compression: from warm and round to crunchy and distorted
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `character` | "soft" \| "tape" \| "hard" | "soft", "tape", "hard" | "soft" |  | Soft rounds the peaks off gently. Tape is rounder still, with a lift of the low end and a roll-off of the highs. Hard flattens the peaks: pushed far, it is distortion. |
 | `drive_db` | number | 0.0 to 36.0 | 12.0 | dB | How hard the sound is pushed into the saturation. At 0 dB only the loudest peak reaches it; more adds more harmonics and squashes more of the sound. |
 | `tone_pct` | number | -100.0 to 100.0 | 0.0 | % | Where the saturation lands: down saturates the low end (warm, thick), up the highs (bright, edgy). The sound's own balance is kept. |
@@ -1550,11 +1554,11 @@ Add harmonics and soft compression: from warm and round to crunchy and distorted
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Warm: `{"mix_pct": 100.0, "character": "soft", "drive_db": 9.0, "tone_pct": -40.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
-- Tape: `{"mix_pct": 100.0, "character": "tape", "drive_db": 12.0, "tone_pct": 0.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
-- Edge: `{"mix_pct": 100.0, "character": "soft", "drive_db": 15.0, "tone_pct": 60.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
-- Crunch: `{"mix_pct": 100.0, "character": "hard", "drive_db": 12.0, "tone_pct": 0.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
-- Fuzz: `{"mix_pct": 100.0, "character": "hard", "drive_db": 30.0, "tone_pct": 20.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Warm: `{"mix_pct": 100.0, "output_gain_db": 0.0, "character": "soft", "drive_db": 9.0, "tone_pct": -40.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Tape: `{"mix_pct": 100.0, "output_gain_db": 0.0, "character": "tape", "drive_db": 12.0, "tone_pct": 0.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Edge: `{"mix_pct": 100.0, "output_gain_db": 0.0, "character": "soft", "drive_db": 15.0, "tone_pct": 60.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Crunch: `{"mix_pct": 100.0, "output_gain_db": 0.0, "character": "hard", "drive_db": 12.0, "tone_pct": 0.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
+- Fuzz: `{"mix_pct": 100.0, "output_gain_db": 0.0, "character": "hard", "drive_db": 30.0, "tone_pct": 20.0, "output_db": 0.0, "low_lift_db": 2.0, "high_cut_hz": 12000.0}`
 
 ### `bitcrusher` (version 1, Creative): Bitcrusher
 
@@ -1563,16 +1567,17 @@ Lower the bit depth and the sample rate for lo-fi grit.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `bits` | number | 1.0 to 24.0 | 8.0 | bit | How finely each sample's level is stored. Fewer bits add a hiss and grit that follow the sound, harshest on its quiet parts; at the top nothing is lost. |
 | `rate_hz` | number | 500.0 to 192000.0 | 11025.0 | Hz | The lower sample rate the sound is held at. Lower loses more highs and folds them back as a metallic ring; at the sound's own rate or above, nothing changes. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- 8-bit: `{"mix_pct": 100.0, "bits": 8.0, "rate_hz": 16000.0}`
-- Old sampler: `{"mix_pct": 100.0, "bits": 12.0, "rate_hz": 26000.0}`
-- Crushed: `{"mix_pct": 100.0, "bits": 4.0, "rate_hz": 48000.0}`
-- Downsampled: `{"mix_pct": 100.0, "bits": 24.0, "rate_hz": 4000.0}`
-- Broken toy: `{"mix_pct": 100.0, "bits": 3.0, "rate_hz": 2500.0}`
+- 8-bit: `{"mix_pct": 100.0, "output_gain_db": 0.0, "bits": 8.0, "rate_hz": 16000.0}`
+- Old sampler: `{"mix_pct": 100.0, "output_gain_db": 0.0, "bits": 12.0, "rate_hz": 26000.0}`
+- Crushed: `{"mix_pct": 100.0, "output_gain_db": 0.0, "bits": 4.0, "rate_hz": 48000.0}`
+- Downsampled: `{"mix_pct": 100.0, "output_gain_db": 0.0, "bits": 24.0, "rate_hz": 4000.0}`
+- Broken toy: `{"mix_pct": 100.0, "output_gain_db": 0.0, "bits": 3.0, "rate_hz": 2500.0}`
 
 ### `ring_modulator` (version 1, Creative): Ring modulator
 
@@ -1581,15 +1586,16 @@ Multiply the sound by a tone for metallic, robotic or bell-like timbres.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `freq_hz` | number | 1.0 to 8000.0 | 440.0 | Hz | The frequency of the tone the sound is multiplied by. Low values throb and roughen it, values near its own pitch turn it metallic, high ones add glassy, bell-like partials. Never above what the sound's sample rate can hold. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Throb: `{"mix_pct": 100.0, "freq_hz": 8.0}`
-- Robot: `{"mix_pct": 100.0, "freq_hz": 50.0}`
-- Metallic: `{"mix_pct": 100.0, "freq_hz": 440.0}`
-- Bell: `{"mix_pct": 100.0, "freq_hz": 1250.0}`
-- Glass: `{"mix_pct": 100.0, "freq_hz": 3000.0}`
+- Throb: `{"mix_pct": 100.0, "output_gain_db": 0.0, "freq_hz": 8.0}`
+- Robot: `{"mix_pct": 100.0, "output_gain_db": 0.0, "freq_hz": 50.0}`
+- Metallic: `{"mix_pct": 100.0, "output_gain_db": 0.0, "freq_hz": 440.0}`
+- Bell: `{"mix_pct": 100.0, "output_gain_db": 0.0, "freq_hz": 1250.0}`
+- Glass: `{"mix_pct": 100.0, "output_gain_db": 0.0, "freq_hz": 3000.0}`
 
 ### `frequency_shifter` (version 1, Creative): Frequency shifter
 
@@ -1598,15 +1604,16 @@ Move every frequency up or down by a fixed number of Hz.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `shift_hz` | number | -500.0 to 500.0 | 20.0 | Hz | How far every frequency in the sound is moved, up (positive) or down (negative), by the same number of Hz. Unlike a pitch shift this breaks the harmonic relations: a few Hz beats slowly against the original, tens to hundreds sound eerie and bell-like. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Slow beat: `{"mix_pct": 100.0, "shift_hz": 3.0}`
-- Detune: `{"mix_pct": 100.0, "shift_hz": 15.0}`
-- Eerie: `{"mix_pct": 100.0, "shift_hz": 60.0}`
-- Sci-fi down: `{"mix_pct": 100.0, "shift_hz": -120.0}`
-- Alien: `{"mix_pct": 100.0, "shift_hz": 300.0}`
+- Slow beat: `{"mix_pct": 100.0, "output_gain_db": 0.0, "shift_hz": 3.0}`
+- Detune: `{"mix_pct": 100.0, "output_gain_db": 0.0, "shift_hz": 15.0}`
+- Eerie: `{"mix_pct": 100.0, "output_gain_db": 0.0, "shift_hz": 60.0}`
+- Sci-fi down: `{"mix_pct": 100.0, "output_gain_db": 0.0, "shift_hz": -120.0}`
+- Alien: `{"mix_pct": 100.0, "output_gain_db": 0.0, "shift_hz": 300.0}`
 
 ### `comb_resonator` (version 1, Creative): Comb / resonator
 
@@ -1615,16 +1622,17 @@ Ring the sound at a chosen pitch with a very short feedback delay.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `pitch_hz` | number | 20.0 to 5000.0 | 220.0 | Hz | The pitch the sound rings at: the short feedback delay lasts one cycle of it. Low values give a pipe or a hum, high ones a metallic buzz. Never above what the sound's sample rate can hold. |
 | `amount_pct` | number | 0.0 to 95.0 | 80.0 | % | How much of the ring is fed back, which sets how long it lasts and how strong the pitch stands out. 0 changes nothing. At the highest values a tone at the pitch gets much louder, so follow it with a Limiter if it peaks. The ring is cut where the sound ends. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Pipe: `{"mix_pct": 100.0, "pitch_hz": 110.0, "amount_pct": 85.0}`
-- Tuned noise: `{"mix_pct": 100.0, "pitch_hz": 330.0, "amount_pct": 92.0}`
-- Metal: `{"mix_pct": 100.0, "pitch_hz": 880.0, "amount_pct": 90.0}`
-- Bell ring: `{"mix_pct": 100.0, "pitch_hz": 1760.0, "amount_pct": 95.0}`
-- Subtle colour: `{"mix_pct": 100.0, "pitch_hz": 220.0, "amount_pct": 45.0}`
+- Pipe: `{"mix_pct": 100.0, "output_gain_db": 0.0, "pitch_hz": 110.0, "amount_pct": 85.0}`
+- Tuned noise: `{"mix_pct": 100.0, "output_gain_db": 0.0, "pitch_hz": 330.0, "amount_pct": 92.0}`
+- Metal: `{"mix_pct": 100.0, "output_gain_db": 0.0, "pitch_hz": 880.0, "amount_pct": 90.0}`
+- Bell ring: `{"mix_pct": 100.0, "output_gain_db": 0.0, "pitch_hz": 1760.0, "amount_pct": 95.0}`
+- Subtle colour: `{"mix_pct": 100.0, "output_gain_db": 0.0, "pitch_hz": 220.0, "amount_pct": 45.0}`
 
 ### `multiband_compressor` (version 1, Dynamics): Multiband compressor
 
@@ -1633,6 +1641,7 @@ Even out the low, mid and high bands separately, turning loud parts down and qui
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `low_up_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the quiet parts of the low band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing. |
 | `low_down_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the loud parts of the low band are turned down, towards one level shared by all bands. 100 holds them nearly flat; 0 turns nothing down. |
 | `mid_up_pct` | number | 0.0 to 100.0 | 80.0 | % | How much the quiet parts of the mid band are turned up, towards one level shared by all bands. 100 lifts them the most, noise included; 0 lifts nothing. |
@@ -1647,12 +1656,12 @@ Even out the low, mid and high bands separately, turning loud parts down and qui
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Dense and loud: `{"mix_pct": 100.0, "low_up_pct": 100.0, "low_down_pct": 100.0, "mid_up_pct": 100.0, "mid_down_pct": 100.0, "high_up_pct": 100.0, "high_down_pct": 100.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 1.0, "release_ms": 80.0}`
-- Even out: `{"mix_pct": 100.0, "low_up_pct": 40.0, "low_down_pct": 40.0, "mid_up_pct": 40.0, "mid_down_pct": 40.0, "high_up_pct": 40.0, "high_down_pct": 40.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
-- Bring up detail: `{"mix_pct": 100.0, "low_up_pct": 30.0, "low_down_pct": 20.0, "mid_up_pct": 80.0, "mid_down_pct": 20.0, "high_up_pct": 100.0, "high_down_pct": 20.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
-- Hold the peaks: `{"mix_pct": 100.0, "low_up_pct": 0.0, "low_down_pct": 80.0, "mid_up_pct": 0.0, "mid_down_pct": 80.0, "high_up_pct": 0.0, "high_down_pct": 80.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
-- Tight low end: `{"mix_pct": 100.0, "low_up_pct": 30.0, "low_down_pct": 100.0, "mid_up_pct": 20.0, "mid_down_pct": 20.0, "high_up_pct": 20.0, "high_down_pct": 20.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
-- Gentle glue: `{"mix_pct": 100.0, "low_up_pct": 50.0, "low_down_pct": 50.0, "mid_up_pct": 50.0, "mid_down_pct": 50.0, "high_up_pct": 50.0, "high_down_pct": 50.0, "depth_pct": 50.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 200.0}`
+- Dense and loud: `{"mix_pct": 100.0, "output_gain_db": 0.0, "low_up_pct": 100.0, "low_down_pct": 100.0, "mid_up_pct": 100.0, "mid_down_pct": 100.0, "high_up_pct": 100.0, "high_down_pct": 100.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 1.0, "release_ms": 80.0}`
+- Even out: `{"mix_pct": 100.0, "output_gain_db": 0.0, "low_up_pct": 40.0, "low_down_pct": 40.0, "mid_up_pct": 40.0, "mid_down_pct": 40.0, "high_up_pct": 40.0, "high_down_pct": 40.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
+- Bring up detail: `{"mix_pct": 100.0, "output_gain_db": 0.0, "low_up_pct": 30.0, "low_down_pct": 20.0, "mid_up_pct": 80.0, "mid_down_pct": 20.0, "high_up_pct": 100.0, "high_down_pct": 20.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
+- Hold the peaks: `{"mix_pct": 100.0, "output_gain_db": 0.0, "low_up_pct": 0.0, "low_down_pct": 80.0, "mid_up_pct": 0.0, "mid_down_pct": 80.0, "high_up_pct": 0.0, "high_down_pct": 80.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
+- Tight low end: `{"mix_pct": 100.0, "output_gain_db": 0.0, "low_up_pct": 30.0, "low_down_pct": 100.0, "mid_up_pct": 20.0, "mid_down_pct": 20.0, "high_up_pct": 20.0, "high_down_pct": 20.0, "depth_pct": 100.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 2.0, "release_ms": 120.0}`
+- Gentle glue: `{"mix_pct": 100.0, "output_gain_db": 0.0, "low_up_pct": 50.0, "low_down_pct": 50.0, "mid_up_pct": 50.0, "mid_down_pct": 50.0, "high_up_pct": 50.0, "high_down_pct": 50.0, "depth_pct": 50.0, "low_hz": 120.0, "high_hz": 2500.0, "attack_ms": 10.0, "release_ms": 200.0}`
 
 ### `pitch` (version 1, Creative): Pitch
 
@@ -1670,6 +1679,7 @@ Turn loud parts down to even out the dynamics; makeup gain brings the level back
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `threshold_db` | number | -60.0 to 0.0 | -18.0 | dB | The level above which the sound is turned down. Lower values compress more of the sound. |
 | `ratio` | number | 1.0 to 20.0 | 4.0 | :1 | How strongly levels above the threshold are reduced: at 4:1, a level 8 dB over the threshold comes out 2 dB over it. 1:1 does nothing; 20:1 is close to limiting. |
 | `attack_ms` | number | 0.1 to 300.0 | 10.0 | ms | How quickly the gain comes down once the level goes over the threshold. Short attacks catch transients; longer ones let the start of each hit through. |
@@ -1681,12 +1691,12 @@ Turn loud parts down to even out the dynamics; makeup gain brings the level back
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Vocal smooth: `{"mix_pct": 100.0, "threshold_db": -24.0, "ratio": 3.0, "attack_ms": 25.0, "release_ms": 300.0, "knee_db": 9.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "rms"}`
-- Vocal fast: `{"mix_pct": 100.0, "threshold_db": -18.0, "ratio": 4.0, "attack_ms": 1.0, "release_ms": 60.0, "knee_db": 3.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
-- Punch: `{"mix_pct": 100.0, "threshold_db": -24.0, "ratio": 4.0, "attack_ms": 30.0, "release_ms": 120.0, "knee_db": 3.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
-- Sustain: `{"mix_pct": 100.0, "threshold_db": -40.0, "ratio": 6.0, "attack_ms": 0.5, "release_ms": 80.0, "knee_db": 6.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
-- Pumping: `{"mix_pct": 100.0, "threshold_db": -30.0, "ratio": 10.0, "attack_ms": 5.0, "release_ms": 180.0, "knee_db": 0.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
-- Parallel: `{"mix_pct": 40.0, "threshold_db": -36.0, "ratio": 10.0, "attack_ms": 1.0, "release_ms": 100.0, "knee_db": 0.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Vocal smooth: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -24.0, "ratio": 3.0, "attack_ms": 25.0, "release_ms": 300.0, "knee_db": 9.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "rms"}`
+- Vocal fast: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -18.0, "ratio": 4.0, "attack_ms": 1.0, "release_ms": 60.0, "knee_db": 3.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Punch: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -24.0, "ratio": 4.0, "attack_ms": 30.0, "release_ms": 120.0, "knee_db": 3.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Sustain: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -40.0, "ratio": 6.0, "attack_ms": 0.5, "release_ms": 80.0, "knee_db": 6.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Pumping: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -30.0, "ratio": 10.0, "attack_ms": 5.0, "release_ms": 180.0, "knee_db": 0.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
+- Parallel: `{"mix_pct": 40.0, "output_gain_db": 0.0, "threshold_db": -36.0, "ratio": 10.0, "attack_ms": 1.0, "release_ms": 100.0, "knee_db": 0.0, "makeup_db": 0.0, "auto_makeup": true, "detection": "peak"}`
 
 ### `de_esser` (version 1, Cleanup): De-esser
 
@@ -1695,16 +1705,17 @@ Tame harsh, hissing high frequencies (sibilance) when they get loud.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `intensity_pct` | number | 0.0 to 100.0 | 50.0 | % | How readily harsh high frequencies are turned down. Raise it until the sharp sounds are tamed; 0% does nothing. |
 | `max_reduction_db` | number | 0.0 to 48.0 | 12.0 | dB | The most the high frequencies can be turned down. Lower values keep more of the sharpness on the loudest moments. |
 | `frequency_hz` | number | 500.0 to 8000.0 | 3000.0 | Hz | Where the reduced range starts: sound above this frequency is turned down, sound below it is left alone. At low sample rates the highest settings are out of reach and the highest one possible is used. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Gentle: `{"mix_pct": 100.0, "intensity_pct": 30.0, "max_reduction_db": 6.0, "frequency_hz": 5000.0}`
-- Lower voice: `{"mix_pct": 100.0, "intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 4000.0}`
-- Higher voice: `{"mix_pct": 100.0, "intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 5500.0}`
-- Strong: `{"mix_pct": 100.0, "intensity_pct": 75.0, "max_reduction_db": 18.0, "frequency_hz": 4500.0}`
+- Gentle: `{"mix_pct": 100.0, "output_gain_db": 0.0, "intensity_pct": 30.0, "max_reduction_db": 6.0, "frequency_hz": 5000.0}`
+- Lower voice: `{"mix_pct": 100.0, "output_gain_db": 0.0, "intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 4000.0}`
+- Higher voice: `{"mix_pct": 100.0, "output_gain_db": 0.0, "intensity_pct": 50.0, "max_reduction_db": 10.0, "frequency_hz": 5500.0}`
+- Strong: `{"mix_pct": 100.0, "output_gain_db": 0.0, "intensity_pct": 75.0, "max_reduction_db": 18.0, "frequency_hz": 4500.0}`
 
 ### `gate` (version 1, Dynamics): Gate
 
@@ -1713,6 +1724,7 @@ Turn quiet parts down or off: noise between sounds, tails, room spill.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `threshold_db` | number | -80.0 to 0.0 | -40.0 | dB | The level below which the sound is turned down. Raise it to cut more of the quiet parts. |
 | `ratio` | number | 1.0 to 20.0 | 10.0 | :1 | How steeply levels below the threshold are turned down: at 2:1, a level 5 dB under the threshold comes out 10 dB under it. Low ratios soften quiet parts (expansion), high ratios shut them off (gating). 1:1 does nothing. |
 | `range_db` | number | 0.0 to 80.0 | 40.0 | dB | The most the sound is turned down while the gate is closed. Small values only lower the quiet parts; large values silence them. |
@@ -1722,10 +1734,10 @@ Turn quiet parts down or off: noise between sounds, tails, room spill.
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Gentle expander: `{"mix_pct": 100.0, "threshold_db": -50.0, "ratio": 2.0, "range_db": 12.0, "attack_ms": 2.0, "release_ms": 200.0, "knee_db": 6.0}`
-- Dialogue: `{"mix_pct": 100.0, "threshold_db": -45.0, "ratio": 4.0, "range_db": 20.0, "attack_ms": 1.0, "release_ms": 150.0, "knee_db": 6.0}`
-- Tight hits: `{"mix_pct": 100.0, "threshold_db": -30.0, "ratio": 20.0, "range_db": 60.0, "attack_ms": 0.1, "release_ms": 50.0, "knee_db": 0.0}`
-- Hard gate: `{"mix_pct": 100.0, "threshold_db": -40.0, "ratio": 20.0, "range_db": 80.0, "attack_ms": 0.5, "release_ms": 120.0, "knee_db": 0.0}`
+- Gentle expander: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -50.0, "ratio": 2.0, "range_db": 12.0, "attack_ms": 2.0, "release_ms": 200.0, "knee_db": 6.0}`
+- Dialogue: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -45.0, "ratio": 4.0, "range_db": 20.0, "attack_ms": 1.0, "release_ms": 150.0, "knee_db": 6.0}`
+- Tight hits: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -30.0, "ratio": 20.0, "range_db": 60.0, "attack_ms": 0.1, "release_ms": 50.0, "knee_db": 0.0}`
+- Hard gate: `{"mix_pct": 100.0, "output_gain_db": 0.0, "threshold_db": -40.0, "ratio": 20.0, "range_db": 80.0, "attack_ms": 0.5, "release_ms": 120.0, "knee_db": 0.0}`
 
 ### `limiter` (version 1, Dynamics): Limiter
 
@@ -1734,6 +1746,7 @@ Hold every peak under a ceiling; drive pushes the sound into it to make it loude
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `drive_db` | number | 0.0 to 24.0 | 0.0 | dB | Raises the sound by this much before it is limited, so more of it is held at the ceiling and it gets louder overall. 0 dB only catches the peaks above the ceiling. |
 | `ceiling_db` | number | -24.0 to 0.0 | -1.0 | dB | The highest peak level that comes out. Peaks that would pass it are turned down to it. |
 | `attack_ms` | number | 0.1 to 80.0 | 5.0 | ms | How far ahead the limiter looks for a peak, and how long it takes to turn the sound down before it. Short attacks keep transients sharp but can distort; longer ones are smoother. |
@@ -1741,10 +1754,10 @@ Hold every peak under a ceiling; drive pushes the sound into it to make it loude
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Catch peaks: `{"mix_pct": 100.0, "drive_db": 0.0, "ceiling_db": -1.0, "attack_ms": 5.0, "release_ms": 50.0}`
-- Louder: `{"mix_pct": 100.0, "drive_db": 6.0, "ceiling_db": -1.0, "attack_ms": 5.0, "release_ms": 100.0}`
-- Loudest: `{"mix_pct": 100.0, "drive_db": 12.0, "ceiling_db": -1.0, "attack_ms": 2.0, "release_ms": 60.0}`
-- Smooth: `{"mix_pct": 100.0, "drive_db": 3.0, "ceiling_db": -1.0, "attack_ms": 20.0, "release_ms": 400.0}`
+- Catch peaks: `{"mix_pct": 100.0, "output_gain_db": 0.0, "drive_db": 0.0, "ceiling_db": -1.0, "attack_ms": 5.0, "release_ms": 50.0}`
+- Louder: `{"mix_pct": 100.0, "output_gain_db": 0.0, "drive_db": 6.0, "ceiling_db": -1.0, "attack_ms": 5.0, "release_ms": 100.0}`
+- Loudest: `{"mix_pct": 100.0, "output_gain_db": 0.0, "drive_db": 12.0, "ceiling_db": -1.0, "attack_ms": 2.0, "release_ms": 60.0}`
+- Smooth: `{"mix_pct": 100.0, "output_gain_db": 0.0, "drive_db": 3.0, "ceiling_db": -1.0, "attack_ms": 20.0, "release_ms": 400.0}`
 
 ### `de_noise` (version 1, Cleanup): De-noise
 
@@ -1753,12 +1766,13 @@ Turn down steady background noise such as hiss, hum and room tone.
 | Parameter | Type | Range or values | Default | Unit | What it does |
 |---|---|---|---|---|---|
 | `mix_pct` | number | 0.0 to 100.0 | 100.0 | % | How much of the processed sound you hear against the sound going in. 100% is fully processed; lower values blend the unprocessed sound back in. |
+| `output_gain_db` | number | -24.0 to 24.0 | 0.0 | dB | Raises or lowers what comes out of this module, after the Mix. A Limiter's ceiling and a Clipper's threshold apply before it. |
 | `reduction_db` | number | 1.0 to 40.0 | 12.0 | dB | How far the noise is turned down. More removes more of it, and past about 20 dB what remains can start to sound watery. |
 | `auto_floor` | boolean |  | true |  | Measures the noise in the sound's quietest stretches and sets Floor from it. Turn it off to set Floor by hand, for a sound with no quiet stretch to measure. |
 | `floor_db` | number | -80.0 to -20.0 | -50.0 | dB | The level of the noise to remove: everything around it and below is treated as noise. Set it just above the hiss you hear in the quiet parts. |
 
 Presets (use their `params` as they are, or as a starting point):
 
-- Light: `{"mix_pct": 100.0, "reduction_db": 6.0, "auto_floor": true, "floor_db": -50.0}`
-- Medium: `{"mix_pct": 100.0, "reduction_db": 12.0, "auto_floor": true, "floor_db": -50.0}`
-- Strong: `{"mix_pct": 100.0, "reduction_db": 24.0, "auto_floor": true, "floor_db": -50.0}`
+- Light: `{"mix_pct": 100.0, "output_gain_db": 0.0, "reduction_db": 6.0, "auto_floor": true, "floor_db": -50.0}`
+- Medium: `{"mix_pct": 100.0, "output_gain_db": 0.0, "reduction_db": 12.0, "auto_floor": true, "floor_db": -50.0}`
+- Strong: `{"mix_pct": 100.0, "output_gain_db": 0.0, "reduction_db": 24.0, "auto_floor": true, "floor_db": -50.0}`

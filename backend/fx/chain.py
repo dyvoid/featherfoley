@@ -157,7 +157,7 @@ def stage_keys(source: Source, region: tuple[int, int], mods: list[PreparedModul
 
 
 def run_module(m: PreparedModule, audio: Audio, sample_rate: int) -> tuple[Audio, ModuleInfo]:
-    """One module's stage: the module, then its Mix (ADR 0031), and what its card shows (the
+    """One module's stage: the module, its Mix (ADR 0031), its output gain (ADR 0045), and what its card shows (the
     peak going in and coming out, the level change, and the module's own values). A module with
     a delta also reports the gain its delta takes back out (`delta_gain_db`, ADR 0034)."""
     try:
@@ -167,6 +167,8 @@ def run_module(m: PreparedModule, audio: Audio, sample_rate: int) -> tuple[Audio
     out = result.audio
     if isinstance(m.params, MixParams):
         out = dsp.mix_dry_wet(audio, out, m.params.mix_pct / 100.0, result.latency_frames)
+        if m.params.output_gain_db != 0.0:
+            out = dsp.scale(out, dsp.db_to_factor(m.params.output_gain_db))
     if not np.all(np.isfinite(out)):
         raise RenderError(f"{m.definition.label}: audio level overflowed")
     info: ModuleInfo = {"in_peak": dsp.peak_of(audio), "out_peak": dsp.peak_of(out)}
@@ -302,13 +304,15 @@ def module_trace(store: FxStore, source: Source, chain: ChainSpec) -> ModuleTrac
         raise ValueError(f"{definition.label} has no gain-reduction trace")
     if not spec.enabled:
         raise ValueError(f"module {target!r} is off")
-    # The module alone: its output before the Mix (ADR 0031), so the trace shows what the module
-    # does whatever the blend after it.
+    # The module alone: its output before the Mix and the output gain (ADR 0031, 0045), so the
+    # trace shows what the module does whatever comes after it.
     wet = chain.model_copy(
         update={
             "modules": [
                 (
-                    m.model_copy(update={"params": {**m.params, "mix_pct": 100.0}})
+                    m.model_copy(
+                        update={"params": {**m.params, "mix_pct": 100.0, "output_gain_db": 0.0}}
+                    )
                     if m.id == target and definition.mix
                     else m
                 )

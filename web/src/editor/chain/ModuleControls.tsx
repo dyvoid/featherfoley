@@ -8,7 +8,7 @@ import {
   schemaOf,
   type CardProps,
 } from "./cards/params";
-import { MIX_KEY } from "./cards/MixStrip";
+import { STRIP_KEYS } from "./cards/MixStrip";
 
 /**
  * Generated controls for a module without a hand-built card (see cards/index.ts), from its
@@ -19,7 +19,7 @@ import { MIX_KEY } from "./cards/MixStrip";
  */
 export const ModuleControls: React.FC<CardProps> = (p) => {
   // The Mix knob lives in the card's edge strip (MixStrip), not among the module's controls.
-  const keys = Object.keys(p.def.params.properties).filter((k) => !(p.def.mix && k === MIX_KEY));
+  const keys = Object.keys(p.def.params.properties).filter((k) => !(p.def.mix && STRIP_KEYS.includes(k)));
   if (keys.length === 0) {
     return <p className="sfx-module-card-empty">{p.def.description}</p>;
   }

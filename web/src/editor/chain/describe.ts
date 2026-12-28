@@ -27,9 +27,14 @@ const signed = (v: number, d = 1) => `${v > 0 ? "+" : ""}${v.toFixed(d)}`;
 
 /** One line saying what an enabled module does, for the output dialog's Included list. */
 export function summarizeModule(m: ChainModule, def: ModuleDef | undefined): string {
-  const line = summarizeSettings(m, def);
-  const mix = Number(m.params.mix_pct ?? 100);
-  return def?.mix && mix < 100 ? `${line}, mix ${mix.toFixed(0)}%` : line;
+  let line = summarizeSettings(m, def);
+  if (def?.mix) {
+    const mix = Number(m.params.mix_pct ?? 100);
+    const gain = Number(m.params.output_gain_db ?? 0);
+    if (mix < 100) line += `, mix ${mix.toFixed(0)}%`;
+    if (Math.abs(gain) > 0.01) line += `, gain ${signed(gain)} dB`;
+  }
+  return line;
 }
 
 function summarizeSettings(m: ChainModule, def: ModuleDef | undefined): string {
